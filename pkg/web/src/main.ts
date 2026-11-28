@@ -75,7 +75,8 @@ const kept = new Map<string, Kept>()
 const most = 8
 // skip is the style of a chat out of view: it has no place and its rendering
 // is skipped but kept. Hidden, a long chat would be laid out again each time it shows.
-const skip = "content-visibility: hidden; flex: none; height: 0"
+// No padding: a phone pads a view under its toolbar, which would push the view shown down once per kept chat.
+const skip = "content-visibility: hidden; flex: none; height: 0; padding: 0"
 const drop = (id: string) => {
   kept.get(id)!.end.abort()
   kept.get(id)!.nodes.forEach(n => n.remove())
