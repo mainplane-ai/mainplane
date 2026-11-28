@@ -96,7 +96,13 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   const pick = (accept: string, capture = false) => () => {
     const i = h("input", { type: "file", multiple: !capture, accept })
     if (capture) i.setAttribute("capture", "environment")
-    i.onchange = () => add([...(i.files ?? [])])
+    // The input waits in the page until the picker closes: iOS takes a while to ready more than a photo
+    // or two, and an input in no page can be collected by then, so its change never comes.
+    i.hidden = true
+    i.onchange = () => (i.remove(), add([...(i.files ?? [])]))
+    i.oncancel = () => i.remove()
+    form.querySelector(":scope > input[type=file]")?.remove() // one a picker left with no cancel
+    form.append(i)
     i.click()
   }
   const row = (name: string, label: string, go: () => void) => h("button", { type: "button", role: "menuitem", onclick: go } as Partial<HTMLButtonElement>, icon(name), h("span", null, label))
