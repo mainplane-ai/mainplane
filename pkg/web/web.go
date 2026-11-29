@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mainplane-ai/mainplane/pkg/apps/project"
@@ -132,7 +133,7 @@ func handler(api http.Handler) http.Handler {
 			return
 		}
 		if name, ok := strings.CutPrefix(r.URL.Path, "/web/"); ok {
-			b, ok := assets[strings.TrimPrefix("/web/"+name, root)]
+			b, ok := asset(assets, root, name)
 			if !ok {
 				http.NotFound(w, r)
 				return
@@ -161,6 +162,17 @@ func handler(api http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		_, _ = w.Write([]byte(shell))
 	})
+}
+
+// asset is the file at /web/<name> of this build. A page left open over an update
+// imports its lazy modules from its old build's path: it gets this build's copy
+// of the vendored library, which does the same.
+func asset(assets map[string][]byte, root, name string) ([]byte, bool) {
+	if lazy := path.Base(name); slices.Contains([]string{"math.js", "qr.js", "qrcode.js"}, lazy) {
+		name = root[len("/web/"):] + lazy
+	}
+	b, ok := assets[strings.TrimPrefix("/web/"+name, root)]
+	return b, ok
 }
 
 // send writes a file, compressed for a browser that takes it unless it is a
