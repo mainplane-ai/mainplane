@@ -120,9 +120,10 @@ function inline(cx: Ctx, pos: number, max: number, inLink: boolean, depth: numbe
       if (n === "\n") { push("<br>\n"); for (pos += 2; space(src[pos]) && pos < max; pos++); continue }
       if (/[!-/:-@[-`{-~]/.test(n)) { push(esc(n)); pos += 2; continue }
     } else if (c === "$" && src[pos + 1] !== "$") {
-      const r = /\$(\S(?:[^$\n]*?[^\s\\])?)\$(?!\d)/y
+      // A digit after the closing $ makes it a price ("$5 and $10"), unless the math is one command: $\sim$0.4.
+      const r = /\$(?:(\\[a-zA-Z]+)\$|(\S(?:[^$\n]*?[^\s\\])?)\$(?!\d))/y
       r.lastIndex = pos
-      if ((m = r.exec(src))) { push(`<span class="tex">${esc(m[1])}</span>`); pos = r.lastIndex; continue }
+      if ((m = r.exec(src))) { push(`<span class="tex">${esc(m[1] ?? m[2])}</span>`); pos = r.lastIndex; continue }
     } else if (c === "`") {
       const [e, code] = span(src, cx.runs, pos, max)
       if (code !== undefined) push(`<code>${esc(code)}</code>`)

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mainplane-ai/mainplane/pkg/apps/project"
@@ -133,6 +134,11 @@ func handler(api http.Handler) http.Handler {
 		}
 		if name, ok := strings.CutPrefix(r.URL.Path, "/web/"); ok {
 			b, ok := assets[strings.TrimPrefix("/web/"+name, root)]
+			if lazy := path.Base(name); !ok && slices.Contains([]string{"math.js", "qr.js", "qrcode.js"}, lazy) {
+				// A page left open over an update imports these from its old build's path:
+				// this build's copy of the vendored library does the same.
+				b, ok = assets[lazy]
+			}
 			if !ok {
 				http.NotFound(w, r)
 				return
