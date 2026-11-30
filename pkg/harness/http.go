@@ -609,6 +609,11 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
+		// Asked for the live session, which moved on while it was read: the records are of the new one, as the header says.
+		if q.Get("session") == "" && info.CurrentSession != session {
+			session, after = info.CurrentSession, 0 // a cursor of the old session means nothing in the new one
+			continue
+		}
 		if len(recs) == 0 && info.CurrentSession == session && string(info.Status) == q.Get("status") {
 			select {
 			case <-changed:
