@@ -104,6 +104,12 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
       // With n, the chat opens at that record of the session, as agents tells them.
       return go((a.id === p.orchestrator ? at + "/chat" : "/agents/" + a.id) + (d.n === undefined ? "" : `#${(a.sessions ?? []).includes(String(d.session)) ? d.session : a.sessions?.at(-1)}.${Number(d.n)}`))
     },
+    // download saves a file of the store for the user, under its name: the frame may not download (no allow-downloads), this page may.
+    download: async d => {
+      const name = String(d.file), a = h("a", { href: URL.createObjectURL(new Blob([await read(name)])), download: name.split("/").pop()! })
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+    },
     // reply puts a question's title over the chat box under the dashboard, and the cursor in the box.
     reply: d => void dispatchEvent(new CustomEvent("reply", { detail: { agent: p.orchestrator, title: String(d.title) } })),
   }
