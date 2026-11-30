@@ -18,7 +18,7 @@ import (
 // image under the 3000 px the Messages API allows once a request has over 20
 // images (8000 px below that). Measured past that: an image over 10 MiB of
 // base64, more than 100 images on 200k context models (600 on others), a body
-// near 128 MiB (the docs say 32 MB). claude -p sends to the same API.
+// near 128 MiB (the docs say 32 MB).
 var anthLimits = Limits{Side: 2576, Pixels: 3_700_000, Bytes: 10 << 20 * 3 / 4, Count: 100, Request: 80_000_000}
 
 // The body carries only what the session builds. max_tokens, which the
