@@ -185,6 +185,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
 
   // One message's posts end before the next one's begin: its last post wakes the agent to all of its parts.
   let queue: Promise<unknown> = Promise.resolve()
+  let back = "" // the texts of failed sends put back at the head of the box
   form.onsubmit = async e => {
     e.preventDefault()
     if (!box.value.trim() && !files.length) return
@@ -211,7 +212,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     queue = sent.catch(() => {})
     // The box is free for the next message at once, and a chat shows this one while it is on its way.
     dispatchEvent(new CustomEvent("sending", { detail: { agent, text, files: sending, sent } }))
-    box.value = ""
+    box.value = back = ""
     replying("")
     chips.replaceChildren()
     chips.hidden = true
@@ -220,12 +221,13 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       await sent
       acted()
     } catch (err) {
-      // What did not go is back in the composer, the text ahead of a next message begun in the meantime, and the files.
-      if (left[0] === text && !box.value) {
-        box.value = typed
-        replying(was)
-      } else if (left[0] === text) {
-        box.value = `${was && was !== to ? text : typed}\n\n${box.value}` // its quote goes in the text when the box quotes another
+      // What did not go is back in the composer, and the files. The text goes after texts put back before it,
+      // in the order they were sent, and ahead of a next message begun since; its quote goes in it when the box quotes another.
+      if (left[0] === text) {
+        const head = box.value.startsWith(back) ? back : "", draft = box.value.slice(head.length).replace(/^\n+/, "")
+        if (!box.value) replying(was)
+        back = [head, was && was !== to ? text : typed].filter(Boolean).join("\n\n")
+        box.value = draft ? `${back}\n\n${draft}` : back
         update()
       }
       add(sending.slice(sending.length - left.filter(p => typeof p !== "string").length))
