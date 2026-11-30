@@ -554,8 +554,8 @@ func parts(ctype string, body io.Reader) ([]Part, error) {
 }
 
 // serveRecords writes the records after ?after, long polling for ?wait when
-// there are none. The change channel is taken before the read, so an append
-// between read and wait is not missed.
+// there are none, as pageOf cuts them. The change channel is taken before the
+// read, so an append between read and wait is not missed.
 func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
@@ -576,7 +576,30 @@ func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeRecords(w, r, recs)
+	writeRecords(w, r, pageOf(recs, r.URL.Query()))
+}
+
+// pageOf is the records a reader asks for: those before record ?before, the
+// last ?tail of them, and with ?bodies=text no body but text and JSON. A chat
+// on a phone reads a big session a page at a time, without its screenshots.
+func pageOf(recs []statefile.Record, q url.Values) []statefile.Record {
+	if before, _ := strconv.Atoi(q.Get("before")); before > 0 {
+		recs = slices.DeleteFunc(slices.Clone(recs), func(r statefile.Record) bool { return r.N >= before })
+	}
+	if tail, _ := strconv.Atoi(q.Get("tail")); tail > 0 && len(recs) > tail {
+		recs = recs[len(recs)-tail:]
+	}
+	if q.Get("bodies") != "text" {
+		return recs
+	}
+	out := make([]statefile.Record, len(recs))
+	for i, r := range recs {
+		if !strings.HasPrefix(r.Type, "text/") && !strings.Contains(r.Type, "json") {
+			r.Body = nil
+		}
+		out[i] = r
+	}
+	return out
 }
 
 // serveAgentRecords is serveRecords for an agent's live session, or for
@@ -622,12 +645,9 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 			}
 		}
-		if tail, _ := strconv.Atoi(q.Get("tail")); tail > 0 && len(recs) > tail {
-			recs = recs[len(recs)-tail:]
-		}
 		w.Header().Set("Mainplane-Session", info.CurrentSession)
 		w.Header().Set("Mainplane-Status", string(info.Status))
-		writeRecords(w, r, recs)
+		writeRecords(w, r, pageOf(recs, q))
 		return
 	}
 }

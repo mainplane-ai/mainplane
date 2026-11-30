@@ -14,12 +14,11 @@ const go = (path: string) => dispatchEvent(new CustomEvent("go", { detail: path 
 // system puts the design system a dashboard links inside its page, fonts
 // and all: the frame has an origin of its own and so no cache, and would
 // download each file at every visit. This page has them in its cache, and
-// reads them once.
+// reads them once, from this build's copy, which the page itself links.
 const ds = "/web/ds/1/"
-const cached = async (f: string) => fetch(ds + f, { cache: "force-cache" })
+const cached = async (f: string) => fetch(new URL("ds/" + f, import.meta.url), { cache: "force-cache" })
 let linked: Promise<string[]> | undefined
-async function system(html: string): Promise<string> {
-  linked ??= (async () => {
+const assets = () => (linked ??= (async () => {
     let [css, js] = await Promise.all(["mainplane.css", "mainplane.js"].map(async f => (await cached(f)).text()))
     for (const [url, font] of css.matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)) {
       const as = new FileReader()
@@ -28,8 +27,9 @@ async function system(html: string): Promise<string> {
       css = css.replace(url, `url("${as.result}")`)
     }
     return [css, js]
-  })()
-  const [css, js] = await linked
+  })())
+async function system(html: string): Promise<string> {
+  const [css, js] = await assets()
   return html
     .replace(`<link rel="stylesheet" href="${ds}mainplane.css">`, () => `<style>${css}</style>`)
     .replace(`<script src="${ds}mainplane.js"></script>`, () => `<script>${js.replaceAll("</script", "<\\/script")}</script>`)
@@ -57,8 +57,12 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
 
   const write = () => ready && page !== undefined && tell({ html: page, inset: [matchMedia("(max-width: 700px)").matches ? 60 : 0, 80] })
   const load = async () => {
+    // The page and the design system are asked for beside the list, not after it: a page over the size
+    // that comes inside the list would be a second round trip, and a page read before is not modified (304).
     store = get<Stored[]>(files + "?bodies=1", signal)
-    const next = await system(text(new Uint8Array(await read("index.html"))))
+    const html = file(p.id, "index.html", signal)
+    void assets().catch(() => {})
+    const next = await system(text(new Uint8Array(await html)))
     const now = await store, old = was
     was = new Map(now.map(f => [f.name, f.modified + f.size]))
     // A page that stays is told which files are new or changed and which are gone.
@@ -97,7 +101,7 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
     send: d => api(`${path(paths.AgentRecords, p.orchestrator)}?via=web`, { text: d.data === undefined ? String(d.text) : JSON.stringify(d.data) }).then(acted),
     status: d => api(at + "/status?via=web", { method: "PUT", json: { status: d.status, line: d.line ?? "" } }).then(acted),
     agents: async () => Promise.all((await get<AgentInfo[]>(at + "/agents", signal)).map(async a => {
-      const r = await api(`${path(paths.AgentRecords, a.id)}?tail=${tail}`, { signal })
+      const r = await api(`${path(paths.AgentRecords, a.id)}?tail=${tail}&bodies=text`, { signal })
       const recent = (await decode(r)).filter(r => ["message", "text", "call", "error"].includes(r.kind)).map(r => ({ n: r.n, kind: r.kind, time: r.time, via: r.via, text: /^text\/|json/.test(r.type ?? "") ? text(r.body.subarray(0, 400)) : "" }))
       return { id: a.id, name: a.name, model: a.config.model, status: a.status, updated: a.updated, session: r.headers.get("Mainplane-Session"), recent }
     })),

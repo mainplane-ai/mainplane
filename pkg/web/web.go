@@ -102,34 +102,20 @@ func handler(api http.Handler) http.Handler {
 		// Added to a home screen it opens as an app: its icon, and the bar above it in the page's color.
 		`<link rel="manifest" href="` + root + `manifest.webmanifest"><link rel="apple-touch-icon" href="` + root + `icon-180.png"><meta name="theme-color" content="#F8F8F5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#040607" media="(prefers-color-scheme: dark)">` +
 		`<link rel="icon" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString(icon) + `">` +
-		`<link rel="stylesheet" href="` + ds + `mainplane.css"><script src="` + ds + `mainplane.js" defer></script><link rel="stylesheet" href="` + root + `app.css"><script type="module" src="` + root + `app.js"></script>`
+		`<link rel="stylesheet" href="` + root + `ds/mainplane.css"><script src="` + root + `ds/mainplane.js" defer></script><link rel="stylesheet" href="` + root + `app.css"><script type="module" src="` + root + `app.js"></script>`
 	if assets[path.Base(script)] == nil {
 		shell = unbuilt
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		// The page links this build's copy of the design system, under the build's path: no revalidation
+		// on a start. Dashboards link the one at ds, which outlives builds.
+		if name, ok := strings.CutPrefix(r.URL.Path, root+"ds/"); ok {
+			serveDS(w, r, name, "")
+			return
+		}
 		if name, ok := strings.CutPrefix(r.URL.Path, ds); ok {
-			if name == "" || strings.HasSuffix(name, "/") {
-				name += "index.html"
-			}
-			b, err := fs.ReadFile(files, "dist/ds/"+name)
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			h.Set("Content-Type", types[path.Ext(name)])
-			h.Set("Cache-Control", "no-cache")
-			h.Set("ETag", etag)
-			if path.Ext(name) == ".html" {
-				h.Set("Content-Security-Policy", galleryPolicy)
-			}
-			h.Set("Access-Control-Allow-Origin", "*") // fonts load in CORS mode, and a dashboard's frame has the origin null
-			h.Set("X-Content-Type-Options", "nosniff")
-			if r.Header.Get("If-None-Match") == etag {
-				w.WriteHeader(http.StatusNotModified)
-				return
-			}
-			send(w, r, b)
+			serveDS(w, r, name, etag)
 			return
 		}
 		if name, ok := strings.CutPrefix(r.URL.Path, "/web/"); ok {
@@ -162,6 +148,36 @@ func handler(api http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		_, _ = w.Write([]byte(shell))
 	})
+}
+
+// serveDS writes a file of the design system: with etag, revalidated at
+// every use, else kept forever.
+func serveDS(w http.ResponseWriter, r *http.Request, name, etag string) {
+	if name == "" || strings.HasSuffix(name, "/") {
+		name += "index.html"
+	}
+	b, err := fs.ReadFile(files, "dist/ds/"+name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", types[path.Ext(name)])
+	h.Set("Cache-Control", forever)
+	if etag != "" {
+		h.Set("Cache-Control", "no-cache")
+		h.Set("ETag", etag)
+	}
+	if path.Ext(name) == ".html" {
+		h.Set("Content-Security-Policy", galleryPolicy)
+	}
+	h.Set("Access-Control-Allow-Origin", "*") // fonts load in CORS mode, and a dashboard's frame has the origin null
+	h.Set("X-Content-Type-Options", "nosniff")
+	if etag != "" && r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	send(w, r, b)
 }
 
 // asset is the file at /web/<name> of this build. A page left open over an update

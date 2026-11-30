@@ -4,7 +4,10 @@ import { type Rec, acted, api, decode, get, h, icon, records, text } from "./api
 import { rich, typeset } from "./rich"
 import { path, paths, type AgentInfo } from "./api.gen"
 
-const shown = (r: Rec) => (r.type?.startsWith("text/") ? text(r.body) : `[${r.type}, ${r.len} bytes]`)
+// A chat reads no bodies but text and JSON (bodies=text): an image is a line that names its type.
+const shown = (r: Rec) => (r.type?.startsWith("text/") ? text(r.body) : `[${r.type}]`)
+// page is how many records a chat reads at a time: the last ones first, earlier ones as the top comes near.
+const page = 50
 
 // Calls and the messages the user did not write read as quiet lines in the past tense, as in Codex:
 // calls in a row are one "Ran 3 commands, read 2 files", such messages in a row one "Received 2 events".
@@ -93,7 +96,8 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   const keep = new ResizeObserver(() => end && toEnd())
   keep.observe(thread, { box: "border-box" }) // border-box: the composer growing pads the thread
   keep.observe(log) // a phone's keyboard coming up makes the chat shorter
-  const calls = new Map<string, HTMLElement>()
+  // A call and its result may come in different pages: a result whose call is not drawn yet waits for it.
+  const calls = new Map<string, HTMLElement>(), results = new Map<string, string>()
   // A message shows as it is sent, before the harness has it. Its record takes its place; one that fails is taken back.
   const pending = h("div")
   addEventListener("sending", e => {
@@ -124,8 +128,13 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
         const name = String(c.name).split("__").pop()!
         const it = item([icon(tool(name)[0]), h("span", null, name)], JSON.stringify(a, null, 1))
         it.dataset.tool = name
+        if (results.has(r.id)) it.append(h("pre", { className: "code" }, results.get(r.id)!))
         calls.set(r.id, group(into, "calls", it))
-      } else if (r.kind === "result") calls.get(r.for ?? "")?.append(h("pre", { className: "code" }, shown(r)))
+      } else if (r.kind === "result") {
+        const c = calls.get(r.for ?? "")
+        if (c) c.append(h("pre", { className: "code" }, shown(r)))
+        else results.set(r.for ?? "", shown(r))
+      }
     }
   }
 
@@ -140,45 +149,52 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   }
 
   const follow = async () => {
-    const top = h("div") // the earlier sessions go after it
+    const top = h("div") // the earlier pages go after it
     const live = h("div")
     thread.append(top, live, pending, typing) // the typing bubble is the last item while the agent works
     // A turn is one call: the next records of the session followed, which session is the live one, and whether the agent works.
-    let session = "", n = 0, status = ""
-    const turn = async (wait: string, signal: AbortSignal) => {
-      const r = await api(`${path(paths.AgentRecords, id)}?session=${session}&after=${n}&status=${status}${wait && "&wait=" + wait}`, { signal })
+    let session = "", n = 0, status = "", start = 1
+    const turn = async (wait: string, signal: AbortSignal, tail = "") => {
+      const r = await api(`${path(paths.AgentRecords, id)}?session=${session}&after=${n}&status=${status}&bodies=text${tail}${wait && "&wait=" + wait}`, { signal })
       const recs = await decode(r)
       draw(recs, live)
+      if (tail) start = recs[0]?.n ?? 1
       n = recs.at(-1)?.n ?? n
       status = r.headers.get("Mainplane-Status")!
       typing.hidden = status !== "stepping"
       return r.headers.get("Mainplane-Session")!
     }
+    await visible() // a chat behind its project's dashboard reads nothing until it is shown
     // The sessions before the live one are asked for beside its records, not before them.
-    const [agent, first] = await Promise.all([get<AgentInfo>(path(paths.Agent, id), signal), turn("", signal)])
+    const [agent, first] = await Promise.all([get<AgentInfo>(path(paths.Agent, id), signal), turn("", signal, "&tail=" + page)])
     live.dataset.session = session = first
     // The agent, read before a rollover the first turn met, lists no live session yet: each one it lists is earlier.
     const all = agent.sessions ?? [], earlier = all.includes(session) ? all.slice(0, all.indexOf(session)) : all
-    // The session before loads as the top of the chat comes near, as in Messages, and what the user reads stays in place.
+    // low is the first record drawn of the session drawn earliest: the page before it is the one to read next.
+    let low = { session, n: start }
+    // The page before loads as the top of the chat comes near, as in Messages, and what the user reads stays in place.
     let loading = Promise.resolve()
-    // A failed load leaves its session in earlier and the queue going: the top coming near again asks again.
+    const more = () => low.n > 1 || earlier.length > 0
+    // A failed load leaves low as it was and the queue going: the top coming near again asks again.
     const before = () => {
       const p = loading.then(async () => {
-        const s = earlier.at(-1)
-        if (!s) return
+        if (!more()) return
+        const s = low.n > 1 ? low.session : earlier.at(-1)!
+        const recs = await records(s, `bodies=text&tail=${page}${s === low.session ? "&before=" + low.n : ""}`, signal)
         const part = h("div")
         part.dataset.session = s
-        draw(await records(s, 0, signal), part)
-        earlier.pop()
+        draw(recs, part)
+        if (s !== low.session) earlier.pop()
+        low = { session: s, n: recs[0]?.n ?? 1 }
         const below = log.scrollHeight - log.scrollTop
-        top.after(part) // the session after it starts with a rule of its own
+        top.after(part) // a session after it starts with a rule of its own
         if (!end) log.scrollTop = log.scrollHeight - below
       })
       loading = p.catch(() => {})
       return p
     }
     const near = new IntersectionObserver(async ([e]) => {
-      if (!e.isIntersecting || !earlier.length) return
+      if (!e.isIntersecting || !more()) return
       await before()
       near.unobserve(top) // the top may still be near: observing again asks once more
       near.observe(top)
@@ -189,7 +205,7 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
     const seek = async () => {
       const [, s, n] = location.hash.match(/^#(\w+)\.(\d+)$/) ?? []
       if (!s || !on()) return
-      while (earlier.includes(s)) await before()
+      while (earlier.includes(s) || (low.session === s && low.n > +n)) await before()
       ;[...thread.querySelectorAll<HTMLElement>(`[data-session="${s}"] > [data-n]`)].find(e => +e.dataset.n! >= +n)?.scrollIntoView({ block: "center" }) // a record that drew nothing: the next that did
     }
     addEventListener("view", () => void seek(), { signal })

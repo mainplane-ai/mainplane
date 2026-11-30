@@ -366,14 +366,15 @@ function keep(p: Project) {
   const tab = (path: string, label: string) => h("button", { role: "tab", onclick: () => go(path) }, label)
   const tabs = h("div", { className: "tabs", role: "tablist" }, tab(at, "Dashboard"), tab(at + "/chat", "Chat"))
   const write = composer(p.orchestrator, `Message ${p.name}`)
-  let on = false
-  const dash = dashboard(p, signal), log = chat(p.orchestrator, signal, () => on)
+  let on = false, chatting = false
+  const dash = dashboard(p, signal), log = chat(p.orchestrator, signal, () => chatting) // behind the dashboard the chat reads nothing
   const nodes = [head, tabs, dash, log, write]
   let top = 1e9 // where the chat is scrolled to, which one out of view forgets: past its end is its end
   const show = (sub: string | null) => {
     if (!log.style.cssText) top = log.scrollHeight - log.scrollTop - log.clientHeight < 40 ? 1e9 : log.scrollTop
     if (!on && sub !== null) write.dispatchEvent(new Event("show"))
     on = sub !== null
+    chatting = sub === "chat"
     head.hidden = tabs.hidden = !on
     dash.hidden = !on || sub === "chat" || sub === "files"
     write.hidden = !on || sub === "files"

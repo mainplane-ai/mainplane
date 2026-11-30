@@ -51,8 +51,8 @@ export async function api(path: string, o: Options = {}): Promise<Response> {
 
 export const get = async <T>(path: string, signal?: AbortSignal) => (await api(path, { signal })).json() as Promise<T>
 
-// records is a session's records after record n.
-export const records = async (session: string, after: number, signal?: AbortSignal) => decode(await api(`${path(paths.SessionRecords, session)}?after=${after}`, { signal }))
+// records is a session's records the query asks for: after=, before=, tail=, bodies=.
+export const records = async (session: string, query: string, signal?: AbortSignal) => decode(await api(`${path(paths.SessionRecords, session)}?${query}`, { signal }))
 
 // decode is the records of an answer. Each is a line of JSON, then len bytes of body, then a newline.
 export async function decode(r: Response): Promise<Rec[]> {
