@@ -47,6 +47,7 @@ mainplane.call("reply", {title: "Approve the new logo?"})  // put "Replying to <
 mainplane.call("agents")                                    // -> [{id, name, model, status, updated, session, recent: [{n, kind, time, via, text}]}]: the project's agents and their last records
 mainplane.call("open", {agent: id})                         // show that agent's chat; with {agent, session, n} at that record
 mainplane.call("open", {file: "cards/0001.png"})            // show a file of the store
+mainplane.call("download", {file: "out/report.pdf"})        // save a file of the store on the user's computer, under its name ("report.pdf"); only from a click of the user's, at once
 mainplane.watch(e => {})                                    // at each change of the store: e.changed [{name, size, modified}], e.deleted [name]
 ```
 
