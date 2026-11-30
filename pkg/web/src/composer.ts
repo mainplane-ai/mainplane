@@ -220,10 +220,13 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       await sent
       acted()
     } catch (err) {
-      // What did not go is back in the composer: the text unless the next message is there, and the files.
+      // What did not go is back in the composer, the text ahead of a next message begun in the meantime, and the files.
       if (left[0] === text && !box.value) {
         box.value = typed
         replying(was)
+      } else if (left[0] === text) {
+        box.value = `${was && was !== to ? text : typed}\n\n${box.value}` // its quote goes in the text when the box quotes another
+        update()
       }
       add(sending.slice(sending.length - left.filter(p => typeof p !== "string").length))
       const some = left.length < sending.length + (text.trim() ? 1 : 0) ? " (what went before it waits for the rest)" : ""
