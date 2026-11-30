@@ -105,7 +105,9 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
       return go((a.id === p.orchestrator ? at + "/chat" : "/agents/" + a.id) + (d.n === undefined ? "" : `#${(a.sessions ?? []).includes(String(d.session)) ? d.session : a.sessions?.at(-1)}.${Number(d.n)}`))
     },
     // download saves a file of the store for the user, under its name: the frame may not download (no allow-downloads), this page may.
+    // Only just after the user clicks in the page: a click in the frame activates this page too, for a few seconds.
     download: async d => {
+      if (!navigator.userActivation.isActive) throw new Error("download: only just after the user clicks")
       const name = String(d.file), a = h("a", { href: URL.createObjectURL(new Blob([await read(name)])), download: name.split("/").pop()! })
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
