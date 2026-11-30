@@ -157,7 +157,8 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
     // The sessions before the live one are asked for beside its records, not before them.
     const [agent, first] = await Promise.all([get<AgentInfo>(path(paths.Agent, id), signal), turn("", signal)])
     live.dataset.session = session = first
-    const all = agent.sessions ?? [], earlier = all.slice(0, all.indexOf(session))
+    // The agent, read before a rollover the first turn met, lists no live session yet: each one it lists is earlier.
+    const all = agent.sessions ?? [], earlier = all.includes(session) ? all.slice(0, all.indexOf(session)) : all
     // The session before loads as the top of the chat comes near, as in Messages, and what the user reads stays in place.
     let loading = Promise.resolve()
     // A failed load leaves its session in earlier and the queue going: the top coming near again asks again.
