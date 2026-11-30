@@ -145,11 +145,15 @@ type ccFrame struct {
 	ShouldQuery *bool   `json:"shouldQuery,omitempty"`
 }
 
+// ccLimits are anthLimits but for one image: claude -p itself rejects an image
+// over 5 MiB of base64 (its default maxBase64Size) before it sends.
+var ccLimits = Limits{Side: 2576, Pixels: 3_700_000, Bytes: 5 << 20 * 3 / 4, Count: 100, Request: 80_000_000}
+
 // Compile's cache is claude's own: it places the marks and, on a
 // subscription, writes for 1 hour from the request start.
 func (e claudeCode) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
-	rest = fit(e.Name(), rest, anthLimits)
+	rest = fit(e.Name(), rest, ccLimits)
 	body := ccReq{Model: req.Model, System: systemText(system), Tools: []mcpTool{}}
 	if v, ok := req.Params["effort"]; ok {
 		if err := json.Unmarshal(v, &body.Effort); err != nil {
