@@ -98,7 +98,7 @@ func (h *Harness) drive(ctx context.Context, id, name string) string {
 	}
 	interp, dir := s.Interps[0], path.Dir(root)
 	code := fmt.Sprintf("(cd %s && %s)", quote(interp, dir), listing(interp, path.Base(root)))
-	if interp == "pwsh" {
+	if powerShell(interp) {
 		code = fmt.Sprintf("Push-Location -LiteralPath %s; %s; Pop-Location", quote(interp, dir), listing(interp, path.Base(root)))
 	}
 	return scan(ctx, s, id, fmt.Sprintf("worker %s, which serves drive %s from %s", s.Name, name, root), root, code)
@@ -113,8 +113,12 @@ func scan(ctx context.Context, r *Remote, id, head, root, code string) string {
 	rec, cut := call(ctx, r, id, "read", args{Path: file})
 	b.WriteString(text("read", args{Path: file}, rec, cut))
 	interp := r.Interps[0]
-	fmt.Fprintf(&b, "run %s: %s\n", interp, code)
 	rec, cut = call(ctx, r, id, "run", args{Interpreter: interp, Code: code})
+	if rec.Exit == nil && interp == "pwsh" && slices.Contains(r.Interps, "powershell") && ctx.Err() == nil {
+		interp = "powershell" // stock Windows has no pwsh, and the listing is the same in both
+		rec, cut = call(ctx, r, id, "run", args{Interpreter: interp, Code: code})
+	}
+	fmt.Fprintf(&b, "run %s: %s\n", interp, code)
 	b.WriteString(text("run", args{}, rec, cut))
 	return b.String()
 }
@@ -164,7 +168,7 @@ func text(tool string, a args, rec statefile.Record, cut int) string {
 // listing prints every AGENTS.md under root to agentsDepth, in the
 // interpreter's own language so the model can rerun or deepen it.
 func listing(interp, root string) string {
-	if interp == "pwsh" {
+	if powerShell(interp) {
 		return fmt.Sprintf("Get-ChildItem -LiteralPath %s -Recurse -Depth %d -Filter AGENTS.md -Name", quote(interp, root), agentsDepth-1)
 	}
 	return fmt.Sprintf("find %s -maxdepth %d -name AGENTS.md", quote(interp, root), agentsDepth)
@@ -173,8 +177,13 @@ func listing(interp, root string) string {
 // quote quotes s for the interpreter's language, so an apostrophe in a path
 // stays in the path.
 func quote(interp, s string) string {
-	if interp == "pwsh" {
+	if powerShell(interp) {
 		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// powerShell says if interp speaks PowerShell: pwsh, or Windows PowerShell 5.1.
+func powerShell(interp string) bool {
+	return interp == "pwsh" || interp == "powershell"
 }
