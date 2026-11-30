@@ -59,6 +59,9 @@ const (
 	ds = "/web/ds/1/"
 )
 
+// ownDS is the path of a build's copy of the design system.
+var ownDS = regexp.MustCompile("^/web/[0-9a-f]{16}/ds/(.*)$")
+
 // host is a Host header that is safe in a policy.
 var host = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`)
 
@@ -109,9 +112,10 @@ func handler(api http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		// The page links this build's copy of the design system, under the build's path: no revalidation
-		// on a start. Dashboards link the one at ds, which outlives builds.
-		if name, ok := strings.CutPrefix(r.URL.Path, root+"ds/"); ok {
-			serveDS(w, r, name, "")
+		// on a start. A page left open over an update asks under its old path and gets this build's.
+		// Dashboards link the one at ds, which outlives builds.
+		if m := ownDS.FindStringSubmatch(r.URL.Path); m != nil {
+			serveDS(w, r, m[1], "")
 			return
 		}
 		if name, ok := strings.CutPrefix(r.URL.Path, ds); ok {

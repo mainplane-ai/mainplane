@@ -594,7 +594,7 @@ func pageOf(recs []statefile.Record, q url.Values) []statefile.Record {
 	}
 	out := make([]statefile.Record, len(recs))
 	for i, r := range recs {
-		if !strings.HasPrefix(r.Type, "text/") && !strings.Contains(r.Type, "json") {
+		if t, _, _ := mime.ParseMediaType(r.Type); !strings.HasPrefix(t, "text/") && !strings.HasSuffix(t, "json") {
 			r.Body = nil
 		}
 		out[i] = r
