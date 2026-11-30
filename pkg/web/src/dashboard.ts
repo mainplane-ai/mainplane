@@ -69,14 +69,18 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
     ready = false
     frame.src = frameURL // the frame starts over and says it is ready
   }
-  const show = (err: unknown) => signal.aborted || frame.replaceWith(h("p", { className: "error-line" }, String(err)))
-  load().catch(show)
+  // A failed load shows its error in the frame's place; the next load that works shows the frame again.
+  // The frame is hidden, not taken out: out of the page it would lose what it shows.
+  const error = h("p", { className: "error-line" })
+  const shown = () => { error.remove(); frame.hidden = false }
+  const show = (err: unknown) => { if (signal.aborted) return; error.textContent = String(err); frame.hidden = true; frame.before(error) }
+  load().then(shown, show)
 
   addEventListener("projects", e => {
     const now = (e as CustomEvent<Project[]>).detail.find(q => q.id === p.id)
     if (!now || now.counter === counter) return
     counter = now.counter
-    load().catch(show)
+    load().then(shown, show)
   }, { signal })
 
   // calls is all a dashboard can ask, and each stays in this project: the
