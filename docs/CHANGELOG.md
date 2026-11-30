@@ -2,6 +2,17 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.3
+
+- ChatGPT provider: a token refused with 401 before its saved expiry, as after a plan change, is refreshed once and the step is sent again. A refresh the sign-in endpoint refuses ends with: sign in again with `mainplane signin <provider>`, or /providers in the terminal app. Before, every step failed with `token_expired` until a new sign-in
+- Claude Code provider: an image over the 5 MiB of base64 that `claude -p` takes is re-encoded under it. Before, `claude -p` refused it
+- Windows workers without `pwsh`: the AGENTS.md listing at session start runs on Windows PowerShell (`powershell`)
+- Web interface: the first chat load during a session rollover no longer skips a saved user message
+- Web interface: a failed send puts its text back in the composer, ahead of a newer draft. Before, the newer draft replaced it
+- Web interface on a phone: a kept project's chat out of view takes no room, so the chat or dashboard shown starts under the header. Several photos picked at once on iOS reach the composer. Before, none did
+- Web interface: math renders on a page left open over a harness update, and inline math of one TeX command followed by a digit (`$\sim$0.4`) is math
+- Dashboards: `mainplane.call("download", {file})` saves a file of the project's store. A dashboard shows its page again when a load works after a failed one
+
 ## v0.6.2
 
 - Join tokens: `mainplane worker token <name>` makes a one-time join token bound to one worker name (`POST /workers/tokens`). The machine joins with `mainplane worker <token>` or `mainplane install <token>`. The token is spent at the join, and a spent one is refused like a wrong secret. A token for a name a worker already holds, online or offline, is refused at the join and spent too: `mainplane worker remove <name>` first. `mainplane worker token revoke <name>` (`DELETE /workers/tokens/{name}`) revokes one not yet spent. Before, the only way to stop a machine that had read the device code from joining more machines was `mainplane-server join cycle`, which changes the code for everyone
