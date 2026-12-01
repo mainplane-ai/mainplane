@@ -1328,7 +1328,7 @@ func TestConnectHelloTimeout(t *testing.T) {
 	defer func(d time.Duration) { helloTimeout = d }(helloTimeout)
 	helloTimeout = 50 * time.Millisecond
 	near, far := net.Pipe()
-	defer far.Close()
+	defer func() { _ = far.Close() }()
 	_, err := Connect(near, func() (string, error) { t.Fatal("admit without a hello"); return "", nil })
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("err %v, want a deadline", err)
