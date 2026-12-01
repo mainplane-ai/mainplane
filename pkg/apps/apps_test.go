@@ -1043,6 +1043,11 @@ func TestCreateFromPreset(t *testing.T) {
 	if made, _ = r.h.Agent(v.ID); made.Config.ContextLimit != 5000 || len(made.Config.Workers) != 0 || made.Config.Tools != "patch" {
 		t.Fatalf("what a config sets stays: %+v", made.Config)
 	}
+	// A PUT of a config fills in what it leaves out the same way.
+	r.want(204, r.key(a), "PUT", "/apps/orchestrate/agents/"+v.ID+"/config", `{"model":"fake/m1"}`)
+	if made, _ = r.h.Agent(v.ID); made.Config.ContextLimit != 250_000 || made.Config.Tools != "patch" || !slices.Equal(made.Config.Input, []string{"image/png"}) || made.Config.Preset != "fake/m1" || len(made.Config.Workers) != 1 {
+		t.Fatalf("put: %+v", made.Config)
+	}
 }
 
 // continue: a body is required, and outside a running turn it is refused.
