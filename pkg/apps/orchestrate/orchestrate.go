@@ -82,7 +82,7 @@ var errEscalate = errors.New("an agent you create may use only workers and apps 
 //	GET    /agents/{id}/records         ?session=, else the live one; then as      -> records
 //	                                    GET /sessions/{id}/records: ?after=N ?wait=
 //	PUT    /agents/{id}/name            the name as text                           -> 204
-//	PUT    /agents/{id}/config          AgentConfig                                -> 204
+//	PUT    /agents/{id}/config          AgentConfig, filled in as a create's       -> 204
 //	PUT    /agents/{id}/apps            ["app"]                                    -> 204
 //	PUT    /agents/{id}/instructions    the text; {id} may be the caller itself    -> 204
 //	PUT    /agents/{id}/notify_on_stop  true or false                              -> 204
@@ -160,7 +160,12 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 		if err := peek(r, &c); err != nil {
 			return err
 		}
-		return within(caller, &c, a.Apps)
+		if err := o.fill(r.Context(), &c, caller); err != nil {
+			return err
+		}
+		b, err := json.Marshal(c)
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
+		return cmp.Or(err, within(caller, &c, a.Apps))
 	})
 	owned("PUT "+api.AgentAppsPath, func(r *http.Request, caller, _ api.Agent) error {
 		var apps []string
