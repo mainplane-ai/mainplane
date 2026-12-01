@@ -17,7 +17,7 @@ func TestJobTailCut(t *testing.T) {
 		name, code = "powershell", "1..12000 | % { \"line-$_\" }"
 	}
 	near, far := net.Pipe()
-	defer near.Close()
+	defer func() { _ = near.Close() }()
 	go func() {
 		br := bufio.NewReader(far)
 		for {
