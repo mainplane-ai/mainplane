@@ -59,10 +59,24 @@ func (s *server) job(f Frame, it interp) (Frame, error) {
 	if err := s.send(Frame{Header: Header{ID: f.ID, Kind: Started, Pid: e.cmd.Process.Pid, Path: path}}); err != nil {
 		return Frame{}, err
 	}
+	// The tail drops its front as the harness does a run's, and counts the
+	// lines it dropped, a line cut in the middle counting as one.
 	var tail []byte
+	cut, mid := 0, false
 	exit, _, err := e.run(context.Background(), string(f.Body), "mp-done-"+f.ID, func(b []byte) error {
 		if tail = append(tail, b...); len(tail) > 2*MaxBytes {
-			tail = bytes.Clone(tail[len(tail)-MaxBytes:])
+			drop := len(tail) - MaxBytes
+			if i := bytes.IndexByte(tail[drop:len(tail)-1], '\n'); i >= 0 {
+				drop += i + 1
+			}
+			cut += bytes.Count(tail[:drop], []byte("\n"))
+			if mid {
+				cut--
+			}
+			if mid = tail[drop-1] != '\n'; mid {
+				cut++
+			}
+			tail = bytes.Clone(tail[drop:])
 		}
 		_, err := w.Write(b)
 		return err
@@ -85,7 +99,7 @@ func (s *server) job(f Frame, it interp) (Frame, error) {
 	if err := w.Close(); err != nil {
 		return Frame{}, err
 	}
-	return Frame{Header: Header{Kind: Result, Exit: exit, Path: path}, Body: tail}, nil
+	return Frame{Header: Header{Kind: Result, Exit: exit, Path: path, Cut: cut}, Body: tail}, nil
 }
 
 // killJobs ends every job of a session.

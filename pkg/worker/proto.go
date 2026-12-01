@@ -81,6 +81,7 @@ type Header struct {
 
 	Exit int    `json:"exit,omitempty"` // result
 	Full string `json:"full,omitempty"` // result: file holding all the output, when over the limits
+	Cut  int    `json:"cut,omitempty"`  // result: a job's: lines dropped before its tail
 
 	Name        string   `json:"name,omitempty"`         // what sessions call this worker: its mesh name, set by the harness
 	OS          string   `json:"os,omitempty"`           // hello
