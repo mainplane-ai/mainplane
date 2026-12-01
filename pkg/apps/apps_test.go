@@ -1091,3 +1091,25 @@ func TestProjectStop(t *testing.T) {
 	}
 	r.want(404, "full", "POST", "/projects/00000000/stop?via=web", "")
 }
+
+// An agent deleted from the middle of a project leaves the agents it made
+// to its maker, so they stay in the project and its stop reaches them.
+func TestDeleteMiddleAgent(t *testing.T) {
+	r := newRig(t)
+	p := r.project()
+	orch, _ := r.h.Agent(p.Orchestrator)
+	var mid, kid struct{ ID string }
+	_ = json.Unmarshal([]byte(r.want(200, r.key(orch), "POST", "/apps/orchestrate/agents", `{"apps":["orchestrate","project"]}`)), &mid)
+	m, _ := r.h.Agent(mid.ID)
+	_ = json.Unmarshal([]byte(r.want(200, r.key(m), "POST", "/apps/orchestrate/agents", `{"apps":["project"]}`)), &kid)
+	r.want(204, r.key(orch), "DELETE", "/apps/orchestrate/agents/"+mid.ID, "")
+	k, _ := r.h.Agent(kid.ID)
+	if k.Via != "agent:"+orch.ID {
+		t.Fatalf("via %q after its maker's delete", k.Via)
+	}
+	r.want(200, r.key(k), "GET", "/apps/project/", "")
+	r.want(204, "full", "POST", "/projects/"+p.ID+"/stop?via=web", "")
+	if chain, err := r.h.Sessions.Load(k.Sessions[0]); err != nil || chain[len(chain)-1].Source != "stop" {
+		t.Fatalf("%s not stopped: %v", k.ID, err)
+	}
+}
