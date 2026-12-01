@@ -31,6 +31,10 @@ const maxTimeout = 24 * time.Hour
 // three downloads of up to five minutes each.
 const updateTimeout = 20 * time.Minute
 
+// helloTimeout bounds the wait for a hello, which a worker sends as soon as it
+// connects, so a peer that never sends one does not hold the connection.
+var helloTimeout = time.Minute
+
 // writeStall bounds a frame write that makes no progress. A worker reads every
 // frame at once, so a stall is a peer that stopped: asleep, frozen or cut off.
 // Unbounded, its write holds wmu, and with it the worker's calls and every
@@ -71,8 +75,14 @@ type Remote struct {
 // returned with the error, so the pool can list it.
 func Connect(conn net.Conn, admit func() (string, error)) (*Remote, error) {
 	br := bufio.NewReader(conn)
+	if err := conn.SetReadDeadline(time.Now().Add(helloTimeout)); err != nil {
+		return nil, err
+	}
 	hello, err := worker.Decode(br)
 	if err != nil {
+		return nil, err
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return nil, err
 	}
 	if hello.Kind != worker.Hello {

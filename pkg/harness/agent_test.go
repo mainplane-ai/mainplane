@@ -1322,3 +1322,15 @@ func TestContinueAgent(t *testing.T) {
 		t.Fatalf("%d model calls, want 3", r.steps)
 	}
 }
+
+// A peer that sends no hello is dropped after helloTimeout, not held.
+func TestConnectHelloTimeout(t *testing.T) {
+	defer func(d time.Duration) { helloTimeout = d }(helloTimeout)
+	helloTimeout = 50 * time.Millisecond
+	near, far := net.Pipe()
+	defer func() { _ = far.Close() }()
+	_, err := Connect(near, func() (string, error) { t.Fatal("admit without a hello"); return "", nil })
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("err %v, want a deadline", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -60,6 +61,11 @@ const (
 // maxRead and what the edit added.
 const maxFrame = 2 * maxRead
 
+// maxHeader bounds a frame's header line for the same reason. The largest are
+// a hello or status that lists drives, each with an error in the OS's words,
+// and a path the model named: far under it.
+const maxHeader = 1 << 20
+
 type Header struct {
 	ID   string `json:"id,omitempty"`
 	Kind string `json:"kind"`
@@ -107,9 +113,19 @@ func Encode(w io.Writer, f Frame) error {
 }
 
 func Decode(br *bufio.Reader) (Frame, error) {
-	line, err := br.ReadBytes('\n')
-	if err != nil {
-		return Frame{}, err
+	var line []byte
+	for {
+		b, err := br.ReadSlice('\n')
+		line = append(line, b...)
+		if len(line) > maxHeader {
+			return Frame{}, fmt.Errorf("frame header: over %d bytes", maxHeader)
+		}
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return Frame{}, err
+		}
 	}
 	var f Frame
 	if err := json.Unmarshal(line, &f.Header); err != nil {
