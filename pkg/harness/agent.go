@@ -213,6 +213,15 @@ func checkInstructions(text string) error {
 // made from its config, which calls no model until a message comes, or the
 // one it adopts. A session has one agent at most.
 func (h *Harness) CreateAgent(ctx context.Context, c api.AgentCreate, via string) (api.Agent, error) {
+	// The maker is held, so a delete of it either finds this agent to give
+	// to its own maker or comes first and refuses this create.
+	if maker, ok := strings.CutPrefix(via, AgentVia); ok {
+		_, unlock, err := h.holdAgent(maker)
+		if err != nil {
+			return api.Agent{}, err
+		}
+		defer unlock()
+	}
 	a := api.Agent{ID: statefile.NewID(), Name: c.Name, Via: via, Created: time.Now().UTC().Truncate(time.Millisecond), Apps: slices.Compact(slices.Sorted(slices.Values(c.Apps))), Instructions: c.Instructions}
 	if a.Apps == nil {
 		a.Apps = []string{}
@@ -517,6 +526,12 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 	if err != nil {
 		return err
 	}
+	release, err := h.halt(ctx, h.session(a.Live()), via, nil)
+	if err != nil {
+		return err
+	}
+	release()
+	h.Kick(context.WithoutCancel(ctx), a.Live())
 	// The agents it made go to its maker: they stay in its project, and
 	// what reaches the maker's agents still reaches them.
 	for _, c := range h.AllAgents() {
@@ -526,12 +541,6 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 			}
 		}
 	}
-	release, err := h.halt(ctx, h.session(a.Live()), via, nil)
-	if err != nil {
-		return err
-	}
-	release()
-	h.Kick(context.WithoutCancel(ctx), a.Live())
 	log.Printf("agent %s: deleted by %s", id, via)
 	return nil
 }
