@@ -517,6 +517,15 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 	if err != nil {
 		return err
 	}
+	// The agents it made go to its maker: they stay in its project, and
+	// what reaches the maker's agents still reaches them.
+	for _, c := range h.AllAgents() {
+		if c.Via == AgentVia+id {
+			if err := h.adopt(c.ID, id, a.Via); err != nil {
+				return err
+			}
+		}
+	}
 	release, err := h.halt(ctx, h.session(a.Live()), via, nil)
 	if err != nil {
 		return err
@@ -525,6 +534,24 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 	h.Kick(context.WithoutCancel(ctx), a.Live())
 	log.Printf("agent %s: deleted by %s", id, via)
 	return nil
+}
+
+// adopt gives the agent id made to a new maker, via.
+func (h *Harness) adopt(child, id, via string) error {
+	c, unlock, err := h.holdAgent(child)
+	if errors.Is(err, ErrNoAgent) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if c.Via != AgentVia+id {
+		return nil
+	}
+	c.Via = via
+	log.Printf("agent %s: made by %s, now %s", child, id, via)
+	return h.save(c)
 }
 
 // PostAgent is POST /agents/{id}/records: the post lands on the live
