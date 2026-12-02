@@ -559,7 +559,8 @@ func parts(ctype string, body io.Reader) ([]Part, error) {
 func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-	changed, announced := h.Changed(id), h.Announced()
+	announced := h.Announced() // first: an announcement after it is still seen
+	changed := h.Changed(id)
 	recs, err := h.records(id, after)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -622,7 +623,8 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.Atoi(q.Get("after"))
 	wait, _ := time.ParseDuration(q.Get("wait"))
 	for until := time.After(wait); ; {
-		changed, announced := h.Changed(session), h.Announced()
+		announced := h.Announced()
+		changed := h.Changed(session)
 		recs, err := h.records(session, after)
 		if err != nil {
 			fail(w, err)

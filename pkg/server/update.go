@@ -16,9 +16,10 @@ import (
 	"github.com/mainplane-ai/mainplane/pkg/release"
 )
 
-// announceKey names the api key this command adds to its harness's store for
-// the one call that announces an update, and revokes after.
-const announceKey = "mainplane-server-update"
+// announceKey begins the name of the api key this command adds to its
+// harness's store for the one call that announces an update, and revokes
+// after. A random end keeps it from any key a user named.
+const announceKey = "mainplane-server-update-"
 
 // A harness that does not answer the announcement in this long is down or
 // stuck: the update goes on without it.
@@ -46,18 +47,16 @@ func Update(v string) error {
 	if err != nil {
 		return err
 	}
-	said := announce(v)
+	// A failure takes the notice back whether or not it got there: a call
+	// that timed out may still have made it.
+	announce(v)
 	if err := release.Install(bin, "mainplane-server", v); err != nil {
-		if said {
-			announce("")
-		}
+		announce("")
 		return err
 	}
 	fmt.Printf("mainplane-server %s -> %s\n\n%s", cur, v, notes(string(log), cur))
 	if err := restart(); err != nil {
-		if said {
-			announce("")
-		}
+		announce("")
 		return err
 	}
 	return nil
@@ -65,21 +64,25 @@ func Update(v string) error {
 
 // announce has the running harness tell its connectors and workers that it
 // restarts to become v, or with v empty that it does not, and reports whether
-// it did. The call takes a key of the harness's store, as every call does:
+// it did, so the update goes on either way. The call takes a key of the harness's store, as every call does:
 // this command, as root, adds one for it and revokes it after. A harness that
 // is not running, or does not answer, is no reason to stop the update: its
 // clients then see the restart as they always did.
-func announce(v string) bool {
+func announce(v string) {
 	err := func() error {
 		c, err := Load(Conf)
 		if err != nil {
 			return err
 		}
-		store, secret := Auth(Dir), rand.Text()
-		if err := store.Add(auth.Key, announceKey, secret); err != nil {
+		store, name, secret := Auth(Dir), announceKey+strings.ToLower(rand.Text()[:8]), rand.Text()
+		if err := store.Add(auth.Key, name, secret); err != nil {
 			return err
 		}
-		defer func() { _ = store.Revoke(auth.Key, announceKey) }()
+		defer func() {
+			if err := store.Revoke(auth.Key, name); err != nil {
+				fmt.Printf("revoke the api key %s by hand, with mainplane-server key revoke %s: %v\n", name, name, err)
+			}
+		}()
 		b, err := json.Marshal(map[string]string{"announce": v})
 		if err != nil {
 			return err
@@ -104,7 +107,6 @@ func announce(v string) bool {
 	if err != nil {
 		fmt.Printf("the running harness was not told of the update: %v\n", err)
 	}
-	return err == nil
 }
 
 // notes is the changelog's sections above release cur's, and cur's own when

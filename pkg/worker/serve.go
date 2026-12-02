@@ -54,6 +54,7 @@ func Serve(conn net.Conn, l Local, d *drives, n *held) error {
 	}
 	defer d.detach()
 	br := bufio.NewReader(conn)
+	heard := false // this connection's harness gave a notice before its first drives
 	for {
 		f, err := Decode(br)
 		if err == nil && f.Kind == Error && f.ID == "" {
@@ -61,10 +62,17 @@ func Serve(conn net.Conn, l Local, d *drives, n *held) error {
 		}
 		if err == nil && f.Kind == Updating {
 			n.set(f.Body)
+			heard = true
 			continue
 		}
-		if err == nil && f.Kind == Drives { // the harness took this worker: it is back, on this release
+		// The first drives of a connection is the harness taking this worker.
+		// With no notice first, it is a harness that announced none: back,
+		// on this release.
+		if err == nil && f.Kind == Drives && !heard {
 			n.back()
+			heard = true
+		}
+		if err == nil && f.Kind == Drives {
 			err = d.set(f.Body)
 		}
 		if err != nil {

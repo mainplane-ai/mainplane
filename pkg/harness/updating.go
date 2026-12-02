@@ -91,22 +91,29 @@ func (h *Harness) mark(w http.ResponseWriter) {
 	w.Header().Set(api.UpdatingHeader, string(b))
 }
 
-// announce sends each connected worker the notice; nil, an empty body, takes
-// it back.
+// announce sends each connected worker the notice, and keeps it for each
+// that connects after; nil, an empty body, takes it back. A stalled worker
+// delays only its own.
 func (p *Pool) announce(u *api.Updating) {
 	var b []byte
 	if u != nil {
 		b, _ = json.Marshal(u)
 	}
 	p.mu.Lock()
+	p.notice = b
 	rs := make([]*Remote, 0, len(p.m))
 	for _, r := range p.m {
 		rs = append(rs, r)
 	}
 	p.mu.Unlock()
 	for _, r := range rs {
-		r.wmu.Lock()
-		_ = r.send(worker.Frame{Header: worker.Header{Kind: worker.Updating}, Body: b}) // a failed send is the connection gone; serve sees it
-		r.wmu.Unlock()
+		go r.announce(b)
 	}
+}
+
+// announce sends the worker notice b.
+func (r *Remote) announce(b []byte) {
+	r.wmu.Lock()
+	defer r.wmu.Unlock()
+	_ = r.send(worker.Frame{Header: worker.Header{Kind: worker.Updating}, Body: b}) // a failed send is the connection gone; serve sees it
 }

@@ -27,6 +27,7 @@ type Pool struct {
 	smu     sync.Mutex                  // one Resend at a time, so an older one never lands last
 	desired func(string) worker.Desired // the drives of the worker by name
 	key     func(session string) string // a session's MAINPLANE_KEY, which every run carries to the worker
+	notice  []byte                      // under mu: the update notice in force, for a worker that connects
 }
 
 func NewPool(desired func(string) worker.Desired, key func(session string) string) *Pool {
@@ -139,6 +140,12 @@ func (p *Pool) serve(conn net.Conn, node func(netip.Addr) (string, bool)) {
 	}
 	log.Printf("worker %s connected from %s: %s %s %s", r.Name, who, r.OS, r.Arch, r.Version)
 	p.Add(r)
+	p.mu.Lock()
+	notice := p.notice
+	p.mu.Unlock()
+	if notice != nil { // before its drives: a worker that hears no notice first takes them as the harness back
+		r.announce(notice)
+	}
 	p.Resend()
 	<-r.done
 	p.mu.Lock()

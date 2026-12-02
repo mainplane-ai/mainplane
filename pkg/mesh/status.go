@@ -142,8 +142,9 @@ func (m *Mesh) status() string {
 	default:
 	}
 	self, hint := "this machine", ""
+	polled := m.health.GetInPollNetMap()
 	switch {
-	case m.health.GetInPollNetMap():
+	case polled:
 	case m.awayLine() != "":
 		self += ", harness updating"
 	default:
