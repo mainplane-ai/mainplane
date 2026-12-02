@@ -2,6 +2,16 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.4
+
+- Web interface on a phone: a chat opens on its last 50 records and loads earlier ones as you scroll up. Images are left out of the chat's reads (it never drew them), so a session full of screenshots opens fast. The records routes take `?before=n`, and `/sessions/{id}/records` takes `?tail=`
+- Jobs: a job's message says how many lines its log tail cut, as a run's result does. Before, the cut was silent
+- apply_patch: two Update File sections for one path apply in order. Before, only the last one was kept
+- Agents: when an agent is deleted, the agents it made go to its maker, so a project's Stop and Delete still reach them
+- orchestrate: a PUT of an agent's config fills what it leaves out from the model's preset, as a create does. Before, a PUT without `context_limit` was refused, and one without `input` gave the next session no media input
+- Workers: a frame's header line is bounded at 1 MiB, and the harness waits at most a minute for a new connection's hello
+- Catalog: adds Amazon Ergo 1.0 (OpenRouter, Bedrock) and StepFun Step-5 (OpenRouter, OpenCode Go). Drops Gemini 4 Carbon, whose price rose above Gemini 4 Neon's
+
 ## v0.6.3
 
 - ChatGPT provider: a token refused with 401 before its saved expiry, as after a plan change, is refreshed once and the step is sent again. A refresh the sign-in endpoint refuses ends with: sign in again with `mainplane signin <provider>`, or /providers in the terminal app. Before, every step failed with `token_expired` until a new sign-in
