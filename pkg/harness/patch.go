@@ -166,30 +166,40 @@ func indexSeq(lines, seq []string) int {
 
 // applyPatch computes every file before writing any, so a hunk that fails to
 // match leaves the worker as it was and the model can retry the whole patch.
+// Sections for one path apply in order, each on the result of the one before,
+// as codex does.
 func applyPatch(ctx context.Context, w Worker, input string) error {
 	secs, err := parsePatch(input)
 	if err != nil {
 		return err
 	}
-	out := make([][]byte, len(secs))
-	for i, s := range secs {
-		lines := s.add
-		if s.add == nil {
-			b, err := w.Read(ctx, s.path)
-			if err != nil {
-				return err
-			}
-			if text := strings.ReplaceAll(string(b), "\r\n", "\n"); text != "" {
-				lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	out := map[string][]string{}
+	var paths []string
+	for _, s := range secs {
+		lines, seen := out[s.path]
+		if !seen {
+			paths = append(paths, s.path)
+		}
+		if s.add != nil {
+			lines = s.add
+		} else {
+			if !seen {
+				b, err := w.Read(ctx, s.path)
+				if err != nil {
+					return err
+				}
+				if text := strings.ReplaceAll(string(b), "\r\n", "\n"); text != "" {
+					lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+				}
 			}
 			if lines, err = apply(lines, s.hunks); err != nil {
 				return fmt.Errorf("%s: %w", s.path, err)
 			}
 		}
-		out[i] = []byte(strings.Join(lines, "\n") + "\n")
+		out[s.path] = lines
 	}
-	for i, s := range secs {
-		if err := w.Write(ctx, s.path, out[i]); err != nil {
+	for _, p := range paths {
+		if err := w.Write(ctx, p, []byte(strings.Join(out[p], "\n")+"\n")); err != nil {
 			return err
 		}
 	}
