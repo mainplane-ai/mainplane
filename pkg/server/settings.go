@@ -100,12 +100,13 @@ func (a *machine) settings(w http.ResponseWriter, r *http.Request) {
 func (a *machine) setSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		settings
-		Version string `json:"version"`
+		Version  string  `json:"version"`
+		Announce *string `json:"announce"` // mainplane-server update: the harness restarts to become this release; empty: it does not
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, maxSettings))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
-		fail(w, fmt.Errorf(`the body is {"data_sharing":{"share","via","text"}}, {"prompt":{"lines"}}, {"prompt":{"default":true}} or {"version"}: %w`, err))
+		fail(w, fmt.Errorf(`the body is {"data_sharing":{"share","via","text"}}, {"prompt":{"lines"}}, {"prompt":{"default":true}}, {"version"} or {"announce"}: %w`, err))
 		return
 	}
 	if u := in.DataSharing; u != nil {
@@ -128,6 +129,9 @@ func (a *machine) setSettings(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
+	}
+	if in.Announce != nil {
+		a.h.Announce(*in.Announce)
 	}
 	if in.Version != "" {
 		// not 502, which a connector reads as the proxy losing the harness

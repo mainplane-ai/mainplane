@@ -2,12 +2,27 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os/exec"
 	"strings"
+	"time"
 
+	"github.com/mainplane-ai/mainplane/pkg/api"
+	"github.com/mainplane-ai/mainplane/pkg/auth"
 	"github.com/mainplane-ai/mainplane/pkg/release"
 )
+
+// announceKey names the api key this command adds to its harness's store for
+// the one call that announces an update, and revokes after.
+const announceKey = "mainplane-server-update"
+
+// A harness that does not answer the announcement in this long is down or
+// stuck: the update goes on without it.
+const announceTime = 10 * time.Second
 
 // Update makes the installed harness release v, the newest stable release
 // when v is empty, prints what the changelog says changed, and restarts it.
@@ -31,11 +46,65 @@ func Update(v string) error {
 	if err != nil {
 		return err
 	}
+	said := announce(v)
 	if err := release.Install(bin, "mainplane-server", v); err != nil {
+		if said {
+			announce("")
+		}
 		return err
 	}
 	fmt.Printf("mainplane-server %s -> %s\n\n%s", cur, v, notes(string(log), cur))
-	return restart()
+	if err := restart(); err != nil {
+		if said {
+			announce("")
+		}
+		return err
+	}
+	return nil
+}
+
+// announce has the running harness tell its connectors and workers that it
+// restarts to become v, or with v empty that it does not, and reports whether
+// it did. The call takes a key of the harness's store, as every call does:
+// this command, as root, adds one for it and revokes it after. A harness that
+// is not running, or does not answer, is no reason to stop the update: its
+// clients then see the restart as they always did.
+func announce(v string) bool {
+	err := func() error {
+		c, err := Load(Conf)
+		if err != nil {
+			return err
+		}
+		store, secret := Auth(Dir), rand.Text()
+		if err := store.Add(auth.Key, announceKey, secret); err != nil {
+			return err
+		}
+		defer func() { _ = store.Revoke(auth.Key, announceKey) }()
+		b, err := json.Marshal(map[string]string{"announce": v})
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), announceTime)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.HTTP+api.SettingsPath, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+secret)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			return fmt.Errorf("POST %s: %s", api.SettingsPath, resp.Status)
+		}
+		return nil
+	}()
+	if err != nil {
+		fmt.Printf("the running harness was not told of the update: %v\n", err)
+	}
+	return err == nil
 }
 
 // notes is the changelog's sections above release cur's, and cur's own when

@@ -73,6 +73,10 @@ type Harness struct {
 	alocks map[string]*sync.Mutex // an agent's lock: one post or change at a time
 
 	rejoined time.Time // set by Resume: until then a step waits for its session's workers
+
+	umu       sync.Mutex
+	updating  *api.Updating // the notice of a restart for an update, until it is taken back
+	announced chan struct{} // closed at the next Announce
 }
 
 // provider splits a config's provider/model string and finds the provider.

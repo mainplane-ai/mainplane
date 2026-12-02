@@ -47,6 +47,10 @@ type Client struct {
 	Local   string     `json:"-"`
 	Mesh    string     `json:"-"`
 	mu      sync.Mutex // guards URL, which a failed call may find again
+
+	nmu      sync.Mutex
+	updating *api.Updating // the harness's last notice of a restart for an update, kept while it is away
+	failed   *api.Updating // a notice the harness came back from on the old release, until Failed takes it
 }
 
 // Path is the login file, ~/.mainplane/login.json.
@@ -205,6 +209,9 @@ func (c *Client) Do(ctx context.Context, method, path, ctype string, body io.Rea
 		req.Header.Set("Content-Type", ctype)
 	}
 	resp, err := http.DefaultClient.Do(req)
+	if err == nil {
+		c.heard(resp.Header)
+	}
 	// Cloudflare answers 502, then 530, for a quick tunnel whose harness is
 	// down, and a harness down for long comes back at a new URL: find it, so
 	// the next call goes there. When finding it fails, that says why; else
@@ -230,6 +237,47 @@ func (c *Client) Do(ctx context.Context, method, path, ctype string, body io.Rea
 		return nil, fmt.Errorf("%s %s: %w", method, path, &StatusError{resp.StatusCode, strings.TrimSpace(string(b))})
 	}
 	return resp, nil
+}
+
+// heard keeps the notice an answer of the harness carries. An answer of the
+// harness without one ends the notice held: the harness is back, and on
+// the notice's From the update failed. A proxy's answer is not the harness's.
+func (c *Client) heard(h http.Header) {
+	v := h.Get(api.VersionHeader)
+	if v == "" {
+		return
+	}
+	c.nmu.Lock()
+	defer c.nmu.Unlock()
+	if s := h.Get(api.UpdatingHeader); s != "" {
+		u := &api.Updating{}
+		if json.Unmarshal([]byte(s), u) == nil {
+			c.updating = u
+		}
+		return
+	}
+	if c.updating != nil && v == c.updating.From {
+		c.failed = c.updating
+	}
+	c.updating = nil
+}
+
+// Updating is the notice held while the harness restarts for an update, nil
+// for none.
+func (c *Client) Updating() *api.Updating {
+	c.nmu.Lock()
+	defer c.nmu.Unlock()
+	return c.updating
+}
+
+// Failed is the update the harness came back from on its old release, once,
+// nil for none.
+func (c *Client) Failed() *api.Updating {
+	c.nmu.Lock()
+	defer c.nmu.Unlock()
+	u := c.failed
+	c.failed = nil
+	return u
 }
 
 // At is the URL the harness was last found at.

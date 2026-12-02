@@ -324,3 +324,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 /* a setting's value at the row's right: a long one ends in an ellipsis, its name stays whole */
 .form-row > .value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-2) }
 .form-row:has(> .value) > .row-main { flex: none }
+/* The notice of an update: over the page, at its top, while the harness is away (banner, design system). */
+.status-line.updating { position: fixed; z-index: 30; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100% - 24px)); box-sizing: border-box; align-items: center; box-shadow: var(--shadow-3) }
+.status-line.updating[hidden] { display: none }
+.status-line.updating > .spinner { margin: 1px }

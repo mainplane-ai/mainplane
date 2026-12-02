@@ -47,7 +47,7 @@ type server struct {
 // environment queue on it. An error frame with no id is the harness ending
 // the connection on purpose, and its text is the error. The drives go to d,
 // which reports on the connection while it lasts.
-func Serve(conn net.Conn, l Local, d *drives) error {
+func Serve(conn net.Conn, l Local, d *drives, n *held) error {
 	s := &server{Local: l, conn: conn, envs: map[string]*env{}, dead: map[string]bool{}}
 	if err := d.attach(Frame{Header: Header{Kind: Hello, OS: runtime.GOOS, Arch: runtime.GOARCH, Interps: l.Interps, Scratch: l.Scratch, Version: version.V, DriveServer: canServe()}}, s.send); err != nil {
 		return err
@@ -59,7 +59,12 @@ func Serve(conn net.Conn, l Local, d *drives) error {
 		if err == nil && f.Kind == Error && f.ID == "" {
 			err = errors.New(string(f.Body))
 		}
-		if err == nil && f.Kind == Drives {
+		if err == nil && f.Kind == Updating {
+			n.set(f.Body)
+			continue
+		}
+		if err == nil && f.Kind == Drives { // the harness took this worker: it is back, on this release
+			n.back()
 			err = d.set(f.Body)
 		}
 		if err != nil {

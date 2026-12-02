@@ -43,12 +43,14 @@ func Dial(m *mesh.Mesh, l Local) *drives {
 	if err != nil {
 		log.Fatal(err)
 	}
-	m.Report(ds.text)
-	go dial(m, l, ds)
+	n := &held{}
+	m.Report(func() string { return ds.text() + n.text(time.Now()) })
+	m.Away(n.away)
+	go dial(m, l, ds, n)
 	return ds
 }
 
-func dial(m *mesh.Mesh, l Local, ds *drives) {
+func dial(m *mesh.Mesh, l Local, ds *drives, n *held) {
 	wait, d := redialMin, net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlive}
 	for {
 		err := errors.New("no harness in the mesh map yet")
@@ -59,7 +61,7 @@ func dial(m *mesh.Mesh, l Local, ds *drives) {
 				log.Printf("connected to the harness at %s as %s", at, l.Name)
 				start, done := time.Now(), make(chan struct{})
 				go hangUpOnMove(m, conn, done)
-				err = Serve(conn, l, ds)
+				err = Serve(conn, l, ds, n)
 				close(done)
 				_ = conn.Close()
 				if time.Since(start) > redialMax {

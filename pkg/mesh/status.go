@@ -135,6 +135,8 @@ func (m *Mesh) status() string {
 	self, hint := "this machine", ""
 	if !m.health.GetInPollNetMap() {
 		self += ", harness unresponsive"
+	}
+	if away := m.away.Load(); !m.health.GetInPollNetMap() && (away == nil || !(*away)()) {
 		hint = fmt.Sprintf("the harness at %s does not answer. If it was uninstalled or installed again, run mainplane uninstall here, then its new install line\n", m.lb.Prefs().ControlURL())
 	}
 	nm := m.lb.NetMapWithPeers()

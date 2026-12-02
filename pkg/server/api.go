@@ -42,7 +42,8 @@ const (
 //
 //	GET    /               -> {"version","network"}: network is "ready" once a worker can
 //	                          find the harness at its URL, else why the tunnel last stopped
-//	                          the harness while it starts again, else "starting"
+//	                          the harness while it starts again, else "starting". ?wait=60s first
+//	                          waits that long for an announced update
 //	GET    /join           -> {"join"}: the network name and device code, as a worker
 //	                          installs with them
 //	POST   /keys           {"name"} -> {"name","key"}: a new api key; a name in use is 409
@@ -64,6 +65,8 @@ const (
 //	POST   /settings       {"data_sharing":{"share","via","text"}} -> 204: saved in the config
 //	                       {"version"} -> the admin worker makes the harness that release
 //	                          and restarts it, so a success never answers
+//	                       {"announce":"v"} -> 204: the harness restarts to become v soon: every
+//	                          answer and every worker carries the notice; "" takes it back
 type machine struct {
 	dir, path string
 	k         ed25519.PrivateKey
@@ -73,6 +76,7 @@ type machine struct {
 	reached   atomic.Value  // the URL a worker last found the harness at
 	coord     *coordinator.Coordinator
 	pool      *harness.Pool
+	h         *harness.Harness
 }
 
 func (a *machine) handle(mux *http.ServeMux) {
@@ -96,7 +100,18 @@ func (a *machine) handle(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.SettingsPath, a.setSettings)
 }
 
+// root is the harness's release, network, name and URL. With ?wait= it first
+// waits that long for an announced update, so a page that follows nothing
+// else still hears of one before the harness goes.
 func (a *machine) root(w http.ResponseWriter, r *http.Request) {
+	if wait, _ := time.ParseDuration(r.URL.Query().Get("wait")); wait > 0 {
+		select {
+		case <-a.h.Announced():
+		case <-time.After(wait):
+		case <-r.Context().Done():
+		}
+		a.h.Mark(w)
+	}
 	network, at := starting, a.at()
 	if u, _ := a.reached.Load().(string); u != "" && u == at {
 		network = ready

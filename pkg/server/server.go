@@ -294,7 +294,7 @@ func Harness(ctx context.Context, path string) error {
 	routes.HandleFunc("POST "+api.ProviderLoginPath, logins.start)
 	routes.HandleFunc("POST "+api.ProviderLoginCodePath, logins.paste)
 	routes.HandleFunc("GET "+api.ProviderLoginPath, logins.get)
-	a := &machine{dir: dir, path: path, k: k, noPointer: c.NoPointer, at: func() string { return at.Load().(string) }, coord: coord, pool: pool}
+	a := &machine{dir: dir, path: path, k: k, noPointer: c.NoPointer, at: func() string { return at.Load().(string) }, coord: coord, pool: pool, h: h}
 	a.handle(routes)
 	go ship(ctx, dir, path)
 	// The port is taken before the apps start: a daemon that calls
@@ -309,7 +309,8 @@ func Harness(ctx context.Context, path string) error {
 	}
 	defer am.Close()
 	am.Routes(routes)
-	handler := am.Handler(store.Bearer(limit, routes), routes)
+	marked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.Mark(w); routes.ServeHTTP(w, r) })
+	handler := am.Handler(store.Bearer(limit, marked), routes)
 	mux.Handle("/", web.Handler(handler))
 	srv := &http.Server{Addr: c.HTTP, Handler: mux}
 	if c.URL != "" {

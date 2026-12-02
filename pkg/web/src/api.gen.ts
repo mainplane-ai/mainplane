@@ -10,6 +10,7 @@ export type AgentInfo = { id: string; name?: string; via?: string; created: stri
 export type AgentCreate = { name?: string; config?: AgentConfig; apps?: string[]; instructions?: string; session?: string }
 export type Create = { from?: string; n?: number; model?: string; context_limit?: number; workers?: Worker[]; tools?: string; input?: string[]; params?: Record<string, unknown>; preset?: string; name?: string }
 export type ProviderInfo = { name: string; shape: string; url: string; context_limit?: number }
+export type Notice = { from: string; to: string; since: string }
 
 // The paths of the HTTP API; fill one with path.
 export const paths = {

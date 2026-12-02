@@ -21,7 +21,7 @@ import (
 
 // roots are the shapes the web interface sends or reads; each type they
 // hold comes along.
-var roots = []any{api.Info{}, api.AgentInfo{}, api.AgentCreate{}, api.Create{}, api.ProviderInfo{}}
+var roots = []any{api.Info{}, api.AgentInfo{}, api.AgentCreate{}, api.Create{}, api.ProviderInfo{}, api.Updating{}}
 
 type gen struct {
 	decls []string

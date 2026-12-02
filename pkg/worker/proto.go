@@ -34,7 +34,7 @@ const (
 	APIPort = 8080
 )
 
-// Kinds. The first six go harness to worker; the rest come back. Hello,
+// Kinds. The first seven go harness to worker; the rest come back. Hello,
 // update, and the done or error that answers an update are the contract every
 // version from v0.1.0 keeps: they are how a worker of another release becomes
 // this one. Workers from before it do not know update and are reinstalled.
@@ -45,6 +45,9 @@ const (
 	Kill   = "kill"   // end a session's environments and jobs
 	Update = "update" // become release Version, then restart
 	Drives = "drives" // no id, no answer: the body is the Desired drives, whole
+	// no id, no answer: the body is the Notice of the harness's
+	// restart for an update; empty takes it back
+	Updating = "updating"
 
 	Hello   = "hello"   // first frame on a connection: what the worker is
 	Output  = "output"  // run: one chunk, in order

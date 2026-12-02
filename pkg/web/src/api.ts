@@ -1,7 +1,7 @@
 // The harness's API as the page calls it. The key goes in a header of each
 // call and is kept in this origin's storage: no cookie holds it.
 
-import { path, paths, type Conf } from "./api.gen"
+import { path, paths, type Conf, type Notice } from "./api.gen"
 
 export type Project = { id: string; name: string; orchestrator: string; status: string; line: string; color?: string; monogram?: string; updated: string; counter: number; working: boolean }
 export type Model = { id: string; name: string; provider: string; config: Conf; settings?: { name: string; values: { name: string; params: Record<string, unknown> }[] }[] }
@@ -33,16 +33,80 @@ const refused = async () => {
 
 type Options = { method?: string; json?: unknown; text?: string; form?: FormData; body?: BodyInit; signal?: AbortSignal }
 
+// A harness about to restart for an update says so first: each answer then
+// carries the notice. It is kept in this browser while the harness is away,
+// shown at the top of the page, and the first answer without it ends it: on
+// the notice's from, the update failed. An answer with no version is a
+// proxy's, not the harness's. While a notice is held a GET that finds no
+// harness waits for it, so the page comes back by itself.
+const noticeKey = "mainplane-updating", longUpdate = 10 // minutes, as api.UpdatingLong
+let held: Notice | null = JSON.parse(localStorage.getItem(noticeKey) ?? "null")
+const bar = h("div", { className: "status-line updating", role: "status", hidden: true })
+let ticking = 0
+function drawNotice(failed: Notice | null = null) {
+  clearInterval(ticking)
+  if (!document.body.contains(bar)) document.body.append(bar)
+  bar.hidden = !held && !failed
+  if (failed) {
+    bar.className = "status-line updating danger"
+    bar.replaceChildren(icon("error"), h("div", { className: "body" }, h("b", null, `The update to ${failed.to} failed.`), ` Mainplane is back on ${failed.from}.`),
+      h("button", { className: "btn icon ghost sm", ariaLabel: "Dismiss", onclick: () => (bar.hidden = true) }, icon("close")))
+  } else if (held) {
+    const u = held, m = Math.floor((Date.now() - Date.parse(u.since)) / 6e4), long = m >= longUpdate
+    bar.className = `status-line updating${long ? " warning" : ""}`
+    bar.replaceChildren(long ? icon("warning") : h("span", { className: "spinner" }), h("div", { className: "body" }, h("b", null, `Mainplane is updating to ${u.to}`), `, started ${m > 0 ? m + " min ago" : "less than a minute ago"}.`, ...(long ? [" This is taking longer than expected."] : [])))
+    ticking = +setInterval(drawNotice, 15e3)
+  }
+}
+const hold = (u: Notice | null) => {
+  held = u
+  if (u) localStorage.setItem(noticeKey, JSON.stringify(u))
+  else localStorage.removeItem(noticeKey)
+}
+function heard(r: Response) {
+  const v = r.headers.get("Mainplane-Version")
+  if (!v) return
+  const u = r.headers.get("Mainplane-Updating")
+  if (u) {
+    if (JSON.stringify(held) !== u) (hold(JSON.parse(u)), drawNotice())
+    return
+  }
+  const was = held
+  if (!was) return
+  hold(null)
+  drawNotice(v === was.from ? was : null)
+}
+if (held) drawNotice() // a page opened while the harness is away
+// One call stays open on the harness while the page is seen, so the page hears
+// of an update whatever is in view: a chat out of view follows nothing.
+const sleep = (ms: number) => new Promise(t => setTimeout(t, ms))
+void (async () => {
+  for (;;) {
+    while (document.visibilityState !== "visible") await new Promise(go => document.addEventListener("visibilitychange", go, { once: true }))
+    await (key() ? api(paths.Root + "?wait=60s").catch(() => sleep(5000)) : sleep(5000))
+  }
+})()
+// away is an answer that is not the harness's: a network error, or a proxy's 52x for a harness it lost.
+const away = (r: Response | null) => !r || (r.status >= 502 && r.status <= 530 && !r.headers.get("Mainplane-Version"))
+
 // api is one call. An answer that is not a success is thrown as its text,
 // and a refused key ends the login.
 export async function api(path: string, o: Options = {}): Promise<Response> {
-  const r = await fetch(path, {
-    method: o.method ?? (o.json !== undefined || o.text !== undefined || o.form ? "POST" : "GET"),
+  const method = o.method ?? (o.json !== undefined || o.text !== undefined || o.form ? "POST" : "GET")
+  const call = () => fetch(path, {
+    method,
     headers: { Authorization: "Bearer " + key(), ...(o.text !== undefined && { "Content-Type": "text/plain" }) },
     body: o.json !== undefined ? JSON.stringify(o.json) : (o.form ?? o.text ?? o.body),
     signal: o.signal,
     cache: "no-cache", // a file of a store is asked for again and answered 304 while it is the same
   })
+  let r = await call().catch(err => { if (!held || method !== "GET" || o.signal?.aborted) throw err; return null })
+  while (held && method === "GET" && away(r)) {
+    await sleep(3000)
+    r = await call().catch(err => { if (o.signal?.aborted) throw err; return null })
+  }
+  if (!r) throw new Error("the harness does not answer") // the notice ended while this call waited
+  heard(r)
   if (r.status === 401 && await refused()) logout(true)
   // A proxy's error page (Cloudflare's 413) is HTML: its status says more than its markup.
   if (!r.ok) throw new Error((!r.headers.get("Content-Type")?.startsWith("text/html") && (await r.text()).trim()) || `${r.status} ${r.statusText}`.trim())

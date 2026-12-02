@@ -390,7 +390,13 @@ func (s *session) follow(a *App) {
 			}
 			if err != nil {
 				failed = err
-				a.Post(func() { a.SayError(err) })
+				if u := s.c.Updating(); u != nil { // the harness said it restarts for an update: this is that, not a failure
+					line := u.Line(time.Now())
+					failed = errors.New(line)
+					a.Post(func() { a.Say(line) })
+				} else {
+					a.Post(func() { a.SayError(err) })
+				}
 				time.Sleep(retryIn)
 				continue
 			}
@@ -398,11 +404,14 @@ func (s *session) follow(a *App) {
 				after = recs[len(recs)-1].N
 			}
 			wait = pollWait.String()
-			was := failed
+			was, gone := failed, s.c.Failed()
 			failed = nil
 			a.Post(func() {
 				if was != nil && a.Status.S == was.Error() {
 					a.Status.S = ""
+				}
+				if gone != nil {
+					a.SayError(errors.New(gone.Failed()))
 				}
 				s.add(a, recs, info)
 			})

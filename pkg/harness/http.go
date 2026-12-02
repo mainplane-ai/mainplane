@@ -559,7 +559,7 @@ func parts(ctype string, body io.Reader) ([]Part, error) {
 func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-	changed := h.Changed(id)
+	changed, announced := h.Changed(id), h.Announced()
 	recs, err := h.records(id, after)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -568,6 +568,7 @@ func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 	if wait, _ := time.ParseDuration(r.URL.Query().Get("wait")); len(recs) == 0 && wait > 0 {
 		select {
 		case <-changed:
+		case <-announced:
 		case <-time.After(wait):
 		case <-r.Context().Done():
 		}
@@ -576,6 +577,7 @@ func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.Mark(w) // a notice may have come during the wait
 	writeRecords(w, r, pageOf(recs, r.URL.Query()))
 }
 
@@ -621,7 +623,7 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.Atoi(q.Get("after"))
 	wait, _ := time.ParseDuration(q.Get("wait"))
 	for until := time.After(wait); ; {
-		changed := h.Changed(session)
+		changed, announced := h.Changed(session), h.Announced()
 		recs, err := h.records(session, after)
 		if err != nil {
 			fail(w, err)
@@ -641,12 +643,14 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-changed:
 				continue
+			case <-announced:
 			case <-until:
 			case <-r.Context().Done():
 			}
 		}
 		w.Header().Set("Mainplane-Session", info.CurrentSession)
 		w.Header().Set("Mainplane-Status", string(info.Status))
+		h.Mark(w)
 		writeRecords(w, r, pageOf(recs, q))
 		return
 	}
