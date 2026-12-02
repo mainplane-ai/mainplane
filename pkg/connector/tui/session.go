@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -390,8 +391,7 @@ func (s *session) follow(a *App) {
 			}
 			if err != nil {
 				failed = err
-				if u := s.c.Updating(); u != nil { // the harness said it restarts for an update: this is that, not a failure
-					line := u.Line(time.Now())
+				if line := s.away(err); line != "" {
 					failed = errors.New(line)
 					a.Post(func() { a.Say(line) })
 				} else {
@@ -417,6 +417,17 @@ func (s *session) follow(a *App) {
 			})
 		}
 	})
+}
+
+// away is the line for a poll's err while the harness restarts for an update
+// it announced: no answer, or a proxy's for a lost harness, is that, not a
+// failure. None for any other err.
+func (s *session) away(err error) string {
+	u, se := s.c.Updating(), (*connector.StatusError)(nil)
+	if u == nil || errors.As(err, &se) && se.Code != http.StatusBadGateway && (se.Code < 520 || se.Code > 530) {
+		return ""
+	}
+	return u.Line(time.Now())
 }
 
 func (s *session) add(a *App, recs []statefile.Record, info api.Info) {

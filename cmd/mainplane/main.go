@@ -345,9 +345,15 @@ func update(v string) {
 
 // status prints the harness this CLI is logged in to, if any, then what the
 // worker on this machine says of its node on the mesh; it needs no root.
+// While the harness restarts for an update it announced, that comes first,
+// in place of the harness's error.
 func status(args []string) {
 	if len(args) != 0 {
 		usage()
+	}
+	away, _ := mesh.Updating() // none without a worker here
+	if away != "" {
+		fmt.Printf("%s\n\n", away)
 	}
 	c, err := login()
 	v := ""
@@ -372,6 +378,8 @@ func status(args []string) {
 			fmt.Printf("mainplane-server on the mesh: %s\n", c.Mesh)
 		}
 		fmt.Println()
+	} else if away != "" {
+		fmt.Print("mainplane-server: updating\n\n")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		fmt.Printf("mainplane-server: %v\n\n", err)
 	}

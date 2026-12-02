@@ -46,31 +46,30 @@ func (n *held) back() {
 	if n.u == nil || !n.failed.IsZero() {
 		return
 	}
-	if n.u.To == version.V {
+	if n.u.To == version.V || version.V == "dev" { // a local build stays connected across releases: it cannot tell
 		n.u = nil
 		return
 	}
 	n.failed = time.Now()
 }
 
-// text is the notice's line for mainplane status, none when there is none.
+// text is a failed update's line for mainplane status, none when there is none.
 func (n *held) text(now time.Time) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	switch {
-	case n.u == nil:
-		return ""
-	case n.failed.IsZero():
-		return n.u.Line(now) + "\n"
-	case now.Sub(n.failed) < failedShown:
+	if n.u != nil && !n.failed.IsZero() && now.Sub(n.failed) < failedShown {
 		return n.u.Failed() + "\n"
 	}
 	return ""
 }
 
-// away is whether the harness is away for an update it announced.
-func (n *held) away() bool {
+// away is the notice's line while the harness restarts for an update it
+// announced, none otherwise.
+func (n *held) away() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.u != nil && n.failed.IsZero()
+	if n.u == nil || !n.failed.IsZero() {
+		return ""
+	}
+	return n.u.Line(time.Now())
 }

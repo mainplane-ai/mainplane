@@ -577,7 +577,6 @@ func (h *Harness) serveRecords(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.Mark(w) // a notice may have come during the wait
 	writeRecords(w, r, pageOf(recs, r.URL.Query()))
 }
 
@@ -650,7 +649,6 @@ func (h *Harness) serveAgentRecords(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Mainplane-Session", info.CurrentSession)
 		w.Header().Set("Mainplane-Status", string(info.Status))
-		h.Mark(w)
 		writeRecords(w, r, pageOf(recs, q))
 		return
 	}

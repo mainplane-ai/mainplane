@@ -80,15 +80,24 @@ type Mesh struct {
 	harness string       // the key of the harness this node follows
 	router  *osRouter
 	report  atomic.Pointer[func() string]
-	away    atomic.Pointer[func() bool]
+	away    atomic.Pointer[func() string]
 }
 
 // Report adds what f says to the end of mainplane status.
 func (m *Mesh) Report(f func() string) { m.report.Store(&f) }
 
-// Away says whether the harness is away on purpose, restarting for an update
-// it announced: status then gives no hint to reinstall.
-func (m *Mesh) Away(f func() bool) { m.away.Store(&f) }
+// Away is the line that says the harness is away on purpose, restarting for
+// an update it announced, none otherwise. status then says updating, not
+// unresponsive, with no hint to reinstall.
+func (m *Mesh) Away(f func() string) { m.away.Store(&f) }
+
+// away is the Away line, none without one.
+func (m *Mesh) awayLine() string {
+	if f := m.away.Load(); f != nil {
+		return (*f)()
+	}
+	return ""
+}
 
 // Up brings the node up with its state in dir: the TUN, then the engine.
 // It registers as name with the join secret on first start; the keys in

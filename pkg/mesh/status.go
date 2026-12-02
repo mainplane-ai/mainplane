@@ -54,6 +54,13 @@ func ask(line string) (string, error) {
 // Status is what the worker on this machine says of its node.
 func Status() (string, error) { return ask("status") }
 
+// Updating is the worker's line while its harness restarts for an update it
+// announced, none otherwise.
+func Updating() (string, error) {
+	s, err := ask("updating")
+	return strings.TrimSpace(s), err
+}
+
 // Harness is the key of the harness the worker on this machine follows, and
 // the address of its peer named name, the harness's node, while the map poll
 // is up. A CLI whose harness has that key reaches it there, off the tunnel.
@@ -105,6 +112,8 @@ func (m *Mesh) answer(c net.Conn) {
 	switch verb, name, _ := strings.Cut(strings.TrimSpace(line), " "); verb {
 	case "status":
 		_, _ = io.WriteString(c, m.status())
+	case "updating":
+		_, _ = io.WriteString(c, m.awayLine())
 	case "harness":
 		if a, ok := m.Peer(name); ok && m.health.GetInPollNetMap() {
 			_, _ = fmt.Fprintf(c, "%s %s\n", m.harness, a)
@@ -133,10 +142,12 @@ func (m *Mesh) status() string {
 	default:
 	}
 	self, hint := "this machine", ""
-	if !m.health.GetInPollNetMap() {
+	switch {
+	case m.health.GetInPollNetMap():
+	case m.awayLine() != "":
+		self += ", harness updating"
+	default:
 		self += ", harness unresponsive"
-	}
-	if away := m.away.Load(); !m.health.GetInPollNetMap() && (away == nil || !(*away)()) {
 		hint = fmt.Sprintf("the harness at %s does not answer. If it was uninstalled or installed again, run mainplane uninstall here, then its new install line\n", m.lb.Prefs().ControlURL())
 	}
 	nm := m.lb.NetMapWithPeers()

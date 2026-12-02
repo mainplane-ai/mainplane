@@ -309,8 +309,7 @@ func Harness(ctx context.Context, path string) error {
 	}
 	defer am.Close()
 	am.Routes(routes)
-	marked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.Mark(w); routes.ServeHTTP(w, r) })
-	handler := am.Handler(store.Bearer(limit, marked), routes)
+	handler := h.Marked(am.Handler(store.Bearer(limit, routes), routes))
 	mux.Handle("/", web.Handler(handler))
 	srv := &http.Server{Addr: c.HTTP, Handler: mux}
 	if c.URL != "" {

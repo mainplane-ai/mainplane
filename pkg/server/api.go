@@ -110,7 +110,6 @@ func (a *machine) root(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(wait):
 		case <-r.Context().Done():
 		}
-		a.h.Mark(w)
 	}
 	network, at := starting, a.at()
 	if u, _ := a.reached.Load().(string); u != "" && u == at {

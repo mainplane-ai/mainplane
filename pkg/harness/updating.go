@@ -39,14 +39,52 @@ func (h *Harness) Announced() <-chan struct{} {
 	return h.announced
 }
 
-// Mark puts the release, and the notice while it holds, in w's headers.
-func (h *Harness) Mark(w http.ResponseWriter) {
+// Marked is next with the release, and the notice while it holds, in the
+// headers of each answer as it is written: an answer begun before an
+// announcement and written after carries it.
+func (h *Harness) Marked(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { next.ServeHTTP(&marked{ResponseWriter: w, h: h}, r) })
+}
+
+type marked struct {
+	http.ResponseWriter
+	h       *Harness
+	written bool
+}
+
+func (m *marked) WriteHeader(code int) {
+	if !m.written {
+		m.written = true
+		m.h.mark(m.ResponseWriter)
+	}
+	m.ResponseWriter.WriteHeader(code)
+}
+
+func (m *marked) Write(b []byte) (int, error) {
+	if !m.written {
+		m.WriteHeader(http.StatusOK)
+	}
+	return m.ResponseWriter.Write(b)
+}
+
+func (m *marked) Flush() {
+	if !m.written {
+		m.WriteHeader(http.StatusOK)
+	}
+	if f, ok := m.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (m *marked) Unwrap() http.ResponseWriter { return m.ResponseWriter }
+
+// mark puts the release, and the notice while it holds, in w's headers.
+func (h *Harness) mark(w http.ResponseWriter) {
 	w.Header().Set(api.VersionHeader, version.V)
 	h.umu.Lock()
 	u := h.updating
 	h.umu.Unlock()
 	if u == nil {
-		w.Header().Del(api.UpdatingHeader)
 		return
 	}
 	b, _ := json.Marshal(u)
