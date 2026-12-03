@@ -216,7 +216,9 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
-			if envelope.Accepts(t) {
+			// v0.6.4 and older refuse a preset input their envelope does not
+			// take, and only google took PDFs there.
+			if envelope.Accepts(t) && (t != "application/pdf" || p.Shape == "google") {
 				pr.Input = append(pr.Input, t)
 			}
 		}
