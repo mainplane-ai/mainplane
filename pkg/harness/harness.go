@@ -141,12 +141,10 @@ func (h *Harness) valid(conf statefile.Conf) (statefile.Conf, string, error) {
 		return conf, "", fmt.Errorf("context_limit must be set")
 	}
 	for _, t := range conf.Input {
-		if !p.Envelope.Accepts(t) && conf.Preset == "" {
+		if !p.Envelope.Accepts(t) {
 			return conf, "", fmt.Errorf("%s does not take %s as input", p.Envelope.Name(), t)
 		}
 	}
-	// A preset from a newer catalog may list types this harness cannot send.
-	conf.Input = slices.DeleteFunc(slices.Clone(conf.Input), func(t string) bool { return !p.Envelope.Accepts(t) })
 	for k := range conf.Params {
 		if p.Envelope.Owns(k) {
 			return conf, "", fmt.Errorf("%s builds %s from the session, a param cannot set it", p.Envelope.Name(), k)
