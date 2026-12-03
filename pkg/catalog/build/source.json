@@ -131,6 +131,7 @@
     {"provider": "opencode-go", "model": "deepseek-v4-pro", "effort": "high"},
     {"provider": "opencode-go", "model": "deepseek-v4.1-flash", "effort": "high"},
     {"provider": "opencode-go", "model": "kimi-k3.1-pro", "effort": "max"},
+    {"provider": "opencode-go", "model": "glm-5.4", "effort": "max"},
     {"provider": "opencode-go", "model": "glm-5.3", "effort": "max"},
     {"provider": "opencode-go", "model": "glm-5.3-flash", "effort": "max"},
     {"provider": "opencode-go", "model": "mimo-v2.6-pro"},
