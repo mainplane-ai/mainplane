@@ -241,6 +241,9 @@ func (h *Harness) CreateAgent(ctx context.Context, c api.AgentCreate, via string
 			return a, errors.New("an agent takes a config, or a session to adopt")
 		}
 		a.Config = *c.Config
+		if a.Config.Conf, _, err = h.valid(a.Config.Conf); err != nil {
+			return a, err
+		}
 		id, err := h.next(ctx, a, statefile.NewID())
 		if err != nil {
 			return a, err
