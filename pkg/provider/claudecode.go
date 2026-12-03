@@ -117,7 +117,7 @@ type claudeCode struct{}
 
 func (claudeCode) Name() string { return "claude-code" }
 
-func (claudeCode) Accepts(typ string) bool { return typ == pdf || slices.Contains(images, typ) }
+func (claudeCode) Accepts(typ string) bool { return slices.Contains(images, typ) }
 
 // Owns all but effort: claude builds the request and takes no other field.
 func (claudeCode) Owns(field string) bool { return field != "effort" }
@@ -153,7 +153,7 @@ var ccLimits = Limits{Side: 2576, Pixels: 3_700_000, Bytes: 5 << 20 * 3 / 4, Cou
 // subscription, writes for 1 hour from the request start.
 func (e claudeCode) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
-	rest = fit(e, rest, ccLimits)
+	rest = fit(e.Name(), rest, ccLimits)
 	body := ccReq{Model: req.Model, System: systemText(system), Tools: []mcpTool{}}
 	if v, ok := req.Params["effort"]; ok {
 		if err := json.Unmarshal(v, &body.Effort); err != nil {

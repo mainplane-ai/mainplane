@@ -54,7 +54,7 @@ type anthropic struct{}
 
 func (anthropic) Name() string { return "anthropic" }
 
-func (anthropic) Accepts(typ string) bool { return typ == pdf || slices.Contains(images, typ) }
+func (anthropic) Accepts(typ string) bool { return slices.Contains(images, typ) }
 
 func (anthropic) Owns(field string) bool {
 	return slices.Contains([]string{"model", "stream", "system", "tools", "messages", "cache_control"}, field)
@@ -111,7 +111,7 @@ var ephemeral = &anthCache{Type: "ephemeral", TTL: "1h"}
 // step with 10 or more parallel calls adds more than that.
 func (e anthropic) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
-	rest = fit(e, rest, anthLimits)
+	rest = fit(e.Name(), rest, anthLimits)
 	body := anthReq{Model: req.Model, Stream: true, Messages: []anthMsg{}}
 	mark := claude(req.Model)
 	var cache Cache
@@ -170,8 +170,10 @@ func anthUser(recs []statefile.Record) []anthBlock {
 		case statefile.Result:
 			b := anthBlock{Type: "tool_result", ToolUseID: r.For}
 			switch {
-			case r.Type == pdf || slices.Contains(images, r.Type):
-				b.Content = []anthBlock{anthMedia(r)}
+			case slices.Contains(images, r.Type):
+				b.Content = []anthBlock{{Type: "image", Source: &anthSource{
+					Type: "base64", MediaType: r.Type, Data: base64.StdEncoding.EncodeToString(r.Body),
+				}}}
 				if r.Note != "" {
 					b.Content = append(b.Content, anthBlock{Type: "text", Text: r.Note})
 				}
@@ -180,8 +182,8 @@ func anthUser(recs []statefile.Record) []anthBlock {
 			}
 			blocks = append(blocks, b)
 		case statefile.Message, statefile.System, statefile.Error:
-			if r.Type == pdf || slices.Contains(images, r.Type) {
-				blocks = append(blocks, anthMedia(r))
+			if slices.Contains(images, r.Type) {
+				blocks = append(blocks, anthBlock{Type: "image", Source: &anthSource{Type: "base64", MediaType: r.Type, Data: base64.StdEncoding.EncodeToString(r.Body)}})
 			} else {
 				blocks = append(blocks, anthBlock{Type: "text", Text: string(r.Body)})
 			}
@@ -189,15 +191,6 @@ func anthUser(recs []statefile.Record) []anthBlock {
 		}
 	}
 	return blocks
-}
-
-// anthMedia is an image or PDF record as a base64 image or document block.
-func anthMedia(r statefile.Record) anthBlock {
-	typ := "image"
-	if r.Type == pdf {
-		typ = "document"
-	}
-	return anthBlock{Type: typ, Source: &anthSource{Type: "base64", MediaType: r.Type, Data: base64.StdEncoding.EncodeToString(r.Body)}}
 }
 
 // anthAssistant is an assistant turn's content. Only thinking that name made
