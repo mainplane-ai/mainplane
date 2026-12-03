@@ -144,8 +144,7 @@ func (c *Cache) settle(u statefile.Usage, stop string) {
 // step record. Stream calls emit once per block as the stream completes it,
 // adds what the response says to cache, and returns the step header with
 // usage. Accepts is the media types the envelope
-// encodes as media; a record of any other type goes as text, or as a stub
-// that names it when it is not UTF-8 (see fit). Owns is the body
+// encodes as media; a record of any other type goes as text. Owns is the body
 // fields Compile builds from the session, which params may not set.
 type Envelope interface {
 	Name() string
@@ -157,10 +156,6 @@ type Envelope interface {
 
 // images are the types every envelope takes as an image block.
 var images = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
-
-// pdf is the document type the anthropic, claude-code, openai and gemini
-// envelopes take.
-const pdf = "application/pdf"
 
 type Provider struct {
 	URL      string // full endpoint. gemini and bedrock take the model in the path, see Endpoint

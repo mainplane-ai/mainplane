@@ -36,7 +36,7 @@ type gemini struct{}
 func (gemini) Name() string { return "google" }
 
 // geminiMedia is what inlineData takes, named as http.DetectContentType names it.
-var geminiMedia = slices.Concat(images, []string{pdf, "audio/mpeg", "audio/aiff", "video/mp4", "video/webm"})
+var geminiMedia = slices.Concat(images, []string{"application/pdf", "audio/mpeg", "audio/aiff", "video/mp4", "video/webm"})
 
 func (gemini) Accepts(typ string) bool { return slices.Contains(geminiMedia, typ) }
 
@@ -107,7 +107,7 @@ type gemInline struct {
 
 func (e gemini) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
-	rest = fit(e, rest, gemLimits)
+	rest = fit(e.Name(), rest, gemLimits)
 	body := gemReq{Contents: []gemContent{}}
 	if len(system) > 0 {
 		body.SystemInstruction = &gemContent{Parts: []gemPart{{Text: systemText(system)}}}
