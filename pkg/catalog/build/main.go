@@ -216,9 +216,7 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
-			// v0.6.4 and older refuse a preset input their envelope does not
-			// take, and only google took PDFs there.
-			if envelope.Accepts(t) && (t != "application/pdf" || p.Shape == "google") {
+			if envelope.Accepts(t) && released(p.Shape, t) {
 				pr.Input = append(pr.Input, t)
 			}
 		}
@@ -299,3 +297,7 @@ func raw(m map[string]any) map[string]json.RawMessage {
 	}
 	return out
 }
+
+// released is whether v0.6.4 and older take input type t on shape: they
+// refuse a preset input their envelope does not take, and only google took PDFs.
+func released(shape, t string) bool { return t != "application/pdf" || shape == "google" }
