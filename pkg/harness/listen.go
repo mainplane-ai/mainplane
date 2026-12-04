@@ -144,7 +144,7 @@ func (p *Pool) serve(conn net.Conn, node func(netip.Addr) (string, bool)) {
 	notice := p.notice
 	p.mu.Unlock()
 	if notice != nil { // before its drives: a worker that hears no notice first takes them as the harness back
-		r.announce(notice)
+		r.announce(p)
 	}
 	p.Resend()
 	<-r.done

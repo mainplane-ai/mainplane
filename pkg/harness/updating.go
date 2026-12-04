@@ -107,13 +107,18 @@ func (p *Pool) announce(u *api.Updating) {
 	}
 	p.mu.Unlock()
 	for _, r := range rs {
-		go r.announce(b)
+		go r.announce(p)
 	}
 }
 
-// announce sends the worker notice b.
-func (r *Remote) announce(b []byte) {
+// announce sends the worker the notice in force when its turn to write
+// comes, so the last frame it gets is the newest notice, whatever order
+// the goroutines of successive notices run in.
+func (r *Remote) announce(p *Pool) {
 	r.wmu.Lock()
 	defer r.wmu.Unlock()
+	p.mu.Lock()
+	b := p.notice
+	p.mu.Unlock()
 	_ = r.send(worker.Frame{Header: worker.Header{Kind: worker.Updating}, Body: b}) // a failed send is the connection gone; serve sees it
 }

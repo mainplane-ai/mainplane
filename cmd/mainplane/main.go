@@ -352,10 +352,15 @@ func status(args []string) {
 		usage()
 	}
 	away, _ := mesh.Updating() // none without a worker here
+	c, err := login()
+	if err == nil && away != "" { // the worker here may follow another harness than the one logged in to
+		if h, _, jerr := mesh.Joined(); jerr != nil || h != c.Harness {
+			away = ""
+		}
+	}
 	if away != "" {
 		fmt.Printf("%s\n\n", away)
 	}
-	c, err := login()
 	v := ""
 	if err == nil {
 		v, err = c.Version(context.Background())
