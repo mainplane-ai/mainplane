@@ -19,7 +19,7 @@ caption. Grouped bubbles shrink the corner between them to 6; the last bubble of
 - Thread: looks good; replies and tapbacks stay modeled, no work (orchestrator).
 - Rich content: markdown, code, LaTeX wanted. Done as a new item items/rich-text/ (ds added it to tools/items.mjs after message-bubble).
 
-- Layout: block reply = unbubbled column (.msg.rt-msg > .rt), text aligned with bubble text (12 px inset), max 640 px, 20 px under the question. Inline-only reply = bubble with .rt-inline.
+- Layout: block reply = unbubbled column (.msg.rt-msg > .rt), text aligned with bubble text (12 px inset), max 640 px (on a desktop, max(640 px, 62%)), 20 px under the question. Bubbles: min(72%, 520 px) on a phone, 62% on a desktop (Messages on the Mac caps both sides at about 60-63% of the pane, with no px cap). Inline-only reply = bubble with .rt-inline.
 - Body 15/22 (Slack 15/22.5, Claude ~15). Paragraph gap 12. Headings # 18, ## 16, ### 15 semibold, 20 above 6 below (Claude-quiet, not ChatGPT-large).
 - Lists: 24 indent + 2 (Slack 28), 4 px item gap, markers text-2, nested ul circle.
 - Quote: 3 px line bar, 14 px inset, text-2 (Claude faint bar, Slack 16 inset).

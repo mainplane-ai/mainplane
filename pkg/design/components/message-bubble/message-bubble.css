@@ -23,6 +23,8 @@
 .tapback.mine { background: var(--color-bubble-sent); color: var(--color-bubble-sent-ink); }
 /* reply quote and thread indicator */
 .quote { max-width: min(72%, 520px); margin-bottom: 3px; padding: 5px 12px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--color-separator); font: var(--text-callout); color: var(--color-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On a desktop, bubbles on both sides stop at 62% of the thread, as Messages on the Mac does at every window width. */
+@media (min-width: 701px) { .bubble, .quote { max-width: 62%; } }
 .thread-link { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 6px; margin: 4px 6px 0; font: 600 12px/16px var(--font-text); color: var(--color-text-2); }
 .thread-link:hover { color: var(--color-text); }
 .thread-link .faces { display: inline-flex; }

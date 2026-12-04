@@ -30,6 +30,8 @@
 .cb-copy:hover { background: var(--color-fill); color: var(--color-text); }
 .cb-copy:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
 @media (hover: none) { .cb-copy { opacity: 1; } }
+/* A wide desktop thread gives a reply the bubbles' 62%, never less than 640 px. */
+@media (min-width: 701px) { .rt { max-width: max(640px, 62%); } }
 .rt pre { margin: 0; padding: 0 14px 12px; overflow-x: auto; }
 .rt pre code { display: block; padding: 0; border-radius: 0; background: none; font: var(--text-mono); white-space: pre; width: max-content; min-width: 100%; }
 .rt pre .k { color: var(--color-code-keyword); } .rt pre .s { color: var(--color-code-string); } .rt pre .n { color: var(--color-code-number); }
