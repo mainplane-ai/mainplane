@@ -2,15 +2,18 @@
 // from dl.mainplane.ai and counts only when its hash is in a SHA256SUMS the
 // release key signed. A caller names a version, never a place or bytes, so
 // whoever picks the version, a harness for its workers or a person for the
-// harness, cannot make root run a binary we did not release. The private half
-// of the key is the RELEASE_SIGNING_KEY secret that release.yml signs
-// SHA256SUMS with. A download gets minutes: a binary is megabytes on any link.
+// harness, cannot make root run a binary we did not release. The key is
+// ML-DSA-65 (FIPS 204), a signature a quantum computer cannot forge, and a
+// binary trusts only the key it was built with, so it ships long before one
+// exists. The private half is the RELEASE_SIGNING_MLDSA_KEY secret that
+// release.yml signs SHA256SUMS with (see ./sign). A download gets minutes: a
+// binary is megabytes on any link.
 package release
 
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -29,12 +32,14 @@ import (
 
 const (
 	DL      = "https://dl.mainplane.ai/" // every release's files, install scripts included, under its version
-	key     = "Epmoycu6ik6l3iJiEtfOAdK+DLFDVXhgdc+uNv6ua/U="
 	timeout = 5 * time.Minute
 	// script is the latest release's install script for Linux and macOS; with
 	// .ps1, for Windows.
 	script = "https://mainplane.ai/install"
 )
+
+// Key is the release key's ML-DSA-65 public half, base64.
+const Key = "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"
 
 // InstallLines run the latest install script with args: on Linux and macOS,
 // then on Windows.
@@ -55,12 +60,16 @@ func Get(v, file string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sig, err := fetch(v + "/SHA256SUMS.sig")
+	sig, err := fetch(v + "/SHA256SUMS.mldsa.sig")
 	if err != nil {
 		return nil, err
 	}
-	k, _ := base64.StdEncoding.DecodeString(key)
-	if !ed25519.Verify(k, sums, sig) {
+	k, _ := base64.StdEncoding.DecodeString(Key)
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), k)
+	if err != nil {
+		return nil, err
+	}
+	if err := mldsa.Verify(pk, sums, sig, nil); err != nil {
 		return nil, fmt.Errorf("release %s: SHA256SUMS is not signed by the release key", v)
 	}
 	want := ""
