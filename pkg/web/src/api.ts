@@ -36,13 +36,35 @@ type Options = { method?: string; json?: unknown; text?: string; form?: FormData
 // api is one call. An answer that is not a success is thrown as its text,
 // and a refused key ends the login.
 export async function api(path: string, o: Options = {}): Promise<Response> {
-  const r = await fetch(path, {
-    method: o.method ?? (o.json !== undefined || o.text !== undefined || o.form ? "POST" : "GET"),
-    headers: { Authorization: "Bearer " + key(), ...(o.text !== undefined && { "Content-Type": "text/plain" }) },
-    body: o.json !== undefined ? JSON.stringify(o.json) : (o.form ?? o.text ?? o.body),
-    signal: o.signal,
-    cache: "no-cache", // a file of a store is asked for again and answered 304 while it is the same
-  })
+  const method = o.method ?? (o.json !== undefined || o.text !== undefined || o.form ? "POST" : "GET")
+  for (;;) {
+    const r = await fetch(path, {
+      method,
+      headers: { Authorization: "Bearer " + key(), ...(o.text !== undefined && { "Content-Type": "text/plain" }) },
+      body: o.json !== undefined ? JSON.stringify(o.json) : (o.form ?? o.text ?? o.body),
+      signal: o.signal,
+      cache: "no-cache", // a file of a store is asked for again and answered 304 while it is the same
+    }).catch(e => { if (o.signal?.aborted) throw e; return null })
+    // Cloudflare's edge answers with its HTML page for a tunnel whose harness is down, as in a restart; the harness's own errors are text.
+    // No answer at all is this device's network.
+    const why = !r ? "No connection. Retrying..." : [502, 503, 504, 530].includes(r.status) && r.headers.get("Content-Type")?.startsWith("text/html") ? "Mainplane server is restarting..." : ""
+    down(why)
+    if (!why) return answer(r!)
+    if (method !== "GET") throw new Error(why) // a send that may have arrived is not sent again
+    await new Promise(go => { const t = setTimeout(go, 2000); o.signal?.addEventListener("abort", () => { clearTimeout(t); go(0) }) })
+    o.signal?.throwIfAborted()
+  }
+}
+
+// down shows why the harness does not answer, on a line over the page, or takes the line away.
+const line = h("div", { className: "down", role: "status" })
+function down(why: string) {
+  line.textContent = why
+  if (why && !line.isConnected) document.body.append(line)
+  else if (!why) line.remove()
+}
+
+async function answer(r: Response) {
   if (r.status === 401 && await refused()) logout(true)
   // A proxy's error page (Cloudflare's 413) is HTML: its status says more than its markup.
   if (!r.ok) throw new Error((!r.headers.get("Content-Type")?.startsWith("text/html") && (await r.text()).trim()) || `${r.status} ${r.statusText}`.trim())

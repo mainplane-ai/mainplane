@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -376,7 +377,7 @@ func (s *session) follow(a *App) {
 	id := s.id
 	a.Go(func() {
 		after, wait := 0, ""
-		var failed error // the last poll error, shown until a poll succeeds
+		failed := "" // the line of the last poll error, shown until a poll succeeds
 		for s.ctx.Err() == nil {
 			ctx, cancel := context.WithTimeout(s.ctx, pollWait+callTime)
 			recs, err := s.c.Records(ctx, id, after, wait)
@@ -389,8 +390,15 @@ func (s *session) follow(a *App) {
 				return
 			}
 			if err != nil {
-				failed = err
-				a.Post(func() { a.SayError(err) })
+				line := s.c.Down(err) // calm: it clears by itself when the harness is back
+				failed = cmp.Or(line, err.Error())
+				a.Post(func() {
+					if line != "" {
+						a.Say(line)
+					} else {
+						a.SayError(err)
+					}
+				})
 				time.Sleep(retryIn)
 				continue
 			}
@@ -399,9 +407,9 @@ func (s *session) follow(a *App) {
 			}
 			wait = pollWait.String()
 			was := failed
-			failed = nil
+			failed = ""
 			a.Post(func() {
-				if was != nil && a.Status.S == was.Error() {
+				if was != "" && a.Status.S == was {
 					a.Status.S = ""
 				}
 				s.add(a, recs, info)
