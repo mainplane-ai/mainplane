@@ -3,9 +3,9 @@
 // release key signed. A caller names a version, never a place or bytes, so
 // whoever picks the version, a harness for its workers or a person for the
 // harness, cannot make root run a binary we did not release. The key is
-// ML-DSA-65 (FIPS 204), a signature a quantum computer cannot forge, and a
-// binary trusts only the key it was built with, so it ships long before one
-// exists. The private half is the RELEASE_SIGNING_MLDSA_KEY secret that
+// ML-DSA-65 (FIPS 204), a signature built to resist forgery by a quantum
+// computer, and a binary trusts only the key it was built with, so it ships
+// long before one exists. The private half is the RELEASE_SIGNING_MLDSA_KEY secret that
 // release.yml signs SHA256SUMS with (see ./sign). A download gets minutes: a
 // binary is megabytes on any link.
 package release
