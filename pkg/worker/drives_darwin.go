@@ -50,7 +50,12 @@ const (
 // mesh address, never another the server's name resolves to, such as its
 // Tailscale IPv4 address. An address the server does not export to makes
 // the macOS 26 kernel panic when the client then moves on to the next one.
-const mountOpts = "vers=4.0,hard,intr,actimeo=1,resvport,inet6"
+// nocallback: the server never connects back to the Mac, so the Mac gets no
+// delegations and opens no callback socket. The macOS kernel frees a callback
+// socket without first removing the upcall on it, so a late upcall runs on
+// freed memory: this panicked M6 Macs in nfs4_cb_rcv. A Mac asleep for over
+// 20s loses its open state on the server; that is the lease, by design.
+const mountOpts = "vers=4.0,hard,intr,actimeo=1,resvport,inet6,nocallback"
 
 // The macOS client marks a mount not responding after this many seconds
 // without a reply, and macOS then offers Disconnect All, which drops unsaved
