@@ -94,9 +94,16 @@ func (l *sessionList) withOpen(infos []api.Info, agents bool) []api.Info {
 // unread only once it changes after it first shows here, as those hidden
 // until now have not.
 func (l *sessionList) update(a *App, infos []api.Info, agents bool, err error) {
+	if line := l.c.Down(err); line != "" {
+		a.Say(line)
+		return
+	}
 	if err != nil {
 		a.SayError(err)
 		return
+	}
+	if a.Status.S == connector.Restarting || a.Status.S == connector.Offline {
+		a.Status.S = "" // the harness answers again
 	}
 	if agents != l.agents.Load() {
 		return

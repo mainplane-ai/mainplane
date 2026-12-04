@@ -193,18 +193,27 @@ func unreachable(err error) error {
 	return fmt.Errorf("cannot reach %s: is this machine offline? (%w)", host, op)
 }
 
+// The lines of Down.
+const (
+	Restarting = "Mainplane server is restarting..."
+	Offline    = "No connection. Retrying..."
+)
+
 // Down is the line a connector shows while a call fails because the harness
-// does not answer, as in a restart: its tunnel's edge answers 5xx, or nothing
-// takes the call on loopback or the mesh. A call that finds no network at all
-// is this machine offline. Any other failure is not one of these, and is "".
+// does not answer, as in a restart: its tunnel's edge answers 5xx (with
+// Cloudflare's "error code: 502" when the harness went in the middle of the
+// call), or nothing takes the call on loopback or the mesh. A call that finds
+// no network at all is this machine offline. Any other failure, or none, is "".
 func (c *Client) Down(err error) string {
 	var st pointer.Status
+	var se *StatusError
 	var op *net.OpError
 	switch {
-	case errors.As(err, &st) && st >= 500, errors.As(err, &op) && (c.Local != "" || c.Mesh != ""):
-		return "Mainplane server is restarting..."
+	case errors.As(err, &st) && st >= 500, errors.As(err, &se) && se.Code >= 500 && strings.HasPrefix(se.Text, "error code: "),
+		errors.As(err, &op) && (c.Local != "" || c.Mesh != ""):
+		return Restarting
 	case errors.As(err, &op):
-		return "No connection. Retrying..."
+		return Offline
 	}
 	return ""
 }
