@@ -2,6 +2,13 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.5
+
+- macOS drives: Mac workers mount drives with `nocallback`, so the drive server never opens a callback connection to the Mac. A macOS kernel bug in those callback sockets panicked M6 Macs a few seconds after a new callback connection
+- PDFs: the anthropic, claude-code and openai (Responses) envelopes take `application/pdf` and send a PDF as a document or file part, in a message or a tool result. Before, these models got its raw bytes as text. A PDF the envelope does not take, a PDF that would take the request's PDFs past 10 MB in total, or any other record the envelope does not take that is not UTF-8 text goes as a short text stub with its record id and size
+- Configs: a preset's input types that the envelope does not take are dropped instead of refused. A config with no preset is still refused
+- Catalog: adds GLM-5.4 (Z.ai, OpenRouter, OpenCode Go) and MiniMax-M4 (MiniMax, OpenRouter, OpenCode Go). GLM-5.3 and MiniMax-M3 stay
+
 ## v0.6.4
 
 - Web interface on a phone: a chat opens on its last 50 records and loads earlier ones as you scroll up. Images are left out of the chat's reads (it never drew them), so a session full of screenshots opens fast. The records routes take `?before=n`, and `/sessions/{id}/records` takes `?tail=`
