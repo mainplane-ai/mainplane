@@ -193,6 +193,31 @@ func unreachable(err error) error {
 	return fmt.Errorf("cannot reach %s: is this machine offline? (%w)", host, op)
 }
 
+// The lines of Down.
+const (
+	Restarting = "Mainplane server is restarting..."
+	Offline    = "No connection. Retrying..."
+)
+
+// Down is the line a connector shows while a call fails because the harness
+// does not answer, as in a restart: its tunnel's edge answers 5xx (with
+// Cloudflare's "error code: 502" when the harness went in the middle of the
+// call), or its port on loopback or the mesh refuses the call. A call that
+// finds no network at all, or a mesh dial that times out, is this machine offline. Any other failure, or none, is "".
+func (c *Client) Down(err error) string {
+	var st pointer.Status
+	var se *StatusError
+	var op *net.OpError
+	switch {
+	case errors.As(err, &st) && st >= 500, errors.As(err, &se) && se.Code >= 500 && strings.HasPrefix(se.Text, "error code: "),
+		errors.As(err, &op) && !op.Timeout() && (c.Local != "" || c.Mesh != ""):
+		return Restarting
+	case errors.As(err, &op):
+		return Offline
+	}
+	return ""
+}
+
 // Do does one request; a status outside 2xx is an error in the harness's own
 // words.
 func (c *Client) Do(ctx context.Context, method, path, ctype string, body io.Reader) (*http.Response, error) {

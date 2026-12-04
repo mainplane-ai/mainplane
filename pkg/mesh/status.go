@@ -132,14 +132,13 @@ func (m *Mesh) status() string {
 		return "removed from the mesh by its harness\n"
 	default:
 	}
-	self, hint := "this machine", ""
+	self := "this machine"
 	if !m.health.GetInPollNetMap() {
 		self += ", harness unresponsive"
-		hint = fmt.Sprintf("the harness at %s does not answer. If it was uninstalled or installed again, run mainplane uninstall here, then its new install line\n", m.lb.Prefs().ControlURL())
 	}
 	nm := m.lb.NetMapWithPeers()
 	if nm == nil {
-		return "no map yet from the harness\n" + hint
+		return "no map yet from the harness\n"
 	}
 	var b strings.Builder
 	st := m.lb.Status()
@@ -165,9 +164,6 @@ func (m *Mesh) status() string {
 	_ = w.Flush()
 	if f := m.report.Load(); f != nil {
 		b.WriteString((*f)())
-	}
-	if hint != "" {
-		b.WriteString("\n" + hint)
 	}
 	return b.String()
 }

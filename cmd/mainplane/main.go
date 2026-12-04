@@ -372,6 +372,8 @@ func status(args []string) {
 			fmt.Printf("mainplane-server on the mesh: %s\n", c.Mesh)
 		}
 		fmt.Println()
+	} else if line := strings.TrimSuffix(c.Down(err), " Retrying..."); line != "" {
+		fmt.Printf("mainplane-server: %s\n\n", line) // a restart, not a cause to log in again
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		fmt.Printf("mainplane-server: %v\n\n", err)
 	}
