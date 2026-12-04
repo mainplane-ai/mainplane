@@ -202,15 +202,15 @@ const (
 // Down is the line a connector shows while a call fails because the harness
 // does not answer, as in a restart: its tunnel's edge answers 5xx (with
 // Cloudflare's "error code: 502" when the harness went in the middle of the
-// call), or nothing takes the call on loopback or the mesh. A call that finds
-// no network at all is this machine offline. Any other failure, or none, is "".
+// call), or its port on loopback or the mesh refuses the call. A call that
+// finds no network at all, or a mesh dial that times out, is this machine offline. Any other failure, or none, is "".
 func (c *Client) Down(err error) string {
 	var st pointer.Status
 	var se *StatusError
 	var op *net.OpError
 	switch {
 	case errors.As(err, &st) && st >= 500, errors.As(err, &se) && se.Code >= 500 && strings.HasPrefix(se.Text, "error code: "),
-		errors.As(err, &op) && (c.Local != "" || c.Mesh != ""):
+		errors.As(err, &op) && !op.Timeout() && (c.Local != "" || c.Mesh != ""):
 		return Restarting
 	case errors.As(err, &op):
 		return Offline

@@ -51,7 +51,11 @@ export async function api(path: string, o: Options = {}): Promise<Response> {
     down(why)
     if (!why) return answer(r!)
     if (method !== "GET") throw new Error(why) // a send that may have arrived is not sent again
-    await new Promise(go => { const t = setTimeout(go, 2000); o.signal?.addEventListener("abort", () => { clearTimeout(t); go(0) }) })
+    await new Promise(go => {
+      const stop = () => { clearTimeout(t); go(0) }
+      const t = setTimeout(() => { o.signal?.removeEventListener("abort", stop); go(0) }, 2000)
+      o.signal?.addEventListener("abort", stop, { once: true })
+    })
     o.signal?.throwIfAborted()
   }
 }

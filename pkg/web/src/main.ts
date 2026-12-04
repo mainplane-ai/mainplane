@@ -153,8 +153,14 @@ async function refresh() {
   drawList()
   dispatchEvent(new CustomEvent("projects", { detail: projects }))
 }
-// quietly does so while the page is seen. One that fails is left: the next may reach the harness.
-const quietly = () => document.visibilityState === "visible" && void refresh().catch(() => {})
+// quietly does so while the page is seen, one at a time: a read waits while the harness restarts.
+// One that fails is left: the next may reach the harness.
+let reading = false
+const quietly = () => {
+  if (document.visibilityState !== "visible" || reading) return
+  reading = true
+  void refresh().catch(() => {}).finally(() => { reading = false })
+}
 setInterval(quietly, 5000)
 document.addEventListener("visibilitychange", quietly)
 addEventListener("acted", quietly)
