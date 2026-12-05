@@ -87,9 +87,9 @@ var fitCache = struct {
 // the model is told the size it sees. An image that does not decode goes as
 // text saying so. Once the next image would take the request past l.Count
 // or l.Request, it and every image after it go as text: the session's images
-// are full, and a new session takes more. A file e does not take, or a file
-// e takes that takes the files past maxFiles, goes as a text stub that names
-// it, never as its raw bytes.
+// are full, and a new session takes more. A file e does not take goes as a
+// text stub that names it, never as its raw bytes, and so does a file e
+// takes that would take the files past maxFiles.
 func fit(e Envelope, rest []statefile.Record, l Limits) []statefile.Record {
 	name := e.Name()
 	out := make([]statefile.Record, 0, len(rest))
