@@ -52,9 +52,10 @@ const (
 // compressed file can claim any size. A larger image is sent as text.
 const maxDecode = 64_000_000
 
-// maxPDF keeps all PDFs of a request, as base64, well under the 32 MB request Anthropic and
+// maxFiles keeps all files of a request that are not images (PDFs, and audio
+// and video on Gemini), as base64, well under the 32 MB request Anthropic and
 // OpenAI take and the 20 MB of inline data Gemini takes.
-const maxPDF = 10 << 20
+const maxFiles = 10 << 20
 
 type fitKey struct {
 	id     string
@@ -86,22 +87,22 @@ var fitCache = struct {
 // the model is told the size it sees. An image that does not decode goes as
 // text saying so. Once the next image would take the request past l.Count
 // or l.Request, it and every image after it go as text: the session's images
-// are full, and a new session takes more. A file e does not take, or a PDF
-// that takes the PDFs past maxPDF, goes as a text stub that names it, never
-// as its raw bytes.
+// are full, and a new session takes more. A file e does not take goes as a
+// text stub that names it, never as its raw bytes, and so does a file e
+// takes that would take the files past maxFiles.
 func fit(e Envelope, rest []statefile.Record, l Limits) []statefile.Record {
 	name := e.Name()
 	out := make([]statefile.Record, 0, len(rest))
-	count, sum, full, pdfs := 0, 0, false, 0
+	count, sum, full, files := 0, 0, false, 0
 	for _, r := range rest {
 		if !slices.Contains(images, r.Type) {
 			switch {
 			case !e.Accepts(r.Type) && (r.Type == pdf || !utf8.Valid(r.Body)):
 				r.Type, r.Body = "text/plain", fmt.Appendf(nil, "[file not sent: %s does not take %s. It is record %s, %d bytes; read it with a tool.]", name, r.Type, r.ID, len(r.Body))
-			case r.Type == pdf && pdfs+len(r.Body) > maxPDF:
-				r.Type, r.Body = "text/plain", fmt.Appendf(nil, "[file not sent: this PDF would take the session's PDFs past the %d MB a request takes. It is record %s, %d bytes; read it with a tool.]", maxPDF>>20, r.ID, len(r.Body))
-			case r.Type == pdf:
-				pdfs += len(r.Body)
+			case e.Accepts(r.Type) && files+len(r.Body) > maxFiles:
+				r.Type, r.Body = "text/plain", fmt.Appendf(nil, "[file not sent: this %s file would take the session's files past the %d MB a request takes. It is record %s, %d bytes; read it with a tool.]", r.Type, maxFiles>>20, r.ID, len(r.Body))
+			case e.Accepts(r.Type):
+				files += len(r.Body)
 			}
 			out = append(out, r)
 			continue
