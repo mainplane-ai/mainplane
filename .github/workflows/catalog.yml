@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ["pkg/catalog/**", "pkg/provider/**"]
   pull_request:
-    paths: ["pkg/catalog/**", "pkg/provider/**"]
+    paths: ["pkg/catalog/**", "pkg/provider/**", ".github/workflows/catalog.yml"]
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
