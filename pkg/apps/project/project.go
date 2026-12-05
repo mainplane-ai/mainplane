@@ -177,6 +177,7 @@ type App struct {
 //
 //	GET    /                the agent's project                            -> Project
 //	PUT    /status          {"status","line"}                              -> Project
+//	PUT    /name            {"name"}; only the orchestrator                -> Project
 //	GET    /models          -> [Model]
 //	GET    /conversation    ?before=<session>.<n>; the user and the            -> text
 //	                        orchestrator, newest 10,000 tokens
@@ -227,6 +228,13 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 	mine("GET /{$}", func(w http.ResponseWriter, r *http.Request, p Project, _ string) error { return reply(w, p) })
 	mine("PUT /status", func(w http.ResponseWriter, r *http.Request, p Project, agent string) error {
 		return a.status(w, r, p.ID, "Agent "+agent, harness.AgentVia+agent, agent)
+	})
+	mine("PUT /name", func(w http.ResponseWriter, r *http.Request, p Project, agent string) error {
+		if agent != p.Orchestrator {
+			http.Error(w, "only the orchestrator "+p.Orchestrator+" renames project "+p.ID, http.StatusForbidden)
+			return nil
+		}
+		return a.rename(w, r, p.ID, "Agent "+agent, harness.AgentVia+agent, agent)
 	})
 	mux.HandleFunc("GET /models", a.models)
 	mine("GET /conversation", func(w http.ResponseWriter, r *http.Request, p Project, _ string) error {
@@ -293,7 +301,13 @@ func (a *App) Routes(mux *http.ServeMux) {
 		}
 		return a.status(w, r, p.ID, "The user", via, "")
 	})
-	one("PUT /projects/{id}/name", a.rename)
+	one("PUT /projects/{id}/name", func(w http.ResponseWriter, r *http.Request, p Project) error {
+		via := r.URL.Query().Get("via")
+		if via == "" {
+			return errors.New("?via= names who is acting")
+		}
+		return a.rename(w, r, p.ID, "The user", via, "")
+	})
 	one("GET /projects/{id}/usage", a.usage)
 	one("PUT /projects/{id}/avatar", func(w http.ResponseWriter, r *http.Request, p Project) error {
 		return a.avatar(w, r, p.ID)
@@ -561,12 +575,10 @@ func (a *App) status(w http.ResponseWriter, r *http.Request, id, who, by, agent 
 }
 
 // rename names the project. Its orchestrator keeps its own name: a connector
-// renames it too if it wants them alike. The orchestrator reads a note of it.
-func (a *App) rename(w http.ResponseWriter, r *http.Request, p Project) error {
-	via := r.URL.Query().Get("via")
-	if via == "" {
-		return errors.New("?via= names who is acting")
-	}
+// renames it too if it wants them alike. When someone other than the
+// orchestrator did, the orchestrator reads a note of it. who, by and agent
+// are as for status.
+func (a *App) rename(w http.ResponseWriter, r *http.Request, id, who, by, agent string) error {
 	var in struct{ Name string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, harness.MaxPost)).Decode(&in); err != nil {
 		return err
@@ -577,11 +589,11 @@ func (a *App) rename(w http.ResponseWriter, r *http.Request, p Project) error {
 		return err
 	}
 	a.mu.Lock()
-	cur, ok := a.projects[p.ID]
+	cur, ok := a.projects[id]
 	var err error
 	old := ""
 	if !ok {
-		err = fmt.Errorf("%w: no project %q", fs.ErrNotExist, p.ID)
+		err = fmt.Errorf("%w: no project %q", fs.ErrNotExist, id)
 	} else {
 		old, cur.Name = cur.Name, in.Name
 		err = a.save(cur)
@@ -590,8 +602,10 @@ func (a *App) rename(w http.ResponseWriter, r *http.Request, p Project) error {
 	if err != nil {
 		return err
 	}
-	if err := a.h.NoteAgent(cur.Orchestrator, via, "project", fmt.Sprintf(renamed, "The user", old, cur.Name)); err != nil && !errors.Is(err, harness.ErrNoAgent) {
-		return err
+	if agent != cur.Orchestrator {
+		if err := a.h.NoteAgent(cur.Orchestrator, by, "project", fmt.Sprintf(renamed, who, old, cur.Name)); err != nil && !errors.Is(err, harness.ErrNoAgent) {
+			return err
+		}
 	}
 	return reply(w, cur)
 }
