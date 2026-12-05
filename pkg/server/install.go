@@ -165,10 +165,7 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	if c.NoAdmin { // an admin worker an earlier install made goes
-		if h, _, err := mesh.Joined(); err == nil && h == pointer.Encode(k) {
-			return uninstallAdmin()
-		}
-		return nil
+		return dropAdmin(pointer.Encode(k))
 	}
 	if err := admin(k); err != nil {
 		return err
@@ -230,6 +227,31 @@ func admin(k ed25519.PrivateKey) error {
 	cli := filepath.Join(filepath.Dir(exe), "mainplane"+filepath.Ext(exe))
 	if out, err := exec.Command(cli, "install", auth.Token(auth.Join, harness, adminSecret(k, n.Code))).CombinedOutput(); err != nil {
 		return fmt.Errorf("the admin worker: %w: %s", err, out)
+	}
+	return nil
+}
+
+// dropAdmin uninstalls the worker on this machine if its join token is for
+// harness. The token is on disk, so this holds while the worker is down or
+// still starting, when it cannot say which harness it joined.
+func dropAdmin(harness string) error {
+	token, _, err := worker.Installed()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the worker on this machine: %w", err)
+	}
+	join, _, err := auth.Unpin(token)
+	if err != nil {
+		return fmt.Errorf("the worker on this machine: %w", err)
+	}
+	h, _, err := auth.Parse(auth.Join, join)
+	if err != nil {
+		return fmt.Errorf("the worker on this machine: %w", err)
+	}
+	if h == harness {
+		return uninstallAdmin()
 	}
 	return nil
 }
