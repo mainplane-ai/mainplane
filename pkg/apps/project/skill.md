@@ -13,6 +13,7 @@ It is recommended that every agent of the project reads `/conversation` when it 
 A="Authorization: Bearer $MAINPLANE_KEY"; U=$MAINPLANE_URL/apps/project
 curl -H "$A" $U/                                                    # the project: id, name, orchestrator, status, line
 curl -H "$A" -X PUT -d '{"status":"waiting","line":"waiting on the EV cert"}' $U/status
+curl -H "$A" -X PUT -d '{"name":"EV cert"}' $U/name                 # rename the project; only the orchestrator
 curl -H "$A" $U/models                                              # the models connected now, each with a full config for orchestrate
 curl -H "$A" $U/conversation                                        # the user's messages and the orchestrator's answers to them, the newest 10k tokens as text
 curl -H "$A" "$U/files/?prefix=cards/"                              # list: [{"name","size","modified"}]
