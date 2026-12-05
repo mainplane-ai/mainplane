@@ -6,12 +6,12 @@
 # at url, which your own proxy carries to it, with no tunnel. Run it
 # without sudo, so the login is yours and those keys reach it; it asks for sudo itself. In a root shell
 # with no sudo, all run as root, and code runs as root. The release stamps its version.
-#   curl -fsSL https://dl.mainplane.ai/@VERSION@/install.sh | sh -s -- [api key | <network> <device code> | join token | server [quickstart] [--no-pointer] [--no-admin] [--url <url>]]
+#   curl -fsSL https://github.com/mainplane-ai/mainplane/releases/download/@VERSION@/install.sh | sh -s -- [api key | <network> <device code> | join token | server [quickstart] [--no-pointer] [--no-admin] [--url <url>]]
 set -eu
 v=@VERSION@
 dl=https://dl.mainplane.ai/$v
 usage() {
-  echo "usage: curl -fsSL $dl/install.sh | sh -s -- [api key | <network> <device code> | join token | server [quickstart] [--no-pointer] [--no-admin] [--url <url>]]" >&2
+  echo "usage: curl -fsSL https://github.com/mainplane-ai/mainplane/releases/download/$v/install.sh | sh -s -- [api key | <network> <device code> | join token | server [quickstart] [--no-pointer] [--no-admin] [--url <url>]]" >&2
   exit 2
 }
 case $#:${1:-}:${2:-}:${3:-} in
@@ -39,7 +39,11 @@ cd "$t"
 fetch() {
   curl -fsSLO "$1" || { sleep 1; curl -fsSLO "$1"; } || { sleep 2; curl -fsSLO "$1"; }
 }
-fetch "$dl/SHA256SUMS"
+# The release writes its binaries' hashes in here, so this script, served from GitHub, checks what
+# dl.mainplane.ai serves.
+cat > SHA256SUMS << 'EOF'
+@SHA256SUMS@
+EOF
 # get fetches this machine's build of release binary $1 as ./$1, checked against SHA256SUMS. Modes are
 # set here, since root's umask may be narrower than every user running the CLI.
 get() {
