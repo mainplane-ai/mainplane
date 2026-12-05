@@ -165,10 +165,7 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	if c.NoAdmin { // an admin worker an earlier install made goes
-		if h, _, err := mesh.Joined(); err == nil && h == pointer.Encode(k) {
-			return uninstallAdmin()
-		}
-		return nil
+		return dropAdmin(pointer.Encode(k))
 	}
 	if err := admin(k); err != nil {
 		return err
@@ -232,6 +229,28 @@ func admin(k ed25519.PrivateKey) error {
 		return fmt.Errorf("the admin worker: %w: %s", err, out)
 	}
 	return nil
+}
+
+// dropAdmin removes the worker on this machine if it follows harness. A
+// worker that is up but has no map yet answers that it joined nothing, so it
+// is asked until it says which harness it follows. It reaches a harness that
+// just started through its tunnel, which can take tunnelWait.
+func dropAdmin(harness string) error {
+	if _, err := os.Stat(worker.Bin); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for end := time.Now().Add(tunnelWait); ; time.Sleep(time.Second) {
+		h, _, err := mesh.Joined()
+		if err == nil {
+			if h == harness {
+				return uninstallAdmin()
+			}
+			return nil
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("--no-admin: the worker on this machine has not said which harness it follows after %s: %w. If it is the admin worker of this harness, remove it with %s uninstall", tunnelWait, err, worker.Bin)
+		}
+	}
 }
 
 // uninstallAdmin removes the worker admin, and the CLI with it, which goes
