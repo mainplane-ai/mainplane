@@ -43,7 +43,7 @@ jobs:
           for b in mainplane mainplane-server; do
             d="Mainplane Worker"; [ $b = mainplane-server ] && d="Mainplane Server"
             (cd "cmd/$b" && go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --manifest cli --product-name Mainplane \
-              --file-description "$d" --product-version "$TAG" --file-version "$TAG" --original-filename "$b.exe" --copyright "Copyright (c) 2026 Alexander Yue")
+              --file-description "$d" --product-version "$TAG" --file-version "$TAG" --original-filename "$b.exe" --copyright "Copyright (c) 2026 Mainplane, Inc.")
           done
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os=${t%/*} arch=${t#*/} ext=
