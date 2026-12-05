@@ -1,9 +1,12 @@
 name: catalog
 # Publishes the catalog at dl.mainplane.ai/catalog/v1.json: on a merge that
-# changes it, and daily, for models.dev's new prices and limits.
+# changes it, and daily, for models.dev's new prices and limits. A pull request
+# that changes it builds and checks it without publishing.
 on:
   push:
     branches: [main]
+    paths: ["pkg/catalog/**", "pkg/provider/**"]
+  pull_request:
     paths: ["pkg/catalog/**", "pkg/provider/**"]
   schedule:
     - cron: "17 6 * * *"
@@ -15,7 +18,7 @@ concurrency:
   group: catalog-${{ github.ref }}
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,8 +26,29 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go run ./pkg/catalog/build > catalog.json
+      # Released harnesses refuse a preset input type their envelope does not
+      # take, a context_limit of 0, and tools they do not know. Every session
+      # on such a preset then fails for its users, so what the published
+      # catalog already lists is all a new one may list.
+      - name: check released harnesses take it
+        run: |
+          curl -fsS https://dl.mainplane.ai/catalog/v1.json > live.json
+          jq -r --slurpfile live live.json '
+            def takes: . as $c | [.presets[] | "\($c.providers[.provider].shape) \(.input[])"];
+            ($live[0] | takes) as $in | [$live[0].presets[].tools] as $tools | .providers as $shapes
+            | .presets | to_entries[] | .key as $id | .value | $shapes[.provider].shape as $s
+            | (.input[] | select("\($s) \(.)" | IN($in[]) | not) | "\($id): input \(.), which no published \($s) preset lists"),
+              (select(.context_limit <= 0) | "\($id): context_limit \(.context_limit)"),
+              (select(.tools | IN($tools[]) | not) | "\($id): tools \(.tools), which no published preset uses")
+          ' catalog.json > refused.txt
+          if [ -s refused.txt ]; then
+            echo "::error::Released harnesses refuse these presets: they check each input type against their envelope, need context_limit set and know only their own tools. Publishing would break new sessions on them for every user. A new input type or tools set is a deliberate change: drop it here, or decide to break older harnesses and change this check."
+            cat refused.txt
+            exit 1
+          fi
       # Connectors read it at every start, so a short cache.
       - name: upload to R2
+        if: github.event_name != 'pull_request'
         env:
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
