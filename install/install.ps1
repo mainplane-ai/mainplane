@@ -4,7 +4,7 @@
 # machine the harness, from the provider keys set in this shell, after a UAC prompt, and logs the CLI
 # in to it; server quickstart then opens the quickstart in the TUI, and -Url <url> reaches the harness at url,
 # which your own proxy carries to it, with no tunnel. The release stamps its version.
-#   & ([scriptblock]::Create((irm https://dl.mainplane.ai/@VERSION@/install.ps1))) [api key | <network> <device code> | join token | server [quickstart] [-NoPointer] [-NoAdmin] [-Url <url>]]
+#   & ([scriptblock]::Create((irm https://github.com/mainplane-ai/mainplane/releases/download/@VERSION@/install.ps1))) [api key | <network> <device code> | join token | server [quickstart] [-NoPointer] [-NoAdmin] [-Url <url>]]
 param([Parameter(Position = 0)][string]$Token, [Parameter(Position = 1)][string]$Code, [string]$Url, [switch]$NoPointer, [switch]$NoAdmin)
 $ErrorActionPreference = 'Stop'
 $quick = $Token -eq 'server' -and $Code -eq 'quickstart'
@@ -24,8 +24,11 @@ function Download($url, $out) {
     Start-Sleep $n
   }
 }
-Download "$dl/SHA256SUMS" (Join-Path $d SHA256SUMS)
-$sums = Get-Content (Join-Path $d SHA256SUMS)
+# The release writes its binaries' hashes in here, so this script, served from GitHub, checks what
+# dl.mainplane.ai serves.
+$sums = @'
+@SHA256SUMS@
+'@ -split '\r?\n'
 # Fetch gets this machine's build of release binary $name into $d as $name.exe, checked against
 # SHA256SUMS. mainplane-server install finds mainplane.exe there.
 function Fetch($name) {
