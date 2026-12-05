@@ -113,6 +113,7 @@
     {"provider": "openrouter", "model": "z-ai/glm-5.3", "effort": "max"},
     {"provider": "openrouter", "model": "qwen/qwen4-max", "effort": "xhigh"},
     {"provider": "openrouter", "model": "qwen/qwen3.8-max-0902", "effort": "xhigh"},
+    {"provider": "openrouter", "model": "qwen/qwen4-35b-a3b", "effort": "high"},
     {"provider": "openrouter", "model": "tencent/hy4", "effort": "high"},
     {"provider": "openrouter", "model": "stepfun/step-5", "effort": "high"},
     {"provider": "openrouter", "model": "amazon/ergo-1.0", "effort": "high"},
