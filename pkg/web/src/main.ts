@@ -7,6 +7,7 @@ import { rich } from "./rich"
 import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
+import { drawer, haptic } from "./drawer"
 import { providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
@@ -138,7 +139,7 @@ for (const el of [list, pins]) {
     const r = touch && rowAt(e)
     if (!r) return
     from = [e.clientX, e.clientY]
-    press = setTimeout(() => { pressed = true; rowMenu(r.p, r.a, from[0], from[1]) }, 500)
+    press = setTimeout(() => { pressed = true; haptic(); rowMenu(r.p, r.a, from[0], from[1]) }, 500)
   })
   el.addEventListener("pointermove", e => Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10 && clearTimeout(press))
   for (const t of ["pointerup", "pointercancel"]) el.addEventListener(t, () => clearTimeout(press))
@@ -524,11 +525,13 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
 // sheet is a dialog over the view, its buttons in its foot. Close goes back
 // to where it was opened. What floats over it (a picker) goes in the scrim.
 function sheet(title: string, sub: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
-  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) go(close) } },
+  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) dismiss() } },
     h("div", { className: "sheet", role: "dialog", ariaModal: "true", ariaLabel: title },
-      h("header", null, h("hgroup", null, h("h2", null, title), ...(sub ? [h("p", null, sub)] : [])), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close" }, icon("close"))),
+      h("header", null, h("hgroup", null, h("h2", null, title), ...(sub ? [h("p", null, sub)] : [])), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
       h("div", { className: "body" }, ...body), ...(foot.length ? [h("footer", null, ...foot)] : [])), ...over)
-  addEventListener("keydown", e => e.key === "Escape" && s.isConnected && go(close))
+  // The sheet goes down first, then its path: no view transition over it.
+  const dismiss = drawer(s, () => { const from = location.pathname; history.pushState(null, "", close); move(from, true) })
+  addEventListener("keydown", e => e.key === "Escape" && s.isConnected && dismiss())
   // On a phone (iOS): close at the top left, what the foot does at the top right.
   if (matchMedia("(max-width: 700px)").matches) s.querySelector(".sheet > header")!.append(...foot)
   return s
