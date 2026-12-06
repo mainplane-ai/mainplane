@@ -10,7 +10,7 @@
   --glass-clear: blur(1.31px) contrast(.7916) brightness(1.2041) saturate(1.1149);
   --glass-fill: transparent;
   --glass-ring: inset 0 0 0 .5px var(--color-glass-edge), inset 0 1px 0 var(--color-glass-shine);
-  --glass-shadow: 0 8px 5.4px rgb(0 0 0 / .01), var(--glass-ring);
+  --glass-drop: 0 8px 5.4px rgb(0 0 0 / .01);
 }
 [data-theme="dark"] { --glass-1: blur(1.6px) contrast(.5777) brightness(.9788) saturate(1.9119); }
 @media (prefers-color-scheme: dark) {
@@ -26,12 +26,15 @@
 :where(.glass) { position: relative; }
 .glass { corner-shape: round; }
 .glass > i, .glass > canvas.lg-rim, .glass::before, .glass::after { corner-shape: inherit; }
-.glass:not([data-tier]) { isolation: isolate; background: var(--glass-fill) !important; box-shadow: var(--glass-shadow) !important; } /* over a component's own fill */
-.glass:not([data-tier])::before, .glass:not([data-tier])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; -webkit-backdrop-filter: var(--glass-1); backdrop-filter: var(--glass-1); }
-.glass:not([data-tier])::after { -webkit-backdrop-filter: var(--glass-2); backdrop-filter: var(--glass-2); opacity: var(--glass-w); }
-.glass.clear:not([data-tier]) { box-shadow: var(--glass-ring) !important; }
-.glass.clear:not([data-tier])::before { -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear); }
-.glass.clear:not([data-tier])::after { display: none; }
+/* ::before = the broad lobe, ::after = the tight frost + colour map with the ring on top: the frost would wash out a ring
+   painted below it (the glass's own box-shadow). The map is linear, so mapping after the broad blur equals mapping before. */
+.glass:not([data-tier]) { isolation: isolate; background: var(--glass-fill) !important; box-shadow: var(--glass-drop) !important; } /* over a component's own fill */
+.glass:not([data-tier])::before, .glass:not([data-tier])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+.glass:not([data-tier])::before { -webkit-backdrop-filter: var(--glass-2); backdrop-filter: var(--glass-2); opacity: var(--glass-w); }
+.glass:not([data-tier])::after { -webkit-backdrop-filter: var(--glass-1); backdrop-filter: var(--glass-1); box-shadow: var(--glass-ring); }
+.glass.clear:not([data-tier]) { box-shadow: none !important; }
+.glass.clear:not([data-tier])::before { display: none; }
+.glass.clear:not([data-tier])::after { -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear); }
 
 /* <mp-glass-host> (glass.ts CSS): data-tier on a glass = the host draws it (a, m) or styles it by size (c). */
 .glass[data-tier] { background: transparent !important; }

@@ -2,7 +2,7 @@
 // colour map, fitted rim + outside line). Ported from Glisse 1.0.2 (github.com/0kzh/glisse, MIT, Copyright 2026 Kelvin
 // Zhang, src/internal/optics.ts): media() (9-tap tent one mip level finer), the uv map (origin + point) / span with
 // finest = log2 texels per px, and the pull direction out_ (normal of the rounded rect of radius turn) with
-// x = -edge / depth. Another number set adds its code through EXT (research: glisse.ts).
+// x = -edge / depth (also in params.ts fitRim, the tier C rim). Another number set adds its code through EXT (research: glisse.ts).
 //
 // One glass = one instance, 18 vec4 (params.ts glassFloats). Lengths in canvas px.
 //   rect   x, y, w, h
