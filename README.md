@@ -8,8 +8,8 @@
 <p align="center">Mainplane is an open source agent harness and multi-machine workspace. Bring your own Claude, Codex, or OpenCode Go subscriptions, your own machines, and create bots that work for you. Message them from your terminal, browser, or phone; everything syncs.</p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-hero-dark.svg">
-  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-hero-light.svg" alt="Hero image: Web UI screenshot with a phone overlapping on the right." width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-hero-v2-dark.svg">
+  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-hero-v2-light.svg" alt="Hero image: Web UI screenshot with a phone overlapping on the right." width="960">
 </picture>
 
 # Features
@@ -17,8 +17,8 @@
 ### Project view
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-project-dark.svg">
-  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-project-light.svg" alt="Project view: Sidebar + project dashboard, zoomed in." width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-project-v2-dark.svg">
+  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-project-v2-light.svg" alt="Project view: Sidebar + project dashboard, zoomed in." width="960">
 </picture>
 
 - Organize your work into projects. One main bot maintains a dashboard to keep you in the loop and only notify you when needed.
@@ -35,8 +35,8 @@
 ### Phone handoff
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-phone-dark.svg">
-  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-phone-light.svg" alt="4 phone screenshots: Chats, agents, dashboards." width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-phone-v2-dark.svg">
+  <img src="https://raw.githubusercontent.com/mainplane-ai/github-media/main/readme-phone-v2-light.svg" alt="4 phone screenshots: Chats, agents, dashboards." width="960">
 </picture>
 
 - Access your projects, agents, and dashboards from your phone with full functionality.
