@@ -8,7 +8,8 @@ import { acted, api, h, icon } from "./api"
 import { path, paths } from "./api.gen"
 
 declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
-type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
+type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean }
+type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
 
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
@@ -200,22 +201,42 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
-    // What is heard goes in at the caret, from at to at+len. A key typed while listening keeps what is there,
-    // and what is heard after it goes in at the caret then (from is the first result not yet in the box).
-    let at = box.selectionStart, len = 0, from = 0, seen = 0
-    r.onresult = e => {
-      seen = e.results.length
-      const head = box.value.slice(0, at), tail = box.value.slice(at + len)
-      let heard = Array.from(e.results, x => x[0].transcript).slice(from).join("").trim()
-      if (heard) heard = (/\S$/.test(head) ? " " : "") + heard + (/^\S/.test(tail) ? " " : "") // one space between words
+    // What is heard goes in at the caret: the box shows results from from on at at..at+len, and cut is where
+    // the first one not yet final starts. A key typed after them keeps what is final; the one still changing
+    // is held where it is until it is final, and what is heard after it goes in at the caret then. A key typed
+    // anywhere else keeps all that is there, and what is heard next goes in at the caret.
+    let at = box.selectionStart, len = 0, from = 0, cut = at, hold = -1, size = box.value.length
+    let results: ArrayLike<Result> = []
+    const words = (l: Result[]) => l.map(x => x[0].transcript).join("").trim()
+    const put = (upto: number) => {
+      const list = Array.from(results).slice(from, upto), fin = list.filter(x => x.isFinal).length // results are final in order
+      const head = box.value.slice(0, at), tail = box.value.slice(at + len), pad = /\S$/.test(head) ? " " : ""
+      let heard = words(list)
+      if (heard) heard = pad + heard + (/^\S/.test(tail) ? " " : "") // one space between words
       const c = box.selectionStart
       box.value = head + heard + tail
       const to = c >= at + len ? c + heard.length - len : c // the caret stays where it was in the text
       box.setSelectionRange(to, to)
       len = heard.length
+      cut = fin < list.length && fin ? at + pad.length + words(list.slice(0, fin)).length : fin ? at + len : at
+      size = box.value.length
+    }
+    r.onresult = e => {
+      if (form.hidden || !form.isConnected) return r.abort() // its chat is no longer shown
+      results = e.results
+      if (hold >= 0 && results[hold].isFinal) {
+        put(hold + 1)
+        ;(from = hold + 1), (at = box.selectionStart), (len = 0), (hold = -1)
+      }
+      put(results.length)
       update()
     }
-    const typed = () => ((from = seen), (at = box.selectionStart), (len = 0))
+    const typed = () => {
+      const d = box.value.length - size, c = box.selectionStart, k = Array.from(results).findIndex((x, i) => i >= from && !x.isFinal)
+      if (c - Math.max(d, 0) >= at + len && k >= 0) (hold = from = k), (len = at + len - cut), (at = cut)
+      else (from = results.length), (at = c), (len = 0), (hold = -1)
+      size = box.value.length
+    }
     box.addEventListener("input", typed)
     // Safari ends with an error and no end event when it is not allowed.
     r.onend = () => {
@@ -323,6 +344,9 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   update()
   // The composer floats (iOS glass): what is above goes on under it, padded by its height.
   // A kept project's composer hidden behind another view says nothing: its 0 would unpad the one shown.
-  new ResizeObserver(() => form.hidden || form.parentElement?.style.setProperty("--composer-h", form.offsetHeight + "px")).observe(form)
+  new ResizeObserver(() => {
+    if (form.hidden || !form.isConnected) return listening?.abort() // nothing listens for a chat not shown
+    form.parentElement?.style.setProperty("--composer-h", form.offsetHeight + "px")
+  }).observe(form)
   return form
 }
