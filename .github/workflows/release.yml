@@ -161,14 +161,18 @@ jobs:
       # After signing: the sums cover the bytes users run.
       - name: SHA256SUMS
         run: cd dist && sha256sum * > SHA256SUMS
-      # Binaries update only to a SHA256SUMS this key signed; the check stops a
-      # release whose key is not the one the binaries carry.
+      # Binaries update only to a SHA256SUMS the key in pkg/release signed;
+      # sign checks the secret is that key. SHA256SUMS.sig is the ed25519
+      # signature that binaries from before ML-DSA check: it goes once those
+      # have updated, and the key it checks is theirs, so it is pinned here.
       - name: sign SHA256SUMS
         env:
+          RELEASE_SIGNING_MLDSA_KEY: ${{ secrets.RELEASE_SIGNING_MLDSA_KEY }}
           KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          go run ./pkg/release/sign dist/SHA256SUMS
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem"
-          grep -qF "$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | base64)" pkg/release/release.go || { echo "RELEASE_SIGNING_KEY is not the key in pkg/release/release.go"; exit 1; }
+          [ "$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | base64)" = Epmoycu6ik6l3iJiEtfOAdK+DLFDVXhgdc+uNv6ua/U= ] || { echo "RELEASE_SIGNING_KEY is not the ed25519 release key"; exit 1; }
           openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
           rm "$RUNNER_TEMP/key.pem"
       # The token is scoped to the bucket, which R2 honors on its S3 API only.
