@@ -13,6 +13,7 @@ Matched native iOS 27.2 glass (.regular and .clear) by measurement: structured-l
 - A glass must not be inside the host's content: the host keeps every child that is or holds a glass outside the drawn content.
 - The glass uses its own ::before and ::after.
 - Reduce Transparency: the solid floating fill. Increase Contrast: the solid contrast glass with its strong edge.
+- A host picks its tier when it connects. A later change of those settings reaches the CSS glass at once and a host's glasses at the next load.
 
 ## Choices
 - Chosen: Fitted to native renders. Other option: Port a web library's numbers. (Every number traces to a fit log.)
