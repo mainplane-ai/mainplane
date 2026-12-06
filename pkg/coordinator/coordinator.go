@@ -124,6 +124,7 @@ type Coordinator struct {
 	mu     sync.Mutex
 	st     state
 	host   string             // the front door's, where the relay is
+	local  netip.AddrPort     // the harness's listener, where admin's relay is
 	links  map[[2]string]bool // worker pairs that see each other, by name, the lesser first
 	drives map[string]Drive   // by name
 	ver    uint64
@@ -133,14 +134,19 @@ type Coordinator struct {
 // New loads the Noise key and the nodes from dir, made there the first time.
 // secret is the harness key. join checks a join secret sent from addr and
 // returns the name it gives the node: worker.Admin, a one-time join token's,
-// which no node may hold, or none. Each
+// which no node may hold, or none. local is the harness's listener on
+// loopback, ip:port, where admin reaches the relay. Each
 // ephemeral node loaded has idle from now to poll again.
-func New(dir string, secret []byte, join func(secret, addr string) (string, error)) (*Coordinator, error) {
+func New(dir string, secret []byte, local string, join func(secret, addr string) (string, error)) (*Coordinator, error) {
+	l, err := netip.ParseAddrPort(local)
+	if err != nil {
+		return nil, err
+	}
 	k, err := noiseKey(filepath.Join(dir, "noise.key"))
 	if err != nil {
 		return nil, err
 	}
-	c := &Coordinator{key: k, secret: secret, file: filepath.Join(dir, "nodes.json"), join: join, self: crand.Text(), st: state{Next: 1}, wakes: map[chan struct{}]bool{}}
+	c := &Coordinator{key: k, secret: secret, file: filepath.Join(dir, "nodes.json"), local: l, join: join, self: crand.Text(), st: state{Next: 1}, wakes: map[chan struct{}]bool{}}
 	b, err := os.ReadFile(c.file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
@@ -176,7 +182,8 @@ func noiseKey(file string) (key.MachinePrivate, error) {
 // it in /id, because TLS ends at the tunnel.
 func (c *Coordinator) Public() key.MachinePublic { return c.key.Public() }
 
-// Relay puts the relay at the host of the harness's URL u in every node's map.
+// Relay puts the relay at the host of the harness's URL u in every node's map
+// but admin's, which has it on loopback.
 func (c *Coordinator) Relay(u string) {
 	pu, err := url.Parse(u)
 	if err != nil {
@@ -563,7 +570,7 @@ func (c *Coordinator) delta(n *node, sent map[tailcfg.NodeID]uint64, host *strin
 	}
 	if full || c.host != *host {
 		*host = c.host
-		r.DERPMap = c.relayMap()
+		r.DERPMap = c.relayMap(n)
 	}
 	for _, p := range c.st.Nodes {
 		if p == n || !c.sees(n, p) {
@@ -652,10 +659,15 @@ func tail(n *node) *tailcfg.Node {
 // the first node of a region, then two public STUN servers on different IPs,
 // because telling a hard NAT needs two. Before the tunnel is up it has no
 // relay: a node with a map but no relay still reports its endpoints, so
-// nodes on loopback or a LAN find a direct path without the tunnel.
-func (c *Coordinator) relayMap() *tailcfg.DERPMap {
+// nodes on loopback or a LAN find a direct path without the tunnel. Admin
+// runs on the harness's machine, so it has the relay at the harness's own
+// listener on loopback: no trip out to the front door and back, and the
+// relay holds while the tunnel is down.
+func (c *Coordinator) relayMap(n *node) *tailcfg.DERPMap {
 	var nodes []*tailcfg.DERPNode
-	if c.host != "" {
+	if n.Name == worker.Admin {
+		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.local.Addr().String(), DERPPort: int(c.local.Port()), STUNPort: -1})
+	} else if c.host != "" {
 		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.host, DERPPort: 443, STUNPort: -1})
 	}
 	nodes = append(nodes,

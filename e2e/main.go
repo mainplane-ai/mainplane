@@ -806,7 +806,7 @@ func phase(listen, url, code, v string, oses []string, mode, text string) {
 	log.SetOutput(f)
 	die := log.New(os.Stderr, "", log.LstdFlags) // the gate sees why a phase ended
 	secret := auth.Secret(key(), code)
-	coord, err := coordinator.New(dir(), key(), func(s, _ string) (string, error) {
+	coord, err := coordinator.New(dir(), key(), listen, func(s, _ string) (string, error) {
 		if s != secret {
 			return "", errors.New("join secret refused")
 		}
