@@ -86,13 +86,11 @@ main > .tabs { margin: 0 16px }
 .login > .scan::after { content: ""; position: absolute; inset: 16%; border: 3px solid rgb(255 255 255 / .9); border-radius: 20px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35) }
 .login > small { margin-top: 12px; font: var(--text-subheadline); color: var(--color-text-3, var(--color-text-2)) }
 /* It floats with nothing behind it (iOS glass): the chat and the dashboard scroll under it. */
-:root { --glass: var(--color-glass); --glass-blur: blur(var(--frosted-blur)) saturate(var(--frosted-saturate)); --glass-ring: inset 0 0 0 .5px var(--color-glass-edge), inset 0 1px 0 var(--color-glass-shine) }
 /* What scrolls under floating controls fades into the page there (iOS 26 scroll edge), so the glass reads over any content.
    At the bottom the fade is all above the controls: beside and under them is the page, and no text shows through. */
 :root { --edge-top: linear-gradient(var(--color-bg) 65%, transparent); --edge-bottom: linear-gradient(transparent, var(--color-bg) var(--edge-fade)); --edge-fade: 20px }
 main { position: relative }
 main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: var(--edge-fade) 16px 12px; background: var(--edge-bottom) }
-main > .composer :is(.field, > .btn.icon) { background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--shadow-1), var(--glass-ring) }
 /* Files dragged over a chat: the view is the drop target, over the frame of a dashboard too (composer.ts). */
 main.dropping::after { content: "Drop files to add them"; position: absolute; inset: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--color-accent); border-radius: var(--radius-10); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); color: var(--color-accent); font-weight: 600 }
 /* The chat pads its thread, not its scroller: the thread grows with the composer and the chat at its end stays there. The height has the composer's padding in it. */
@@ -142,7 +140,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .thread .continued > summary:hover { color: var(--color-text-2) }
 .thread .error { color: var(--color-danger) }
 .thread .typing-row:not([hidden]) { flex-direction: row; align-items: center; justify-content: space-between }
-.thread .stop { --h: 32px; width: 32px; padding: 0; justify-content: center; border-radius: 50%; corner-shape: round; background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--shadow-1), var(--glass-ring); color: var(--color-text) }
+.thread .stop { --h: 32px; width: 32px; padding: 0; justify-content: center; border-radius: 50%; corner-shape: round; color: var(--color-text) }
 .thread .stop mp-icon { --icon-size: 14px }
 .thread .stop mp-icon :is(path, rect) { fill: currentColor } /* a solid square, as in ChatGPT and Codex */
 .scrim { position: fixed; inset: 0; z-index: var(--z-sheet); display: grid; place-items: center; background: var(--color-scrim) }
@@ -235,7 +233,10 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .sheet { position: relative }
   .sheet > header { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding-bottom: 8px }
   .sheet > .body { padding-top: 76px !important }
-  :is(.toolbar > .back, .toolbar .tb-group, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .search, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon) { background: var(--glass) !important; backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--shadow-1), var(--glass-ring) !important }
+  /* glass.css's glass on what is glass only on a phone. */
+  :is(.toolbar > .back, .toolbar .tb-group, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .search, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon) { position: relative; isolation: isolate; background: var(--glass-fill) !important; box-shadow: var(--glass-shadow) !important }
+  :is(.toolbar > .back, .toolbar .tb-group, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .search, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon)::before, :is(.toolbar > .back, .toolbar .tb-group, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .search, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon)::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; -webkit-backdrop-filter: var(--glass-1); backdrop-filter: var(--glass-1) }
+  :is(.toolbar > .back, .toolbar .tb-group, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .search, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon)::after { -webkit-backdrop-filter: var(--glass-2); backdrop-filter: var(--glass-2); opacity: var(--glass-w) }
   .toolbar > .avatar { display: none }
   .toolbar:has(> button.title) > .avatar { display: grid; position: absolute; left: 78px; z-index: 2; width: 32px; height: 32px; margin: 0; font-size: 13px; pointer-events: none }
   .toolbar:has(> button.title) > .spacer { display: none }

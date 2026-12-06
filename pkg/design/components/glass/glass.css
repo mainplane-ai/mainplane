@@ -1,0 +1,41 @@
+/* Glass: a control that floats over content. CSS tier: the backdrop frosted and colour-mapped, no bend. Inside an
+   <mp-glass-host> on a WebGPU browser the shader draws it instead (glass.ts). Numbers: the fit to native iOS 27 glass
+   (params.ts) at a short side of 44 px and under, the size of every control that uses it; glass.ts sizes the rest.
+   ::before = the tight frost + colour map, ::after = the broad frost lobe (regular only). Both are the glass's own.
+   The variables let a page give the same glass to what it cannot mark with the class (a phone-only look). */
+:root, [data-theme="light"] {
+  --glass-1: blur(1.6px) contrast(.3131) brightness(1.5183) saturate(1.9711);
+  --glass-2: blur(15.72px);
+  --glass-w: .677;
+  --glass-clear: blur(1.31px) contrast(.7916) brightness(1.2041) saturate(1.1149);
+  --glass-fill: transparent;
+  --glass-ring: inset 0 0 0 .5px var(--color-glass-edge), inset 0 1px 0 var(--color-glass-shine);
+  --glass-shadow: 0 8px 5.4px rgb(0 0 0 / .01), var(--glass-ring);
+}
+[data-theme="dark"] { --glass-1: blur(1.6px) contrast(.5777) brightness(.9788) saturate(1.9119); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --glass-1: blur(1.6px) contrast(.5777) brightness(.9788) saturate(1.9119); }
+}
+/* Reduce Transparency: the solid floating fill. Increase Contrast: the contrast glass tokens (solid, strong edge). */
+@media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-floating); } }
+[data-transparency="reduced"], [data-transparency="reduced"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-floating); }
+@media (prefers-contrast: more) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-glass); } }
+[data-contrast="more"], [data-contrast="more"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-glass); }
+
+:where(.glass) { position: relative; }
+.glass:not([data-tier]) { isolation: isolate; background: var(--glass-fill) !important; box-shadow: var(--glass-shadow) !important; } /* over a component's own fill */
+.glass:not([data-tier])::before, .glass:not([data-tier])::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; -webkit-backdrop-filter: var(--glass-1); backdrop-filter: var(--glass-1); }
+.glass:not([data-tier])::after { -webkit-backdrop-filter: var(--glass-2); backdrop-filter: var(--glass-2); opacity: var(--glass-w); }
+.glass.clear:not([data-tier]) { box-shadow: var(--glass-ring) !important; }
+.glass.clear:not([data-tier])::before { -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear); }
+.glass.clear:not([data-tier])::after { display: none; }
+
+/* <mp-glass-host> (glass.ts CSS): data-tier on a glass = the host draws it (a, m) or styles it by size (c). */
+.glass[data-tier] { background: transparent !important; }
+mp-glass-host{display:block;position:relative;overflow:hidden}
+mp-glass-host>canvas.lg-gpu{position:absolute;inset:0;width:100%;height:100%;display:block}
+mp-glass-host>canvas.lg-over{pointer-events:none;z-index:1}
+mp-glass-host>canvas>[drawable]{width:100%;height:100%}
+.glass[data-tier]{z-index:2;isolation:isolate}
+.glass[data-tier=c]:not([data-css]){-webkit-backdrop-filter:var(--lg-frost);backdrop-filter:var(--lg-frost)}
+.glass>canvas.lg-rim{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;border-radius:inherit}

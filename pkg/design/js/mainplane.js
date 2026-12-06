@@ -11,3 +11,5 @@ import "../components/tooltip/tooltip.js";
 import "../components/scrollbar/scrollbar.js";
 import "../components/composer/composer.js";
 import "../components/needs-card/needs-card.js";
+// <mp-glass-host> elements get their renderer, glass.js beside this file, only on a page that has one.
+if (document.querySelector("mp-glass-host")) import(new URL("glass.js", document.currentScript.src).href);
