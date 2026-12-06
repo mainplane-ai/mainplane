@@ -72,6 +72,33 @@ addEventListener("touchend", e => {
 
 const kind = (f: File) => (f.name.match(/\.(\w+)$/)?.[1] ?? f.type.split("/")[1] ?? "File").toUpperCase()
 
+// Files dragged over the view of a chat go to its composer, as + adds them: the view shows the drop target
+// while they are over it. Without this the browser opens a file let go in the page in place of the interface.
+// A dashboard's frame tells of a drag that starts over it (frame.html), and the target then covers the frame.
+const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files")
+const into = (at: EventTarget | null) => (at instanceof Element && at.closest("main") && document.querySelector<HTMLFormElement>("main > .composer:not([hidden])")) || null
+const over = (on: boolean) => document.querySelector("main")?.classList.toggle("dropping", on)
+let depth = 0 // the drag is in the window while its enters outnumber its leaves
+addEventListener("dragenter", e => carries(e) && depth++)
+addEventListener("dragleave", e => carries(e) && --depth <= 0 && ((depth = 0), over(false)))
+addEventListener("dragover", e => {
+  if (!carries(e)) return
+  e.preventDefault()
+  const to = into(e.target)
+  e.dataTransfer!.dropEffect = to ? "copy" : "none"
+  over(!!to)
+})
+addEventListener("drop", e => {
+  if (!carries(e)) return
+  e.preventDefault()
+  depth = 0
+  over(false)
+  // A folder comes as a file of no bytes the browser cannot read: only files go.
+  const dropped = [...e.dataTransfer!.items].filter(i => i.kind === "file" && i.webkitGetAsEntry()?.isFile !== false).map(i => i.getAsFile()!)
+  into(e.target)?.dispatchEvent(new CustomEvent("files", { detail: dropped }))
+})
+addEventListener("message", e => e.data?.drag === true && [...document.querySelectorAll("main iframe")].some(f => (f as HTMLIFrameElement).contentWindow === e.source) && into(document.querySelector("main")) && over(true))
+
 export function composer(agent: string, placeholder: string): HTMLElement {
   const files: File[] = []
   // What is written and not sent is kept for its chat: it is there after a visit elsewhere and after a reload.
@@ -242,6 +269,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     e.preventDefault()
     form.requestSubmit()
   }
+  form.addEventListener("files", e => add((e as CustomEvent<File[]>).detail))
   box.onpaste = e => {
     const pasted = [...(e.clipboardData?.files ?? [])]
     if (pasted.length) {

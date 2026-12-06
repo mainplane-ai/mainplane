@@ -36,6 +36,8 @@ addEventListener("message", e => {
     // A picture from another site without CORS cannot be sent: it opens in a tab beside the interface instead.
     try { const image = await createImageBitmap(img); parent.postMessage({ image, alt: img.alt }, "*", [image]) } catch { open(img.currentSrc, "_blank") }
   }, true)
+  // Files dragged in over the dashboard: the interface puts its drop target over this frame, so they go to the chat.
+  addEventListener("dragenter", e => e.dataTransfer?.types.includes("Files") && parent.postMessage({ drag: true }, "*"), true)
   // A swipe on the page goes to the interface: on a phone it moves between the project's views.
   let t0 = null
   const slides = el => !!el && el.nodeType === 1 && ((el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible") || slides(el.parentElement))
