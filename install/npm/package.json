@@ -1,7 +1,7 @@
 {
   "name": "mainplane",
   "version": "0.0.0",
-  "description": "The open-source agent ecosystem. Agents that work across all your computers, browsers and files.",
+  "description": "Mainplane lets you orchestrate bots with your own subscriptions, run them on your own machines, and access them on your desktop and mobile devices.",
   "homepage": "https://mainplane.ai",
   "repository": {
     "type": "git",
