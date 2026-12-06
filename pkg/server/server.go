@@ -246,7 +246,7 @@ func Harness(ctx context.Context, path string) error {
 		limit.Refused(addr)
 		return "", errors.New("join secret refused: install again with the network name and the device code")
 	}
-	coord, err := coordinator.New(dir, k, join)
+	coord, err := coordinator.New(dir, k, c.HTTP, join)
 	if err != nil {
 		return err
 	}

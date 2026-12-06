@@ -1,5 +1,6 @@
 // Package relay is the DERP relay on the harness's one port. Workers reach it
-// as a WebSocket at /derp through the tunnel, which passes no other upgrade.
+// as a WebSocket at /derp through the tunnel, which passes no other upgrade,
+// and admin, on the harness's machine, at the harness's loopback listener.
 // DERP authenticates a client by its node key, so the routes sit outside the
 // api key check.
 package relay
