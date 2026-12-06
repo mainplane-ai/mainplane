@@ -1,13 +1,14 @@
 // The composer is where the user writes to an agent (the design system's
 // composer): + adds files, the mic dictates until there is text or a file,
-// then it is send. Enter sends, Shift+Enter is a new line. On a touch screen
-// Return is a new line and only the send button sends.
+// then it is send; while it listens it is stop. Enter sends, Shift+Enter is
+// a new line. On a touch screen Return is a new line and only the send button
+// sends.
 
 import { acted, api, h, icon } from "./api"
 import { path, paths } from "./api.gen"
 
 declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
-type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null }
+type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
 
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
@@ -119,7 +120,16 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     const d = (e as CustomEvent<{ agent: string; title: string }>).detail
     if (d.agent === agent) replying(d.title)
   })
-  const field = h("div", { className: "field" }, quote, chips, h("div", { className: "line" }, box, act))
+  // A note says for a few seconds why dictation stopped.
+  const note = h("div", { className: "note", role: "status", hidden: true })
+  let noting = 0
+  const say = (text: string) => {
+    note.textContent = text
+    note.hidden = false
+    clearTimeout(noting)
+    noting = setTimeout(() => (note.hidden = true), 5000)
+  }
+  const field = h("div", { className: "field" }, quote, chips, note, h("div", { className: "line" }, box, act))
   const pick = (accept: string, capture = false) => () => {
     const i = h("input", { type: "file", multiple: !capture, accept })
     if (capture) i.setAttribute("capture", "environment")
@@ -139,11 +149,11 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   const form = h("form", { className: "composer" }, plus, field, menu)
 
   let listening: Recognition | null = null
-  // The one button at the end of the line is send when there is something to send, else the mic.
+  // The one button at the end of the line is stop while dictation listens, else send when there is something to send, else the mic.
   const update = () => {
     if (box.value) sessionStorage.setItem(draft, box.value)
     else sessionStorage.removeItem(draft)
-    const ready = !!box.value.trim() || files.length > 0
+    const ready = !listening && (!!box.value.trim() || files.length > 0)
     if (!ready && !Speech) {
       act.hidden = true
       return
@@ -175,20 +185,47 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     update()
     box.focus()
   }
+  const why: Record<string, string> = {
+    "not-allowed": "Dictation needs the microphone: allow it for this site",
+    "service-not-allowed": "Dictation is not allowed: allow Speech Recognition for the browser, and turn on Dictation, in the device's settings",
+    "audio-capture": "Dictation found no microphone",
+    "network": "Dictation needs the network",
+    "language-not-supported": `Dictation does not know ${navigator.language}`,
+    "no-speech": "Dictation heard nothing",
+  }
   const dictate = () => {
     if (listening) return listening.stop()
+    if (!isSecureContext) return say("Dictation works only on an https page")
     const r = new Speech!()
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
-    const before = box.value && box.value.replace(/\s*$/, " ")
+    // What is heard goes in at the caret, from at to at+len. A key typed while listening keeps what is there,
+    // and what is heard after it goes in at the caret then (from is the first result not yet in the box).
+    let at = box.selectionStart, len = 0, from = 0, seen = 0
     r.onresult = e => {
-      box.value = before + Array.from(e.results, x => x[0].transcript).join("")
+      seen = e.results.length
+      const head = box.value.slice(0, at), tail = box.value.slice(at + len)
+      let heard = Array.from(e.results, x => x[0].transcript).slice(from).join("").trim()
+      if (heard) heard = (/\S$/.test(head) ? " " : "") + heard + (/^\S/.test(tail) ? " " : "") // one space between words
+      const c = box.selectionStart
+      box.value = head + heard + tail
+      const to = c >= at + len ? c + heard.length - len : c // the caret stays where it was in the text
+      box.setSelectionRange(to, to)
+      len = heard.length
       update()
     }
+    const typed = () => ((from = seen), (at = box.selectionStart), (len = 0))
+    box.addEventListener("input", typed)
+    // Safari ends with an error and no end event when it is not allowed.
     r.onend = () => {
-      listening = null
+      box.removeEventListener("input", typed)
+      if (listening === r) listening = null
       update()
+    }
+    r.onerror = e => {
+      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`)
+      r.onend?.()
     }
     listening = r
     r.start()
@@ -218,7 +255,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (!box.value.trim() && !files.length) return
     const typed = box.value, was = to, sending = files.splice(0)
     const text = was && typed.trim() ? `Replying to: "${was}"\n\n${typed}` : typed
-    listening?.stop()
+    listening?.abort() // what it would still hear would go in the emptied box
     // Each part is one post and one message record: the text, then each file with its type, photos shrunk.
     // A post at a time stays far under the bound of one; all but the last say more follow, so the agent
     // wakes once, to all of them. left is what has not reached the harness.
@@ -279,6 +316,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   }
   // A composer kept in the page while another one of its chat was written in shows what that one left.
   form.addEventListener("show", () => {
+    listening?.abort()
     box.value = sessionStorage.getItem(draft) ?? ""
     update()
   })
