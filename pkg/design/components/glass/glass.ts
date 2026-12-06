@@ -91,7 +91,7 @@ export class GlassHost extends HTMLElement {
 
   connectedCallback() { this.ready = this.setup().catch((e) => { console.error(e); stats.err = String(e) + " @ " + String(e?.stack); this.fallback(); }); }
   glasses() { return [...this.querySelectorAll<HTMLElement>(".glass")].filter((g) => !this.content?.contains(g)); }
-  fallback() { this.tier = "c"; stats.tier = "c"; for (const g of this.glasses()) { styleC(g); g.style.boxShadow = shadowCss(look(g)); } }
+  fallback() { this.tier = "c"; stats.tier = "c"; this.querySelector(":scope > canvas.lg-over")?.remove(); for (const g of this.glasses()) { styleC(g); g.style.boxShadow = shadowCss(look(g)); } }
   /** Ask for a redraw (glass moved without the content changing). */
   /** Content changed: tier M re-uploads its <canvas>; tier A repaints; tier C needs nothing. */
   refresh() { this.invalidate(); }
@@ -306,8 +306,10 @@ export class GlassHost extends HTMLElement {
       if (m instanceof HTMLVideoElement && m.readyState < 2) await new Promise((r) => m.addEventListener("loadeddata", r, { once: true }));
       W = m.naturalWidth || (m as any).videoWidth || (m as any).width; H = m.naturalHeight || (m as any).videoHeight || (m as any).height;
       makeTex(W, H);
-      // Safari rejects an <img> source here ("External image state is not valid"); an ImageBitmap works everywhere.
-      dev.queue.copyExternalImageToTexture({ source: m instanceof HTMLImageElement ? await createImageBitmap(m) : m }, { texture: raw! }, [W, H]);
+      // Safari rejects an <img> source here ("External image state is not valid"), and iOS uploads a data: SVG wrong even as an
+      // ImageBitmap (grey gradient). Drawing the decoded image into a W x H canvas first works everywhere.
+      const up = (img: HTMLImageElement) => { const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d")!.drawImage(img, 0, 0, W, H); return c; };
+      dev.queue.copyExternalImageToTexture({ source: m instanceof HTMLImageElement ? up(m) : m }, { texture: raw! }, [W, H]);
       let first = true;
       this.draw = () => { frame(first); first = false; };
       // A <canvas> content redrawn by the page (same size): upload it again and redo the mips.
