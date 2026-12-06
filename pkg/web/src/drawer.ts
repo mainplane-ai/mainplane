@@ -38,12 +38,12 @@ export function drawer(scrim: HTMLElement, shut: () => void): () => void {
     scrim.style.pointerEvents = "none"
     sheet.animate([{ transform: `translateY(${y}px)` }, { transform: `translateY(${h}px)` }], { duration: ms, easing: v > 0 ? "cubic-bezier(.2,.6,.3,1)" : "cubic-bezier(.4,0,1,1)", fill: "forwards" })
     scrim.animate([{ backgroundColor: getComputedStyle(scrim).backgroundColor }, { backgroundColor: "transparent" }], { duration: ms, fill: "forwards" })
-      .finished.then(shut)
+      .finished.then(() => scrim.isConnected && shut(), () => {}) // gone already (a back in the meantime): nothing to shut
   }
   const back = (v: number) => {
     const { frames, ms } = spring(y, -v)
     sheet.style.transform = ""
-    sheet.animate(frames, { duration: ms, easing: "linear" })
+    if (!still()) sheet.animate(frames, { duration: ms, easing: "linear" })
     scrim.style.backgroundColor = ""
     y = 0
   }
@@ -58,7 +58,7 @@ export function drawer(scrim: HTMLElement, shut: () => void): () => void {
     const t = e.touches[0], onHead = !(e.target as Element).closest(".body")
     // The body scrolls until it is at its top; then the same pull takes the sheet (scroll handoff).
     if (!pulling) {
-      if (t.clientY > from.at && (onHead || body.scrollTop <= 0)) pulling = true, from.y = t.clientY, (document.activeElement as HTMLElement | null)?.blur?.()
+      if (t.clientY > from.at && (onHead || body.scrollTop <= 0)) pulling = true, from.y = t.clientY, (document.activeElement as HTMLElement | null)?.blur?.(), sheet.getAnimations().forEach(a => a.cancel()) // a rise or a spring still going gives way to the finger
       else return void (from.at = t.clientY)
     }
     e.preventDefault()
