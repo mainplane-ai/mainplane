@@ -158,9 +158,17 @@ jobs:
             # Only EV: Ubuntu's CA bundle lacks the Microsoft root that Artifact Signing chains to
             for f in dist/*-windows-*.exe; do osslsigncode verify -in "$f"; done
           fi
-      # After signing: the sums cover the bytes users run.
+      # After signing: the sums cover the bytes users run. The install scripts
+      # carry the other files' sums, so a copy from GitHub checks dl.mainplane.ai.
       - name: SHA256SUMS
-        run: cd dist && sha256sum * > SHA256SUMS
+        run: |
+          cd dist
+          sha256sum $(ls | grep -v '^install\.') > "$RUNNER_TEMP/sums"
+          for s in install.sh install.ps1; do
+            sed -i -e "/^@SHA256SUMS@$/{r $RUNNER_TEMP/sums" -e 'd}' "$s"
+            if grep -q @SHA256SUMS@ "$s"; then exit 1; fi
+          done
+          sha256sum * > SHA256SUMS
       # Binaries update only to a SHA256SUMS the key in pkg/release signed;
       # sign checks the secret is that key. SHA256SUMS.sig is the ed25519
       # signature that binaries from before ML-DSA check: it goes once those
