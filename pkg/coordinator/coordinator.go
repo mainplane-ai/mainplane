@@ -135,7 +135,7 @@ type Coordinator struct {
 // secret is the harness key. join checks a join secret sent from addr and
 // returns the name it gives the node: worker.Admin, a one-time join token's,
 // which no node may hold, or none. local is the harness's listener on
-// loopback, host:port, where admin reaches the relay. Each
+// loopback, ip:port, where admin reaches the relay. Each
 // ephemeral node loaded has idle from now to poll again.
 func New(dir string, secret []byte, local string, join func(secret, addr string) (string, error)) (*Coordinator, error) {
 	l, err := netip.ParseAddrPort(local)
@@ -182,7 +182,8 @@ func noiseKey(file string) (key.MachinePrivate, error) {
 // it in /id, because TLS ends at the tunnel.
 func (c *Coordinator) Public() key.MachinePublic { return c.key.Public() }
 
-// Relay puts the relay at the host of the harness's URL u in every node's map.
+// Relay puts the relay at the host of the harness's URL u in every node's map
+// but admin's, which has it on loopback.
 func (c *Coordinator) Relay(u string) {
 	pu, err := url.Parse(u)
 	if err != nil {
