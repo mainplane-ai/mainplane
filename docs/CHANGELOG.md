@@ -2,6 +2,19 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.6
+
+- Releases: `SHA256SUMS` carries a post-quantum ML-DSA-65 signature (`SHA256SUMS.mldsa.sig`), and binaries from this release on update only to a release with a valid one. Every earlier release has one too, so a worker can still move to an older version. The ed25519 `SHA256SUMS.sig` stays for a grace period, so older binaries can still update
+- Install scripts: `install.sh` and `install.ps1` carry the release's hashes and check the binaries against them, instead of downloading `SHA256SUMS`. A copy from the GitHub release then catches a changed file on dl.mainplane.ai
+- `install --no-admin`: removes the admin worker of this harness by the join token on disk, so it works when that worker is down or restarting. A worker of another harness is left alone. An unreadable token fails the install
+- Clients: while the harness restarts, the web and terminal interfaces show "Mainplane server is restarting..." (or "No connection. Retrying..." when the device reaches nothing) and keep retrying, instead of a connection error
+- Web interface: files dropped on a chat or project view attach to its composer. Phone sheets slide down to close and follow a pull down. Dictation says why it failed, can be stopped, and keeps text typed while listening. On desktop, chat bubbles and replies use up to 62% of the width
+- Mesh: the admin worker reaches the relay on the harness's loopback listener instead of through the tunnel
+- Project app: the orchestrator can rename its project with `PUT /name`
+- Providers: audio and video count toward the 10 MB per request with PDFs (on Gemini, which takes them inline). A file past it goes as a text stub that names its type
+- Catalog: adds Qwen4 35B-A3B (OpenRouter)
+- Windows binaries and LICENSE: copyright Mainplane, Inc.
+
 ## v0.6.5
 
 - macOS drives: Mac workers mount drives with `nocallback`, so the drive server never opens a callback connection to the Mac. A macOS kernel bug in those callback sockets panicked M6 Macs a few seconds after a new callback connection
