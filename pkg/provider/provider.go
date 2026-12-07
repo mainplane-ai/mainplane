@@ -91,6 +91,22 @@ func Normal(step statefile.Header) bool {
 	return slices.Contains(normalStops[step.Provider], step.Stop)
 }
 
+// refusedStops are the stops each envelope names when its safety filter
+// stopped the reply. The same context is likely refused again.
+var refusedStops = map[string][]string{
+	"anthropic":   {"refusal"},
+	"bedrock":     {"content_filtered", "guardrail_intervened"},
+	"openai":      {"content_filter"},
+	"openai-chat": {"content_filter"},
+	"google":      {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT"},
+	"claude-code": {"refusal"},
+}
+
+// Refused reports whether a step ended because a safety filter stopped it.
+func Refused(step statefile.Header) bool {
+	return slices.Contains(refusedStops[step.Provider], step.Stop)
+}
+
 type Tool struct {
 	Name        string
 	Description string

@@ -79,8 +79,9 @@ const (
 
 // claudeEnv keeps the step to one request with nothing of the machine's in
 // it: no update, telemetry or memory, no CLAUDE.md, no compaction (an extra
-// request; the harness owns the context limit), no token budget reminder. A
-// description past claude's default cut would change our tools.
+// request; the harness owns the context limit), no token budget reminder, no
+// other model and no retry after a refusal (the harness owns what follows
+// one). A description past claude's default cut would change our tools.
 //
 // Without compaction claude refuses, with no request, a prompt within 23k
 // tokens of the window it believes the model has, and for a model newer than
@@ -98,6 +99,8 @@ var claudeEnv = []string{
 	"CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000",
 	"CLAUDE_CODE_TOTAL_TOKENS_REMINDER=off",
 	"CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH=100000",
+	"CLAUDE_CODE_NO_MODEL_FALLBACK=1",
+	"CLAUDE_CODE_DISABLE_REFUSAL_RETRY=1",
 }
 
 // stopHook is the PreToolUse answer: deny the call and end claude's turn, so
@@ -201,11 +204,12 @@ func ccAssistant(recs []statefile.Record) (ccFrame, error) {
 }
 
 // ccTurn is where a step's turn ends in claude's transcript: the session and
-// the uuid of its last assistant message, and whether --max-turns ended it.
+// the uuid of its last assistant message, and whether claude exits 1 on a good
+// step: --max-turns or a refusal ended it.
 type ccTurn struct {
-	Session  string `json:"session"`
-	UUID     string `json:"uuid"`
-	maxTurns bool
+	Session string `json:"session"`
+	UUID    string `json:"uuid"`
+	exit1   bool
 }
 
 // turnKey names a context that ends with an assistant turn: the hash of the
@@ -409,7 +413,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		return statefile.Header{}, cause
 	}
 	var exit *exec.ExitError
-	if err == nil && werr != nil && (!end.maxTurns || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
+	if err == nil && werr != nil && (!end.exit1 || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
 		err = werr
 	}
 	if err != nil && stderr.b.Len() > 0 {
@@ -494,15 +498,21 @@ func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (st
 		}
 		switch e.Type {
 		case "assistant":
+			var m struct {
+				Model string `json:"model"`
+			}
+			if json.Unmarshal(e.Message, &m) == nil && m.Model == "<synthetic>" { // claude's own error text, not the model's
+				continue
+			}
 			end.UUID = e.UUID
 			if err := claudeMessage(e.Message, cache, emit); err != nil {
 				return statefile.Header{}, ccTurn{}, err
 			}
 		case "result":
 			// A call without mcp__ ends at --max-turns, not at the hook,
-			// and claude exits 1.
-			end.maxTurns = e.Subtype == "error_max_turns" && e.Stop == "tool_use"
-			if e.IsError && !end.maxTurns {
+			// and claude exits 1. So it does on a refusal, a step the harness ends.
+			end.exit1 = e.Subtype == "error_max_turns" && e.Stop == "tool_use" || e.Stop == "refusal"
+			if e.IsError && !end.exit1 {
 				return statefile.Header{}, ccTurn{}, claudeError(e)
 			}
 			var usage statefile.Usage
