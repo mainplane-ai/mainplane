@@ -108,7 +108,7 @@ export const drawRim = (ctx: CanvasRenderingContext2D, look: Look, d: number) =>
 // colour c; with no backdrop to read, the overlay is white at alpha W mW (black at -W mB for W < 0), least squares over the
 // glass greys c of page lumas 0..1: mW = sum m (1 - c) / sum (1 - c)^2, mB = sum m c / sum c^2, m = min(g0 + g1 c, 1 - c).
 // Circular corner (CSS border-radius). The outside line (r3.w..r5.z) is drawn in a margin of RIM_PAD pt around the
-// element, for a page of luma B (light 0.9, dark 0.1: pages are mostly white or black) and c0 = the glass grey of luma 0.5:
+// element, for a page of luma B = 0.9 and c0 = the glass grey of luma 0.5:
 // grey v at alpha a with bgc (1 - a) + a v = bgc - Db (bgc (1 - h B - m c0) - n c0).
 export const RIM_PAD = 2;
 function fitRim(ctx: CanvasRenderingContext2D, look: Look, d: number) {
@@ -136,7 +136,7 @@ function fitRim(ctx: CanvasRenderingContext2D, look: Look, d: number) {
         let mx = ox > oy ? 1 : 0, my = ox > oy ? 0 : 1;
         if (ox > 0 && oy > 0) { const l = Math.hypot(ox, oy); mx = ox / l; my = oy / l; }
         const Db = (r.O * Math.max(mx, 1e-6) ** r.po + r.O2 * Math.max(my, 1e-6) ** r.po2) * Math.min(1, Math.max(0, 0.5 + (r.L - dist) * d)) * (1 - k);
-        const a = Math.max(0, Math.min(1, Db * (1 - (scheme === "light" ? 0.9 : 0.1) * r.h - r.m * c0)));
+        const a = Math.max(0, Math.min(1, Db * (1 - 0.9 * r.h - r.m * c0)));
         if (a >= 1 / 255) { data[i] = data[i + 1] = data[i + 2] = Math.round(255 * Math.min(1, (Db * r.n * c0) / a)); data[i + 3] = Math.round(255 * a); }
       }
       if (dist > half) continue;
