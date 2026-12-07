@@ -50,6 +50,67 @@ const side = h("nav", { className: "sidebar" },
   h("div", { className: "top" }, h("label", { className: "search lg" }, icon("search"), search), h("a", { href: "/new", className: "btn icon ghost", ariaLabel: "New project" }, icon("compose"))),
   h("div", { className: "scroll" }, pins, list))
 const main = h("main")
+// Where the browser can draw HTML into WebGPU (Chromium's HTML-in-canvas), the composer's glass bends the chat under it.
+// The chat itself stays out of the canvas, so it scrolls on the compositor. The host is a band over the composer, BAND
+// px deeper above and below, and holds a copy of the messages in it (cloned, inert) as the glass's texture. Its canvas
+// shows only in the glasses' shapes. A scroll moves where the glass reads the copy (shift); the copy is made again only
+// when the scroll nears its edge or the messages in it change. Elsewhere the composer is the CSS glass.
+type Host = HTMLElement & { release?(): void, shift?(dy: number, copy?: boolean): void } // these come with glass.js
+const canHost = "drawElementImageToTexture" in ((globalThis as any).GPUQueue?.prototype ?? {})
+const BAND = 240 // px of copy above and below the composer: the scroll that needs no new copy (app.css --band)
+const glassHost = (log: HTMLElement, write: HTMLElement): Host | null => {
+  if (!canHost) return null
+  if (!customElements.get("mp-glass-host")) import(document.querySelector<HTMLScriptElement>('script[src$="ds/mainplane.js"]')!.src.replace(/mainplane\.js$/, "glass.js"))
+  const thread = log.querySelector(".thread")!, kids = thread.children as HTMLCollectionOf<HTMLElement>
+  const copy = h("div", { className: "thread" }), band = h("div", { className: "band", inert: true }, copy)
+  band.setAttribute("aria-hidden", "true")
+  band.dataset.content = "" // a copied Stop glass stays CSS glass
+  const host = document.createElement("mp-glass-host") as Host
+  host.append(band, write)
+  let from = 0, to = 0, dirty = true, at = 0 // the copy: kids[from, to), made at log.scrollTop at
+  const clones = new WeakMap<Element, Element>(), stale = new Set<Element>() // a message's copy; messages changed since
+  const sync = () => {
+    if (host.hidden || !host.isConnected) return
+    const b = band.getBoundingClientRect(), t = thread.getBoundingClientRect()
+    let i = kids.length // the messages in the band, from the end up
+    while (i && kids[i - 1].getBoundingClientRect().top >= b.bottom) i--
+    const end = i
+    while (i && (kids[i - 1].offsetHeight === 0 || kids[i - 1].getBoundingClientRect().bottom > b.top)) i--
+    if (dirty || i !== from || end !== to) { // a message keeps its copy until it changes: a scroll copies only those that come in
+      const want = [...kids].slice(i, end).map(k => (!clones.has(k) || stale.delete(k)) ? clones.set(k, k.cloneNode(true) as Element).get(k)! : clones.get(k)!)
+      ;[...copy.children].filter(c => !want.includes(c)).forEach(c => c.remove())
+      want.forEach((c, j) => copy.children[j] !== c && copy.insertBefore(c, copy.children[j] ?? null))
+    }
+    ;[from, to, dirty, at] = [i, end, false, log.scrollTop]
+    const first = kids[i], y = first ? first.getBoundingClientRect().top - parseFloat(getComputedStyle(first).marginTop) - b.top : 0
+    copy.style.cssText = `left: ${t.left - b.left}px; width: ${t.width}px; transform: translateY(${y}px)`
+    host.shift?.(0, true)
+  }
+  log.addEventListener("scroll", () => {
+    const dy = log.scrollTop - at
+    if (Math.abs(dy) < BAND - 64) host.shift?.(dy) // 64: the bend and frost reach past a glass's edge
+    else sync()
+  }, { passive: true })
+  // what changes in the copied messages, or messages coming and going, copies the band again (dirty until then)
+  new MutationObserver(ms => {
+    for (const m of ms) { let n: Node | null = m.target; while (n && n.parentNode !== thread) n = n.parentNode; if (n) stale.add(n as Element) }
+    const near = [...kids].slice(from, to)
+    if (!ms.some(m => m.target === thread) && !near.some(k => stale.has(k))) return
+    if (!dirty) setTimeout(() => requestAnimationFrame(sync), 250) // a reply streaming in: at most 4 copies a second, under frost
+    dirty = true
+  }).observe(thread, { subtree: true, childList: true, characterData: true, attributes: true })
+  // the canvas shows only in the glasses' shapes
+  const clip = () => {
+    const c = host.getBoundingClientRect()
+    host.style.setProperty("--clip", `path("${[...write.querySelectorAll<HTMLElement>(".glass")].map(g => {
+      const r = g.getBoundingClientRect(), x = r.left - c.left, y = r.top - c.top, k = Math.min(parseFloat(getComputedStyle(g).borderTopLeftRadius) || 0, r.width / 2, r.height / 2)
+      return `M${x + k} ${y}H${x + r.width - k}A${k} ${k} 0 0 1 ${x + r.width} ${y + k}V${y + r.height - k}A${k} ${k} 0 0 1 ${x + r.width - k} ${y + r.height}H${x + k}A${k} ${k} 0 0 1 ${x} ${y + r.height - k}V${y + k}A${k} ${k} 0 0 1 ${x + k} ${y}Z`
+    }).join("")}")`)
+  }
+  const fit = new ResizeObserver(() => (clip(), sync()))
+  ;[host, write, log].forEach(e => fit.observe(e))
+  return host
+}
 document.body.classList.add("mp")
 document.body.append(side, main)
 
@@ -334,7 +395,8 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
     head.classList.add("up")
     Object.assign(head.querySelector<HTMLAnchorElement>(".back")!, { href: up, ariaLabel: "Agents" })
   }
-  const view = [head, chat(id, signal), composer(id, `Message ${name}`)]
+  const log = chat(id, signal), write = composer(id, `Message ${name}`)
+  const view = [head, log, glassHost(log, write) ?? write]
   if (sub !== "settings") return view
   // The name saves when it is left or on Return (Finder); the instructions have their own Save.
   const field = h("input", { className: "input", value: a.name ?? "", placeholder: a.id, maxLength: 200, ariaLabel: "Name" })
@@ -376,7 +438,8 @@ function keep(p: Project) {
   const write = composer(p.orchestrator, `Message ${p.name}`)
   let on = false, chatting = false
   const dash = dashboard(p, signal), log = chat(p.orchestrator, signal, () => chatting) // behind the dashboard the chat reads nothing
-  const nodes = [head, tabs, dash, log, write]
+  const host = glassHost(log, write) // over the dashboard the composer is CSS glass: it leaves the host
+  const nodes = [head, tabs, dash, log, host ?? write]
   let top = 1e9 // where the chat is scrolled to, which one out of view forgets: past its end is its end
   const show = (sub: string | null) => {
     if (!log.style.cssText) top = log.scrollHeight - log.scrollTop - log.clientHeight < 40 ? 1e9 : log.scrollTop
@@ -387,6 +450,11 @@ function keep(p: Project) {
     dash.hidden = !on || sub === "chat" || sub === "files"
     write.hidden = !on || sub === "files"
     log.style.cssText = sub === "chat" ? "" : skip
+    if (host) {
+      if (chatting) host.append(write)
+      else if (write.parentElement === host) (host.release?.(), host.after(write))
+      host.hidden = !chatting
+    }
     ;["", "chat"].forEach((name, i) => (tabs.children[i].ariaSelected = String(sub === name)))
     log.scrollTop = top
     // The agents are counted again behind each view shown.

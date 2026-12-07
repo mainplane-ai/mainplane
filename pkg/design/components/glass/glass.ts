@@ -4,7 +4,8 @@
 //     ...content...                          A  WebGPU + HTML-in-canvas: content is real DOM drawn into a texture each paint.
 //     <div class="glass">  (.clear)          M  WebGPU over a single <img>/<canvas>/<video> content (any WebGPU browser).
 //   </mp-glass-host>                        C  CSS: backdrop-filter frost + colour map + rim drawn once (no bend).
-// Children that are or hold a .glass stay outside the drawn content. Scheme: the glass's computed color-scheme.
+// Children that are or hold a .glass stay outside the drawn content, except one marked data-content: its glasses stay CSS.
+// Scheme: the glass's computed color-scheme.
 // Reduce Transparency and Increase Contrast: the host does nothing (the page's CSS gives the solid fill).
 // Force a tier with tier="a|m|c". The page adds CSS (below). Build with --define LG_STATS=true|false: true adds
 // window.LG (stats, report), GPU timestamps and the ?skip= / ?nomips switches (perf and gate pages).
@@ -89,21 +90,28 @@ export class GlassHost extends HTMLElement {
   canvas?: HTMLCanvasElement;
   content?: HTMLElement;
   private draw?: () => void;
+  private dy = 0;
   ready: Promise<void> = Promise.resolve();
 
   connectedCallback() { this.ready = this.setup().catch((e) => { console.error(e); stats.err = String(e) + " @ " + String(e?.stack); this.fallback(); }); }
   glasses() { return [...this.querySelectorAll<HTMLElement>(".glass")].filter((g) => !this.content?.contains(g)); }
   fallback() { this.tier = "c"; stats.tier = "c"; this.querySelector(":scope > canvas.lg-over")?.remove(); for (const g of this.glasses()) { styleC(g); g.style.boxShadow = shadowCss(look(g)); } }
+  /** Tier A and M: hands the glasses back to the page's CSS, before they leave the host (tier C: nothing). A glass in the host is taken again at the next draw. */
+  release() { if (this.tier !== "c") for (const g of this.glasses()) { delete g.dataset.tier; g.style.boxShadow = ""; } }
   /** Ask for a redraw (glass moved without the content changing). */
   /** Content changed: tier M re-uploads its <canvas>; tier A repaints; tier C needs nothing. */
   refresh() { this.invalidate(); }
+  /** Tier A: the content has moved up dy px since it was drawn (a scroll the page has not drawn again): the glass reads it there.
+   *  It draws from the texture it has, with no paint of the content; with copy, the content has changed and is painted again. */
+  shift(dy: number, copy = false) { this.dy = dy; if (copy) this.invalidate(); else this.redraw?.(); }
+  private redraw?: () => void;
   invalidate() { if (this.tier === "a") (this.canvas as any).requestPaint(); else this.draw?.(); }
 
   async setup() {
     await null; // children upgrade after the stage connects
     const want = this.getAttribute("tier") as Tier | null;
     if (matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)").matches || this.closest("[data-transparency=reduced], [data-contrast=more]")) return;
-    const kids = [...this.children].filter((k) => !k.matches(".glass") && !k.querySelector(".glass")) as HTMLElement[];
+    const kids = [...this.children].filter((k) => k.matches("[data-content]") || (!k.matches(".glass") && !k.querySelector(".glass"))) as HTMLElement[];
     const media = kids.length === 1 && /^(IMG|CANVAS|VIDEO)$/.test(kids[0]!.tagName) ? kids[0]! : null;
     const hic = typeof GPUQueue !== "undefined" && "drawElementImageToTexture" in GPUQueue.prototype;
     const tier: Tier = want ?? (media && navigator.gpu ? "m" : hic ? "a" : "c"); // one media child: direct upload beats a DOM capture
@@ -219,13 +227,13 @@ export class GlassHost extends HTMLElement {
       const blurs: number[][] = [];
       const k = tier === "a" ? 1 : W / (this.clientWidth * d); // texels per canvas px (tier M media may be finer or coarser)
       gl.forEach((el, i) => {
-        const r = el.getBoundingClientRect();
+        const r = el.getBoundingClientRect(), dy = this.dy; // the content under the glass is dy below where it was drawn
         // Mips are needed only under the glass, plus the bend and the frost footprint (2^level texels).
         const lk = look(el), m = (reach(lk.P) + frostReach(lk.P, lk.variant)) * d;
-        region = [Math.min(region[0]!, ((r.left - sr.left) * d - m) * k), Math.min(region[1]!, ((r.top - sr.top) * d - m) * k), Math.max(region[2]!, ((r.right - sr.left) * d + m) * k), Math.max(region[3]!, ((r.bottom - sr.top) * d + m) * k)];
+        region = [Math.min(region[0]!, ((r.left - sr.left) * d - m) * k), Math.min(region[1]!, ((r.top - sr.top + dy) * d - m) * k), Math.max(region[2]!, ((r.right - sr.left) * d + m) * k), Math.max(region[3]!, ((r.bottom - sr.top + dy) * d + m) * k)];
         // map: uv = (origin + point) / span, in canvas px; the content spans the stage (A) or the media box (M), and
         // the padded texture is Wp / W times wider than the content.
-        const ox = (r.left - sr.left) * d, oy = (r.top - sr.top) * d;
+        const ox = (r.left - sr.left) * d, oy = (r.top - sr.top + dy) * d;
         glassFloats(floats, i * FLOATS, r.left - sr.left, r.top - sr.top, lk, d,
           [ox, oy, cw * Wp / W, ch * Hp / H], Math.log2(k));
         const sb = floats[i * FLOATS + SB]!; // broad sigma px, > 0 when the glass has a broad lobe
@@ -330,6 +338,8 @@ export class GlassHost extends HTMLElement {
       let ours = false;
       this.draw = () => { ours = true; (canvas as any).requestPaint(); };
       // Every paint the content may have changed: Chrome fires paint for drawable changes, or after requestPaint.
+      // a redraw from the texture it has; a new size needs a paint (the copy is made only in onpaint)
+      this.redraw = () => { const d = devicePixelRatio || 1; if (W && !pending && W === Math.round(this.clientWidth * d) && H === Math.round(this.clientHeight * d)) frame(false); else this.draw!(); };
       (canvas as any).onpaint = (ev: any) => { const changed = !ours || (ev?.changedElements?.length ?? 1) > 0; ours = false; frame(changed || this.hasAttribute("always-copy")); };
       (canvas as any).requestPaint();
     }

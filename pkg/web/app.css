@@ -90,12 +90,29 @@ main > .tabs { margin: 0 16px }
    At the bottom the fade is all above the controls: beside and under them is the page, and no text shows through. */
 :root { --edge-top: linear-gradient(var(--color-bg) 65%, transparent); --edge-bottom: linear-gradient(transparent, var(--color-bg) var(--edge-fade)); --edge-fade: 20px }
 main { position: relative }
-main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: var(--edge-fade) 16px 12px; background: var(--edge-bottom) }
+main > .composer, mp-glass-host > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: var(--edge-fade) 16px 12px; background: var(--edge-bottom) }
+/* A chat and its composer in a glass host (main.ts glassHost): the shader draws the composer's glass over the chat.
+   The chat runs on under the composer, with no page band: the glass bends and frosts what passes under it. */
+main:has(> mp-glass-host) { overflow: clip; --band: 240px } /* main.ts BAND */
+main > mp-glass-host { position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--band)); z-index: 1; height: calc(var(--composer-h, 0px) + 64px + 2 * var(--band)); pointer-events: none }
+main > mp-glass-host > .composer { bottom: var(--band) }
+main > mp-glass-host[hidden] { display: none }
+mp-glass-host > .composer { pointer-events: auto }
+mp-glass-host > canvas.lg-gpu { clip-path: var(--clip); pointer-events: none }
+mp-glass-host > canvas > [drawable] { background: var(--color-bg) } /* the texture has no page under it */
+mp-glass-host > canvas > [drawable] > .band { position: relative; height: 100%; overflow: hidden; contain: strict }
+/* The copy is a still: an animation in it (the typing dots) would make the canvas paint, and copy the band again, every frame. */
+.band * { animation: none !important; transition: none !important }
+.band > .thread { position: absolute; top: 0; margin: 0; padding-block: 0 }
+mp-glass-host > .composer:has(.glass[data-tier]) { background: none }
+/* Dark chat strokes under the frost come near the placeholder's grey: a tint over the frost and a lighter placeholder keep it at 2:1 or more. */
+mp-glass-host > .composer .glass[data-tier]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: light-dark(transparent, rgb(28 28 30 / .4)) }
+mp-glass-host > .composer:has(.glass[data-tier]) textarea::placeholder { color: light-dark(var(--color-text-3), var(--color-text-2)) }
 /* Files dragged over a chat: the view is the drop target, over the frame of a dashboard too (composer.ts). */
 main.dropping::after { content: "Drop files to add them"; position: absolute; inset: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--color-accent); border-radius: var(--radius-10); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); color: var(--color-accent); font-weight: 600 }
 /* The chat pads its thread, not its scroller: the thread grows with the composer and the chat at its end stays there. The height has the composer's padding in it. */
 main:has(> .composer:not([hidden])) > .view:not(:has(> .thread)) { padding-bottom: var(--composer-h, 0px) }
-main:has(> .composer:not([hidden])) .thread { padding-bottom: calc(var(--composer-h, 0px) + 4px) }
+main:has(> .composer:not([hidden]), > mp-glass-host > .composer:not([hidden])) .thread { padding-bottom: calc(var(--composer-h, 0px) + 4px) }
 .composer .quote { display: flex; align-items: center; gap: 6px; padding: 6px 4px 0 14px; color: var(--color-text-2); font-size: 13px }
 .composer .quote > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .composer .quote mp-icon { --icon-size: 14px }
@@ -247,7 +264,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .toolbar > span.title b { font-size: 16px }
   .toolbar > span.title small { font-size: 12px }
   /* The composer on a phone (iMessage iOS 26): + a 42 px floating circle, the field a 40 px floating capsule with a 32 px send in it, 17 px text (less makes iOS zoom in on focus). */
-  main > .composer { padding-bottom: 10px }
+  :is(main, mp-glass-host) > .composer { padding-bottom: 10px }
   .composer > .btn.icon { --h: 42px; background: var(--color-floating); box-shadow: var(--shadow-1); color: var(--color-text) }
   .composer > .btn.icon mp-icon { --icon-size: 20px }
   .composer .field { border-radius: 20px; background: var(--color-floating); box-shadow: var(--shadow-1), inset 0 0 0 .5px var(--color-floating-edge) }
