@@ -62,7 +62,7 @@ function styleC(el: HTMLElement) {
     if (P.impl?.styleC) P.impl.styleC(el, l);
     else {
       if (!cm) throw new Error(`no tier C table for ${key}`);
-      const side = Math.min(l.w, l.h), fr = (P.frost[l.variant] ?? P.frost.regular)!, at = (ys: number[]) => lerpAt(fr.side, ys, side);
+      const side = Math.min(l.w, l.h), fr = (P.frost[key + "-c"] ?? P.frost[l.variant] ?? P.frost.regular)!, at = (ys: number[]) => lerpAt(fr.side, ys, side);
       const [s, c, k, i, c2, k2, o] = [0, 1, 2, 3, 4, 5, 6].map((j) => lerpAt(cm.side, cm.f.map((r) => r[j]!), side)) as number[];
       const t = at(fr.tight), b = at(fr.broad), w = at(fr.wBroad);
       blend = o! > 0.005;
