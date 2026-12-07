@@ -483,20 +483,35 @@ func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Recor
 	return h, err
 }
 
-// claudeStream is Stream and where the turn ends in claude's transcript.
-// A message's records from its first call on wait for its stop: claude
-// retries a refused message once in the same turn and runs none of its calls,
-// so neither may the harness.
-func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, ccTurn, error) {
-	var end ccTurn
-	var held []statefile.Record
-	hold := func(rec statefile.Record) {
-		if rec.Kind == statefile.Call || held != nil {
-			held = append(held, rec)
-		} else {
-			emit(rec)
+// ccHeld holds a message's records from its first call on until its stop:
+// claude retries a refused message once in the same turn and runs none of its
+// calls, so neither may the harness.
+type ccHeld struct {
+	emit func(statefile.Record)
+	recs []statefile.Record
+}
+
+func (h *ccHeld) add(rec statefile.Record) {
+	if rec.Kind == statefile.Call || h.recs != nil {
+		h.recs = append(h.recs, rec)
+	} else {
+		h.emit(rec)
+	}
+}
+
+func (h *ccHeld) stop(reason string) {
+	for _, rec := range h.recs {
+		if rec.Kind != statefile.Call || reason != "refusal" {
+			h.emit(rec)
 		}
 	}
+	h.recs = nil
+}
+
+// claudeStream is Stream and where the turn ends in claude's transcript.
+func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, ccTurn, error) {
+	var end ccTurn
+	held := &ccHeld{emit: emit}
 	r := bufio.NewReader(resp)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -513,21 +528,15 @@ func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (st
 		switch e.Type {
 		case "assistant":
 			end.UUID = e.UUID
-			if err := claudeMessage(e.Message, cache, hold); err != nil {
+			if err := claudeMessage(e.Message, cache, held.add); err != nil {
 				return statefile.Header{}, ccTurn{}, err
 			}
 		case "stream_event":
-			if e.Event.Type != "message_delta" {
-				continue
+			if e.Event.Type == "message_delta" {
+				held.stop(e.Event.Delta.Stop)
 			}
-			for _, rec := range held {
-				if rec.Kind != statefile.Call || e.Event.Delta.Stop != "refusal" {
-					emit(rec)
-				}
-			}
-			held = nil
 		case "result":
-			if held != nil {
+			if held.recs != nil {
 				return statefile.Header{}, ccTurn{}, errors.New("claude-code: a message with calls ended without its stop")
 			}
 			// A call without mcp__ ends at --max-turns, not at the hook,
