@@ -144,7 +144,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     i.click()
   }
   const row = (name: string, label: string, go: () => void) => h("button", { type: "button", role: "menuitem", onclick: go } as Partial<HTMLButtonElement>, icon(name), h("span", null, label))
-  const menu = h("div", { className: "menu", role: "menu", hidden: true }, ...(matchMedia("(pointer: coarse)").matches ? [row("camera", "Camera", pick("image/*", true))] : []), row("image", "Photos", pick("image/*")), row("folder", "Files", pick("")))
+  const menu = h("div", { className: "menu glass-panel", role: "menu", hidden: true }, ...(matchMedia("(pointer: coarse)").matches ? [row("camera", "Camera", pick("image/*", true))] : []), row("image", "Photos", pick("image/*")), row("folder", "Files", pick("")))
   const plus = h("button", { type: "button", className: "btn icon glass", ariaLabel: "Add" }, icon("plus"))
   plus.onclick = () => MPMenu.open(menu, plus)
   const form = h("form", { className: "composer" }, plus, field, menu)

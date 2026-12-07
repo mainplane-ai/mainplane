@@ -196,6 +196,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   body { display: block; padding: 0; position: fixed; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-h, 100%) }
   /* A phone's project list: Edit and the filter, then a large title on top; search and New float at the bottom (items/project-view-mobile). */
   body > .sidebar { position: relative; width: auto; height: 100%; box-sizing: border-box; border-radius: 0; padding: 0; background: var(--color-bg) }
+  :is(body > .sidebar, .sheet).glass-panel { background: var(--color-bg) !important; box-shadow: none !important }
+  :is(body > .sidebar, .sheet).glass-panel::before { display: none } /* a phone sidebar and sheet fill the screen: opaque, as on iOS */
   /* The bar and search float over the list, which scrolls under them (Messages). */
   .sidebar > .scroll { height: 100%; box-sizing: border-box; padding: 52px 0 96px }
   .sidebar > .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding: 8px 16px 16px; background: var(--edge-top) }
@@ -207,11 +209,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   /* A project's title opened (Slack iPhone, his sketch): a larger glass island over the toolbar, its views as rows (the one shown filled), then Pin and Delete. */
   .island-scrim { position: fixed; inset: 0; z-index: var(--z-sheet) }
   .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round }
-  /* Glass at the fitted numbers of a large glass (params.ts, short side 200: frost 6 px tight + 19 px broad as one 14 px blur), on the panel itself:
-     its open animation clips it (clip-path), and a clip makes it a backdrop root, so glass.css's ::before/::after would frost nothing. */
-  .island-panel { --island-glass: blur(14px) contrast(.3079) brightness(1.5744) saturate(2.051); background: var(--glass-fill); -webkit-backdrop-filter: var(--island-glass); backdrop-filter: var(--island-glass); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .119) }
-  [data-theme="dark"] .island-panel { --island-glass: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .178) }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .island-panel { --island-glass: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .178) } }
+  /* Panel glass on the panel itself, not on ::before: its open animation clips it (clip-path), which makes it a backdrop root. */
+  .island-panel { background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-panel); backdrop-filter: var(--glass-panel); box-shadow: var(--glass-ring), var(--glass-panel-drop) }
   .island-head { all: unset; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 4px 6px }
   .island-head > .avatar { width: 32px; height: 32px; margin: 0; font-size: 13px }
   .island-head > .title { flex: 1; min-width: 0; display: grid }
@@ -222,6 +221,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .island-panel > .row mp-icon { --icon-size: 22px }
   .island-panel > .row.on { background: color-mix(in srgb, var(--color-text) 7%, transparent); font-weight: 600 }
   .island-panel > .row:active { background: color-mix(in srgb, var(--color-text) 10%, transparent) }
+  :is(.toolbar > .back, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon) { transition: scale .35s var(--ease-spring) }
+  :is(.toolbar > .back, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon):active { scale: calc(1 + .1 * var(--motion)); transition-duration: .15s } /* glass grows under the finger (iOS 26) */
   .island-panel > .row.danger { color: var(--color-danger) }
   .island-panel > hr { border: 0; height: var(--hairline); margin: 6px 14px; background: var(--color-separator) }
   .sidebar .list { flex: 1 0 auto; align-content: start }
@@ -342,3 +343,6 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .form-row > .value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-2) }
 .form-row:has(> .value) > .row-main { flex: none }
 .down { position: fixed; top: 12px; left: 50%; translate: -50% 0; z-index: var(--z-sheet); padding: 6px 14px; border-radius: 16px; corner-shape: round; background: var(--color-floating); box-shadow: var(--shadow-1); color: var(--color-text-2); font: var(--text-footnote); white-space: nowrap }
+.model-picker.glass-panel .pk-label { position: static; background: none } /* no opaque sticky band inside glass */
+.sheet.glass-panel { animation-name: mp-sheet-glass } /* no fade: a fading panel is a backdrop root and shows unfrosted */
+@keyframes mp-sheet-glass { from { transform: translateY(calc(8px * var(--motion))) scale(calc(1 - .02 * var(--motion))) } }

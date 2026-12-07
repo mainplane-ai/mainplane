@@ -16,11 +16,17 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --glass-1: blur(1.6px) contrast(.5777) brightness(.9788) saturate(1.9119); }
 }
+/* Panel glass (menus, popovers, sheets, sidebars): the fit at a short side of 200 px, its 6 px tight and 19 px broad frost as one 14 px blur. */
+:root, [data-theme="light"] { --glass-panel: blur(14px) contrast(.3079) brightness(1.5744) saturate(2.051); --glass-panel-drop: 0 8px 17px rgb(0 0 0 / .119); }
+[data-theme="dark"] { --glass-panel: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); --glass-panel-drop: 0 8px 17px rgb(0 0 0 / .178); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --glass-panel: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); --glass-panel-drop: 0 8px 17px rgb(0 0 0 / .178); }
+}
 /* Reduce Transparency: the solid floating fill. Increase Contrast: the contrast glass tokens (solid, strong edge). */
-@media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-floating); } }
-[data-transparency="reduced"], [data-transparency="reduced"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-floating); }
-@media (prefers-contrast: more) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-glass); } }
-[data-contrast="more"], [data-contrast="more"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-fill: var(--color-glass); }
+@media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-panel: none; --glass-fill: var(--color-floating); } }
+[data-transparency="reduced"], [data-transparency="reduced"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-panel: none; --glass-fill: var(--color-floating); }
+@media (prefers-contrast: more) { :root, [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-panel: none; --glass-fill: var(--color-glass); } }
+[data-contrast="more"], [data-contrast="more"] [data-theme] { --glass-1: none; --glass-2: none; --glass-clear: none; --glass-panel: none; --glass-fill: var(--color-glass); }
 
 /* Glass controls are circles and capsules (round, not the squircle of base.css); every layer takes the glass's shape. */
 :where(.glass) { position: relative; }
@@ -35,6 +41,17 @@
 .glass.clear:not([data-tier]) { box-shadow: none !important; }
 .glass.clear:not([data-tier])::before { display: none; }
 .glass.clear:not([data-tier])::after { -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear); }
+/* A panel: the frost and ring on ::before, so the panel stays the containing block of nothing (a fixed submenu inside
+   a menu keeps its place). No isolation: a menu inside a panel (the sidebar filter menu) would frost only the panel.
+   An opacity fade on the panel shows it unfrosted for the fade (a backdrop root). */
+:where(.glass-panel) { position: relative; }
+.glass-panel { background: var(--glass-fill) !important; border-color: transparent !important; box-shadow: var(--glass-panel-drop) !important; }
+.glass-panel::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; -webkit-backdrop-filter: var(--glass-panel); backdrop-filter: var(--glass-panel); box-shadow: var(--glass-ring); }
+/* Press: a glass control grows under the finger (iOS 26). A click with a mouse does not grow it (macOS 26). */
+@media (pointer: coarse) {
+  .glass { transition-property: background-color, color, scale; transition-duration: var(--duration-fast), var(--duration-fast), .35s; transition-timing-function: var(--ease-standard), var(--ease-standard), var(--ease-spring); }
+  .glass:is(button, a, [role=button]):active { scale: calc(1 + .1 * var(--motion, 1)); transition-duration: 0s, 0s, .15s; }
+}
 
 /* <mp-glass-host> (glass.ts CSS): data-tier on a glass = the host draws it (a, m) or styles it by size (c). */
 .glass[data-tier] { background: transparent !important; }

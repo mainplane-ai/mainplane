@@ -45,8 +45,8 @@ const check = () => {
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
 const filter = h("button", { className: "btn icon ghost filter", ariaLabel: "Filter", ariaHasPopup: "menu" }, icon("filter"))
-const side = h("nav", { className: "sidebar" },
-  h("div", { className: "bar" }, gear, mark(), ...menuButton(filter, h("div", { className: "menu", role: "menu", hidden: true }, ...filters))),
+const side = h("nav", { className: "sidebar glass-panel" },
+  h("div", { className: "bar" }, gear, mark(), ...menuButton(filter, h("div", { className: "menu glass-panel", role: "menu", hidden: true }, ...filters))),
   h("div", { className: "top" }, h("label", { className: "search lg" }, icon("search"), search), h("a", { href: "/new", className: "btn icon ghost", ariaLabel: "New project" }, icon("compose"))),
   h("div", { className: "scroll" }, pins, list))
 const main = h("main")
@@ -108,7 +108,7 @@ function drawList() {
   // A pin whose project needs you shows its line in a bubble, as Messages shows an unread message.
   pins.replaceChildren(...pinned().flatMap(id => projects.filter(p => p.id === id)).map(p =>
     h("a", { href: `/projects/${p.id}`, className: `pin ${p.working ? "working" : rowClass[p.status]}` },
-      ...(p.status === "open" && p.line ? [h("span", { className: "peek" }, p.line)] : []),
+      ...(p.status === "open" && p.line ? [h("span", { className: "peek glass" }, p.line)] : []),
       avatar(p), h("small", null, h("span", { className: "u" }), p.name))))
 }
 search.oninput = drawList
@@ -444,9 +444,9 @@ function island(p: Project, title: HTMLElement) {
 function projectMenu(p: Project): HTMLElement {
   const item = (name: string, label: string, act: (e: Event) => void, cls = "") => h("button", { role: "menuitem", className: cls, onclick: act } as Partial<HTMLButtonElement>, icon(name), h("span", null, label))
   const setStatus = (s: string) => attempt(async () => { await api(`/projects/${p.id}/status?via=web`, { method: "PUT", json: { status: s, line: p.line } }); await refresh() })
-  const menu: HTMLElement = h("div", { className: "menu", role: "menu", hidden: true },
+  const menu: HTMLElement = h("div", { className: "menu glass-panel", role: "menu", hidden: true },
     h("button", { role: "menuitem", ariaHasPopup: "menu" } as Partial<HTMLButtonElement>, icon("check-circle"), h("span", null, "Set status"), Object.assign(icon("chevron-right"), { className: "chev" })),
-    h("div", { className: "menu", role: "menu", hidden: true }, ...statuses.map(s => h("button", { role: "menuitemradio", ariaChecked: String(s === p.status), onclick: setStatus(s) } as Partial<HTMLButtonElement>, h("span", null, said[s])))),
+    h("div", { className: "menu glass-panel", role: "menu", hidden: true }, ...statuses.map(s => h("button", { role: "menuitemradio", ariaChecked: String(s === p.status), onclick: setStatus(s) } as Partial<HTMLButtonElement>, h("span", null, said[s])))),
     item("pencil", "Rename", () => go(`/projects/${p.id}/settings/name`)),
     item("image", "Change icon", () => go(`/projects/${p.id}/settings/appearance`)),
     item("stop", "Stop all agents", attempt(() => stopProject(p)), "danger"),
@@ -608,7 +608,9 @@ async function createForm(tab: string): Promise<HTMLElement> {
     ["workers", "Workers", h("div", null, o.el[2])],
     ...(o.el[4].hidden ? [] : [["apps", "Apps", h("div", null, o.el[4])] as [string, string, HTMLElement]]),
   ]
-  return tabbed("New project", "/new", "/", panels, tab, [create], [], o.over, null)
+  const s = tabbed("New project", "/new", "/", panels, tab, [create], [], o.over, null)
+  s.querySelector(".sheet")!.classList.add("glass-panel") // a macOS 26 sheet; settings sheets stay solid (Slack)
+  return s
 }
 
 // instructions is the text every session of the agent starts with. The
