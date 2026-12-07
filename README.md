@@ -108,7 +108,7 @@ Follow these steps when a user asks you to set up Mainplane on their computer. D
 
 4. Check the setup. Run `mainplane status` and `mainplane providers`.
 
-5. At the end, always run `mainplane web` and give the user the link that it prints. The link opens the web interface, and it holds the login key: tell the user to keep it private. To add more computers, run `mainplane-server join` on this machine and give the user the line that it prints.
+5. At the end, always run `mainplane web` and print the link in your final answer; the user needs it. The link opens the web interface, and it holds the login key: tell the user to keep it private. To add more computers, run `mainplane-server join` on this machine and give the user the line that it prints.
 </details>
 
 <details>
