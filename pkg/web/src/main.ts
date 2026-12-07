@@ -34,7 +34,7 @@ let only = ""
 // mark is the Mainplane icon and wordmark, its ink in the text color so it shows in dark too.
 const mark = () => Object.assign(h("span", { className: "mark" }), { innerHTML: lockup })
 const menuButton = (button: HTMLElement, menu: HTMLElement) => (button.onclick = () => MPMenu.open(menu, button), [button, menu])
-const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"))
+const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"), h("span", { className: "badge dot danger corner" }))
 const waiting = (v: Settings["version"]) => !!v.latest && v.latest !== v.current
 const updated = (v: Settings["version"]) => { gear.classList.toggle("update", waiting(v)); gear.ariaLabel = waiting(v) ? "Settings, update available" : "Settings" }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
@@ -846,7 +846,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
   const head = toolbar("Settings", "", null)
   head.querySelector(".avatar")!.remove()
   const s = tabbed("Settings", "/settings", "/", [["general", "General", general], ["update", "Update", update], ["providers", "Providers", provs], ["workers", "Workers", workers], ["devices", "Devices", devices], ["instructions", "Instructions", told], ["privacy", "Privacy", privacy]], tab, [], [], [], head)
-  s.querySelector("[role=tab][value=update]")!.classList.toggle("update", waiting(st.version))
+  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(h("span", { className: "badge dot danger" }))
   return s
 }
 
