@@ -372,7 +372,6 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		"-p", "--model", req.Model, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--system-prompt-file", sys.Name(), "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--settings", settings,
 		"--allowedTools", claudePrefix + "*", "--setting-sources", "", "--disable-slash-commands", "--max-turns", "1",
-		"--include-partial-messages", // the stop of each message, which its assistant events leave null
 	}
 	if resumed.Session != "" {
 		args = append(args, "--resume", resumed.Session, "--resume-session-at", resumed.UUID, "--fork-session")
@@ -467,12 +466,6 @@ type ccEvent struct {
 	Stop    string          `json:"stop_reason"`
 	Usage   json.RawMessage `json:"usage"`
 	Message json.RawMessage `json:"message"`
-	Event   struct {
-		Type  string `json:"type"`
-		Delta struct {
-			Stop string `json:"stop_reason"`
-		} `json:"delta"`
-	} `json:"event"`
 }
 
 // Stream reads claude's stream-json: an assistant event per finished block,
@@ -483,35 +476,9 @@ func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Recor
 	return h, err
 }
 
-// ccHeld holds a message's records from its first call on until its stop:
-// claude retries a refused message once in the same turn and runs none of its
-// calls, so neither may the harness.
-type ccHeld struct {
-	emit func(statefile.Record)
-	recs []statefile.Record
-}
-
-func (h *ccHeld) add(rec statefile.Record) {
-	if rec.Kind == statefile.Call || h.recs != nil {
-		h.recs = append(h.recs, rec)
-	} else {
-		h.emit(rec)
-	}
-}
-
-func (h *ccHeld) stop(reason string) {
-	for _, rec := range h.recs {
-		if rec.Kind != statefile.Call || reason != "refusal" {
-			h.emit(rec)
-		}
-	}
-	h.recs = nil
-}
-
 // claudeStream is Stream and where the turn ends in claude's transcript.
 func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, ccTurn, error) {
 	var end ccTurn
-	held := &ccHeld{emit: emit}
 	r := bufio.NewReader(resp)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -528,17 +495,10 @@ func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (st
 		switch e.Type {
 		case "assistant":
 			end.UUID = e.UUID
-			if err := claudeMessage(e.Message, cache, held.add); err != nil {
+			if err := claudeMessage(e.Message, cache, emit); err != nil {
 				return statefile.Header{}, ccTurn{}, err
 			}
-		case "stream_event":
-			if e.Event.Type == "message_delta" {
-				held.stop(e.Event.Delta.Stop)
-			}
 		case "result":
-			if held.recs != nil {
-				return statefile.Header{}, ccTurn{}, errors.New("claude-code: a message with calls ended without its stop")
-			}
 			// A call without mcp__ ends at --max-turns, not at the hook,
 			// and claude exits 1.
 			end.maxTurns = e.Subtype == "error_max_turns" && e.Stop == "tool_use"
@@ -630,10 +590,6 @@ func claudeBlock(raw json.RawMessage) (statefile.Record, bool, error) {
 		}
 		r, err := callRecord(b.ID, name, string(b.Input))
 		return r, err == nil, err
-	case "fallback":
-		// The server answered with the request's fallback model, from the
-		// block on. It holds no content.
-		return statefile.Record{}, false, nil
 	}
 	return statefile.Record{}, false, fmt.Errorf("claude-code: unknown block %.200s", raw)
 }
