@@ -78,7 +78,7 @@ const kind = (f: File) => (f.name.match(/\.(\w+)$/)?.[1] ?? f.type.split("/")[1]
 // while they are over it. Without this the browser opens a file let go in the page in place of the interface.
 // A dashboard's frame tells of a drag that starts over it (frame.html), and the target then covers the frame.
 const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files")
-const into = (at: EventTarget | null) => (at instanceof Element && at.closest("main") && document.querySelector<HTMLFormElement>("main > .composer:not([hidden])")) || null
+const into = (at: EventTarget | null) => (at instanceof Element && at.closest("main") && document.querySelector<HTMLFormElement>("main > .composer:not([hidden]), main > mp-glass-host:not([hidden]) > .composer:not([hidden])")) || null
 const over = (on: boolean) => document.querySelector("main")?.classList.toggle("dropping", on)
 let depth = 0 // the drag is in the window while its enters outnumber its leaves
 addEventListener("dragenter", e => carries(e) && depth++)

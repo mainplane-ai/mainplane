@@ -4,7 +4,8 @@
 //     ...content...                          A  WebGPU + HTML-in-canvas: content is real DOM drawn into a texture each paint.
 //     <div class="glass">  (.clear)          M  WebGPU over a single <img>/<canvas>/<video> content (any WebGPU browser).
 //   </mp-glass-host>                        C  CSS: backdrop-filter frost + colour map + rim drawn once (no bend).
-// Children that are or hold a .glass stay outside the drawn content. Scheme: the glass's computed color-scheme.
+// Children that are or hold a .glass stay outside the drawn content, except one marked data-content: its glasses stay CSS.
+// Scheme: the glass's computed color-scheme.
 // Reduce Transparency and Increase Contrast: the host does nothing (the page's CSS gives the solid fill).
 // Force a tier with tier="a|m|c". The page adds CSS (below). Build with --define LG_STATS=true|false: true adds
 // window.LG (stats, report), GPU timestamps and the ?skip= / ?nomips switches (perf and gate pages).
@@ -94,6 +95,8 @@ export class GlassHost extends HTMLElement {
   connectedCallback() { this.ready = this.setup().catch((e) => { console.error(e); stats.err = String(e) + " @ " + String(e?.stack); this.fallback(); }); }
   glasses() { return [...this.querySelectorAll<HTMLElement>(".glass")].filter((g) => !this.content?.contains(g)); }
   fallback() { this.tier = "c"; stats.tier = "c"; this.querySelector(":scope > canvas.lg-over")?.remove(); for (const g of this.glasses()) { styleC(g); g.style.boxShadow = shadowCss(look(g)); } }
+  /** Tier A and M: hands the glasses back to the page's CSS, before they leave the host (tier C: nothing). A glass in the host is taken again at the next draw. */
+  release() { if (this.tier !== "c") for (const g of this.glasses()) { delete g.dataset.tier; g.style.boxShadow = ""; } }
   /** Ask for a redraw (glass moved without the content changing). */
   /** Content changed: tier M re-uploads its <canvas>; tier A repaints; tier C needs nothing. */
   refresh() { this.invalidate(); }
@@ -103,7 +106,7 @@ export class GlassHost extends HTMLElement {
     await null; // children upgrade after the stage connects
     const want = this.getAttribute("tier") as Tier | null;
     if (matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)").matches || this.closest("[data-transparency=reduced], [data-contrast=more]")) return;
-    const kids = [...this.children].filter((k) => !k.matches(".glass") && !k.querySelector(".glass")) as HTMLElement[];
+    const kids = [...this.children].filter((k) => k.matches("[data-content]") || (!k.matches(".glass") && !k.querySelector(".glass"))) as HTMLElement[];
     const media = kids.length === 1 && /^(IMG|CANVAS|VIDEO)$/.test(kids[0]!.tagName) ? kids[0]! : null;
     const hic = typeof GPUQueue !== "undefined" && "drawElementImageToTexture" in GPUQueue.prototype;
     const tier: Tier = want ?? (media && navigator.gpu ? "m" : hic ? "a" : "c"); // one media child: direct upload beats a DOM capture

@@ -50,6 +50,18 @@ const side = h("nav", { className: "sidebar" },
   h("div", { className: "top" }, h("label", { className: "search lg" }, icon("search"), search), h("a", { href: "/new", className: "btn icon ghost", ariaLabel: "New project" }, icon("compose"))),
   h("div", { className: "scroll" }, pins, list))
 const main = h("main")
+// Where the browser can draw a chat into WebGPU (Chromium's HTML-in-canvas), a chat and its composer share a glass host:
+// the composer's glass bends the chat that scrolls under it. Elsewhere the composer is the CSS glass.
+type Host = HTMLElement & { release?(): void } // release comes with glass.js
+const canHost = "drawElementImageToTexture" in ((globalThis as any).GPUQueue?.prototype ?? {})
+const glassHost = (log: HTMLElement, write: HTMLElement): Host | null => {
+  if (!canHost) return null
+  if (!customElements.get("mp-glass-host")) import(document.querySelector<HTMLScriptElement>('script[src$="ds/mainplane.js"]')!.src.replace(/mainplane\.js$/, "glass.js"))
+  log.dataset.content = "" // the chat holds the Stop glass: it is drawn content, and Stop stays CSS glass
+  const host = document.createElement("mp-glass-host") as Host
+  host.append(log, write)
+  return host
+}
 document.body.classList.add("mp")
 document.body.append(side, main)
 
@@ -334,7 +346,8 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
     head.classList.add("up")
     Object.assign(head.querySelector<HTMLAnchorElement>(".back")!, { href: up, ariaLabel: "Agents" })
   }
-  const view = [head, chat(id, signal), composer(id, `Message ${name}`)]
+  const log = chat(id, signal), write = composer(id, `Message ${name}`)
+  const view = [head, ...[glassHost(log, write) ?? [log, write]].flat()]
   if (sub !== "settings") return view
   // The name saves when it is left or on Return (Finder); the instructions have their own Save.
   const field = h("input", { className: "input", value: a.name ?? "", placeholder: a.id, maxLength: 200, ariaLabel: "Name" })
@@ -376,7 +389,8 @@ function keep(p: Project) {
   const write = composer(p.orchestrator, `Message ${p.name}`)
   let on = false, chatting = false
   const dash = dashboard(p, signal), log = chat(p.orchestrator, signal, () => chatting) // behind the dashboard the chat reads nothing
-  const nodes = [head, tabs, dash, log, write]
+  const host = glassHost(log, write) // over the dashboard the composer is CSS glass: it leaves the host
+  const nodes = [head, tabs, dash, ...[host ?? [log, write]].flat()]
   let top = 1e9 // where the chat is scrolled to, which one out of view forgets: past its end is its end
   const show = (sub: string | null) => {
     if (!log.style.cssText) top = log.scrollHeight - log.scrollTop - log.clientHeight < 40 ? 1e9 : log.scrollTop
@@ -387,6 +401,11 @@ function keep(p: Project) {
     dash.hidden = !on || sub === "chat" || sub === "files"
     write.hidden = !on || sub === "files"
     log.style.cssText = sub === "chat" ? "" : skip
+    if (host) {
+      if (chatting) host.append(write)
+      else if (write.parentElement === host) (host.release?.(), host.after(write))
+      host.hidden = !chatting
+    }
     ;["", "chat"].forEach((name, i) => (tabs.children[i].ariaSelected = String(sub === name)))
     log.scrollTop = top
     // The agents are counted again behind each view shown.
