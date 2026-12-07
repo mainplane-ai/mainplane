@@ -40,6 +40,7 @@ const (
 	abnormal = "The last step ended with stop %q (%d output tokens) and no call, so its reply may be cut short, refused, or missing. If the stop is the output token limit, raise the provider's output token limit in params. Retry to continue."
 	cut      = "The last step's prompt was %d tokens, fewer than the %d of the step before, though it held all of that step and its results. The provider cut the context, as a local model server does past its context window, so the model may have lost the system prompt and the tools. The step's calls were not run. Raise the server's context window, or go on in a new session with a context limit under it. Retry to continue as it is."
 	resume   = "Continue"
+	refusal  = "The provider's safety filter refused the model's last reply (stop %q); any calls in it ran. A retry sends the same context and is likely refused again: use /continue to carry the work into a new session."
 )
 
 // rejoin is how long after a restart a step waits for its session's workers:
@@ -577,14 +578,29 @@ func (h *Harness) step(ctx context.Context, s *session, id string, conf statefil
 		_, err := h.append(s, errorRecord("", fmt.Sprintf(cut, hdr.Usage.Prompt(), floor.Usage.Prompt())))
 		return statefile.StatusFailed, err
 	}
-	if len(calls) == 0 && !provider.Normal(hdr) {
+	switch {
+	case provider.Refused(hdr):
+		return h.refused(ctx, s, chain, hdr.Stop)
+	case len(calls) == 0 && !provider.Normal(hdr):
 		_, err := h.append(s, errorRecord("", fmt.Sprintf(abnormal, hdr.Stop, hdr.Usage.Output)))
 		return statefile.StatusFailed, err
-	}
-	if len(calls) == 0 {
+	case len(calls) == 0:
 		return statefile.StatusClosed, nil
 	}
 	return statefile.StatusOpen, nil
+}
+
+// refused ends a session whose last reply a safety filter stopped. An agent
+// goes on in a new session with the same config, told to work around it,
+// unless this session continues a refused one and no turn of it has ended.
+func (h *Harness) refused(ctx context.Context, s *session, chain []statefile.Record, stop string) (statefile.Status, error) {
+	again := strings.Contains(last(chain, "continue"), refusedWhy) && !slices.ContainsFunc(chain, func(r statefile.Record) bool { return r.Kind == statefile.Step && provider.Normal(r.Header) })
+	if _, ok := h.Holder(s.id); !ok || again {
+		_, err := h.append(s, errorRecord("", fmt.Sprintf(refusal, stop)))
+		return statefile.StatusFailed, err
+	}
+	h.killAll(ctx, s.id, chain)
+	return h.handoff(ctx, s, refusedWhy, fmt.Sprintf(refusedCarry, s.id, s.id))
 }
 
 // clock gives the model time and context from the file alone, never the
