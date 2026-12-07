@@ -85,6 +85,33 @@ Read more in [Self-hosting](docs/self-hosting.md) and [Privacy and security](doc
 # FAQ
 
 <details>
+<summary>How do I set this up if I am an AI agent?</summary>
+
+Follow these steps when a user asks you to set up Mainplane on their computer. Do not ask the user which install to use.
+
+1. Install the server. One machine is a full install: the harness and a worker on the same machine. The install with no `server` argument gives only the CLI. Use it only to join a harness that already runs on another machine.
+
+   ```shell
+   # Linux, macOS
+   curl -fsSL https://mainplane.ai/install | sh -s -- server
+
+   # Windows (PowerShell)
+   & ([scriptblock]::Create((irm https://mainplane.ai/install.ps1))) server
+   ```
+
+2. Let the install ask for sudo (Linux, macOS) or for UAC (Windows). Do not run the script itself with sudo. If you cannot enter a password or approve the prompt, stop. Do not build a harness of your own. Give the user the command above and tell them: "Run this in your terminal. It asks for your password (on Windows, approve the prompt). Then tell me when it is done."
+
+3. Connect a model provider. Every session needs one.
+   - Claude plan: `mainplane signin claude-code`. ChatGPT plan: `mainplane signin chatgpt`. Each command prints a URL. Open the URL in a browser where the user is signed in, and allow the access. The browser then goes to a localhost page that does not load. Paste that page's address back into the command. Mainplane uses its own Claude Code. It does not use the Claude Code or Codex login that is already on the machine.
+   - API key: `mainplane key anthropic <key>` (also `openai`, `google`, `openrouter`). Or set `ANTHROPIC_API_KEY` or a similar variable before you install.
+   - If you cannot open a browser, give the user the `mainplane signin` command, or tell them to connect a provider on the web page in step 5.
+
+4. Check the setup. Run `mainplane status` and `mainplane providers`.
+
+5. At the end, always run `mainplane web` and give the user the link that it prints. The link opens the web interface, and it holds the login key: tell the user to keep it private. To add more computers, run `mainplane-server join` on this machine and give the user the line that it prints.
+</details>
+
+<details>
 <summary>Which subscriptions work?</summary>
 
 A Claude plan (through Claude Code), a ChatGPT plan (the one Codex uses), and OpenCode Go work through regular usage limits. API keys work too.
