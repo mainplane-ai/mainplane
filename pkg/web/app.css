@@ -90,7 +90,8 @@ main > .tabs { margin: 0 16px }
    At the bottom the fade is all above the controls: beside and under them is the page, and no text shows through. */
 :root { --edge-top: linear-gradient(var(--color-bg) 65%, transparent); --edge-bottom: linear-gradient(transparent, var(--color-bg) var(--edge-fade)); --edge-fade: 20px }
 main { position: relative }
-main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: var(--edge-fade) 16px 12px; background: var(--edge-bottom) }
+/* The composer has no band (iMessage): the chat runs on under its CSS glass, beside it and below it too. */
+main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: var(--edge-fade) 16px 12px }
 /* Files dragged over a chat: the view is the drop target, over the frame of a dashboard too (composer.ts). */
 main.dropping::after { content: "Drop files to add them"; position: absolute; inset: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--color-accent); border-radius: var(--radius-10); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); color: var(--color-accent); font-weight: 600 }
 /* The chat pads its thread, not its scroller: the thread grows with the composer and the chat at its end stays there. The height has the composer's padding in it. */
