@@ -8,10 +8,11 @@ const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 // spring gives the frames of a critically damped spring from y0 to 0 with start velocity v0 (px/ms):
 // iOS's default (no bounce), response .5 s. With v0 the finger's speed carries on into the move,
-// at most as fast as keeps it from passing 0 (the sheet's bottom would lift off the screen's).
+// at most as fast as keeps it from passing 0: from below, the sheet's bottom would lift off the
+// screen's; from a rubber band above, it would bounce past its place.
 function spring(y0: number, v0: number, response = 500): { frames: Keyframe[]; ms: number } {
   const w = (2 * Math.PI) / response, frames: Keyframe[] = []
-  v0 = Math.max(v0, -w * Math.max(y0, 0))
+  v0 = y0 >= 0 ? Math.max(v0, -w * y0) : Math.min(Math.max(v0, 0), -w * y0)
   let t = 0
   for (; ; t += 1000 / 60) {
     const y = (y0 + (v0 + w * y0) * t) * Math.exp(-w * t)
