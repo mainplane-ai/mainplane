@@ -160,7 +160,7 @@ fn inset(x: f32) -> f32 {
   // Outside line (AA box of width L pt), per channel from the page's own pixel (level 0 = the page copy).
   let Db = (g.r3.w * pow(nx, g.r4.x) + g.r5.x * pow(ny, g.r5.y)) * clamp(0.5 + g.r4.y * dens - edgeN, 0.0, 1.0);
   if (Db < 1e-3 || k >= 1.0) { return vec4f(c * k, k); }
-  let bgc = textureSampleLevel(src, smp, (g.map.xy + size * 0.5 + fr) / g.map.zw, 0.0).rgb; // the page copy already holds the CSS box-shadow
+  let bgc = textureSampleLevel(src, smp, (g.map.xy + size * 0.5 + fr) / g.map.zw, 0.0).rgb; // A: the page copy (holds the CSS box-shadow); M: the media
   let outer = clamp(bgc - Db * (bgc * (vec3f(1.0) - g.r4.z * bgc - g.r4.w * c0) - g.r5.z * c0), vec3f(0.0), vec3f(1.0));
   return vec4f(k * c + (1.0 - k) * outer, 1.0);
 }
