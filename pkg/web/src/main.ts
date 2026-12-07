@@ -7,7 +7,7 @@ import { rich } from "./rich"
 import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
-import { drawer, haptic } from "./drawer"
+import { drawer } from "./drawer"
 import { providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
@@ -118,7 +118,8 @@ const rowAt = (e: Event) => {
   const p = a && projects.find(p => a.pathname === `/projects/${p.id}`)
   return p ? { a, p } : null
 }
-const rowMenu = (p: Project, a: Element, x: number, y: number) => {
+// A right click outlines the row while its menu is open (Finder); a long press marks nothing (iMessage).
+const rowMenu = (p: Project, x: number, y: number, a?: Element) => {
   document.querySelector("body > .menu.row-menu")?.remove()
   const m = projectMenu(p)
   m.classList.add("row-menu")
@@ -132,14 +133,14 @@ for (const el of [list, pins]) {
     const r = rowAt(e)
     if (!r) return
     e.preventDefault()
-    if (!touch) rowMenu(r.p, r.a, e.clientX, e.clientY)
+    if (!touch) rowMenu(r.p, e.clientX, e.clientY, r.a)
   })
   el.addEventListener("pointerdown", e => {
     touch = e.pointerType === "touch"
     const r = touch && rowAt(e)
     if (!r) return
     from = [e.clientX, e.clientY]
-    press = setTimeout(() => { pressed = true; haptic(); rowMenu(r.p, r.a, from[0], from[1]) }, 500)
+    press = setTimeout(() => { pressed = true; rowMenu(r.p, from[0], from[1]) }, 500)
   })
   el.addEventListener("pointermove", e => Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10 && clearTimeout(press))
   for (const t of ["pointerup", "pointercancel"]) el.addEventListener(t, () => clearTimeout(press))
