@@ -590,6 +590,10 @@ func claudeBlock(raw json.RawMessage) (statefile.Record, bool, error) {
 		}
 		r, err := callRecord(b.ID, name, string(b.Input))
 		return r, err == nil, err
+	case "fallback":
+		// The server answered with the request's fallback model, from the
+		// block on. It holds no content.
+		return statefile.Record{}, false, nil
 	}
 	return statefile.Record{}, false, fmt.Errorf("claude-code: unknown block %.200s", raw)
 }
