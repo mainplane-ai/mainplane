@@ -9,7 +9,7 @@
 // Force a tier with tier="a|m|c". The page adds CSS (below). Build with --define LG_STATS=true|false: true adds
 // window.LG (stats, report), GPU timestamps and the ?skip= / ?nomips switches (perf and gate pages).
 import { wgsl } from "./shaders";
-import { NUMBERS, DEFAULT, FLOATS, SB, lerpAt, reach, frostReach, glassFloats, drawRim, shadowCss, type Look, type Scheme, type Variant } from "./params";
+import { NUMBERS, DEFAULT, FLOATS, SB, lerpAt, reach, frostReach, glassFloats, drawRim, shadowCss, RIM_PAD, type Look, type Scheme, type Variant } from "./params";
 
 type Tier = "a" | "m" | "c";
 const stats = { tier: "", frames: [] as number[], cpu: [] as number[], gpu: [] as number[], copy: [] as number[], paints: 0, err: "", hv: { paints: 0, runs: 0, content: 0, mips: 0, key: 0, lastKey: "" } };
@@ -78,6 +78,8 @@ function styleC(el: HTMLElement) {
     }
     let cv = el.querySelector<HTMLCanvasElement>(":scope>canvas.lg-rim");
     if (!cv) { cv = document.createElement("canvas"); cv.className = "lg-rim"; }
+    const pad = P.impl?.drawRim ? 0 : RIM_PAD; // FIT draws the outside line in a margin
+    cv.style.cssText = `inset:-${pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px);border-radius:${pad ? 0 : "inherit"}`;
     if (blend) { cv.style.zIndex = "auto"; [...el.querySelectorAll(":scope>i")].at(-1)!.after(cv); } else if (!cv.isConnected) el.prepend(cv);
     drawRim(cv.getContext("2d")!, l, Math.min(devicePixelRatio || 1, 3));
   }

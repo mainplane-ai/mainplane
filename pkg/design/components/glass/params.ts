@@ -105,25 +105,40 @@ function fitFloats(out: Float32Array, o: number, x: number, y: number, look: Loo
 export const drawRim = (ctx: CanvasRenderingContext2D, look: Look, d: number) => (look.P.impl?.drawRim ?? fitRim)(ctx, look, d);
 
 // The fitted rim light (shaders.ts fs_glass, r1..r3) as an overlay: the shader adds W min(g0 + g1 c, 1 - c) to the glass
-// colour c; with no backdrop to read, c is the glass's own response to mid grey (colour map at luma 0.5). Light: white at
-// alpha delta / (1 - c); dark (W < 0): black at alpha -delta / c. No outside line (it lies outside the element) and a
-// circular corner (CSS border-radius).
+// colour c; with no backdrop to read, the overlay is white at alpha W mW (black at -W mB for W < 0), least squares over the
+// glass greys c of page lumas 0..1: mW = sum m (1 - c) / sum (1 - c)^2, mB = sum m c / sum c^2, m = min(g0 + g1 c, 1 - c).
+// Circular corner (CSS border-radius). The outside line (r3.w..r5.z) is drawn in a margin of RIM_PAD pt around the
+// element, for a page of luma B (light 0.9, dark 0.1: pages are mostly white or black) and c0 = the glass grey of luma 0.5:
+// grey v at alpha a with bgc (1 - a) + a v = bgc - Db (bgc (1 - h B - m c0) - n c0).
+export const RIM_PAD = 2;
 function fitRim(ctx: CanvasRenderingContext2D, look: Look, d: number) {
   const { w, h, scheme, variant, P } = look, key = `${scheme}-${variant}`, side = Math.min(w, h);
   const r = P.rim[key], cm = P.colour[key];
-  const cols = Math.max(1, Math.round(w * d)), rows = Math.max(1, Math.round(h * d));
+  const cols = Math.max(1, Math.round((w + 2 * RIM_PAD) * d)), rows = Math.max(1, Math.round((h + 2 * RIM_PAD) * d));
   ctx.canvas.width = cols; ctx.canvas.height = rows;
   if (!r || !cm) return;
   const [a, b, c] = [0, 1, 2].map((j) => lerpAt(cm.side, cm.k.map((q) => q[j]!), side)) as [number, number, number];
   const c0 = Math.max(0.02, Math.min(0.98, a + 0.5 * (b + c * 0.5)));
+  const cg = Array.from({ length: 11 }, (_, j) => Math.max(0, Math.min(1, a + (j / 10) * (b + (c * j) / 10))));
+  const sum = (f: (x: number) => number) => cg.reduce((t, x) => t + f(x), 0), m = (x: number) => Math.min(r.g0 + r.g1 * x, 1 - x);
+  const mW = sum((x) => m(x) * (1 - x)) / sum((x) => (1 - x) ** 2), mB = sum((x) => m(x) * x) / sum((x) => x * x);
   const img = ctx.createImageData(cols, rows), data = img.data;
   const hw = w / 2, hh = h / 2, rad = Math.min(look.radius, hw, hh), turn = Math.min(P.turnMul * rad, hw, hh), half = 0.5 / d;
   for (let row = 0; row < rows; row++) {
-    const y = ((row + 0.5) / rows) * h - hh;
+    const y = ((row + 0.5) / rows) * (h + 2 * RIM_PAD) - hh - RIM_PAD;
     for (let col = 0; col < cols; col++) {
-      const x = ((col + 0.5) / cols) * w - hw;
+      const x = ((col + 0.5) / cols) * (w + 2 * RIM_PAD) - hw - RIM_PAD;
       const qx = Math.abs(x) - hw + rad, qy = Math.abs(y) - hh + rad;
       const dist = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rad;
+      const k = Math.min(1, Math.max(0, (half - dist) * d)), i = (row * cols + col) * 4;
+      if (k < 1) {
+        const ox = Math.abs(x) - hw + turn, oy = Math.abs(y) - hh + turn; // outside line (shaders.ts Db, outer)
+        let mx = ox > oy ? 1 : 0, my = ox > oy ? 0 : 1;
+        if (ox > 0 && oy > 0) { const l = Math.hypot(ox, oy); mx = ox / l; my = oy / l; }
+        const Db = (r.O * Math.max(mx, 1e-6) ** r.po + r.O2 * Math.max(my, 1e-6) ** r.po2) * Math.min(1, Math.max(0, 0.5 + (r.L - dist) * d)) * (1 - k);
+        const a = Math.max(0, Math.min(1, Db * (1 - (scheme === "light" ? 0.9 : 0.1) * r.h - r.m * c0)));
+        if (a >= 1 / 255) { data[i] = data[i + 1] = data[i + 2] = Math.round(255 * Math.min(1, (Db * r.n * c0) / a)); data[i + 3] = Math.round(255 * a); }
+      }
       if (dist > half) continue;
       const ux = Math.abs(x) - hw + turn, uy = Math.abs(y) - hh + turn; // pull direction (shaders.ts out_)
       let nx = ux > uy ? 1 : 0, ny = ux > uy ? 0 : 1;
@@ -131,10 +146,9 @@ function fitRim(ctx: CanvasRenderingContext2D, look: Look, d: number) {
       nx = Math.max(nx, 1e-6); ny = Math.max(ny, 1e-6);
       const s = Math.max(-dist, 0);
       const W = r.Ab * ny ** r.pb * Math.exp(-((s / r.wb) ** 2)) + r.At * ny ** r.pt * Math.exp(-s / r.lam) + r.As * nx ** r.ps * Math.exp(-s / r.lams);
-      const delta = W * Math.min(r.g0 + r.g1 * c0, 1 - c0);
-      const al = Math.min(1, delta >= 0 ? delta / (1 - c0) : -delta / c0) * Math.min(1, Math.max(0, (half - dist) * d));
+      const al = Math.min(1, W >= 0 ? W * mW : -W * mB) * k;
       if (al < 1 / 255) continue;
-      const i = (row * cols + col) * 4, v = delta >= 0 ? 255 : 0;
+      const v = W >= 0 ? 255 : 0;
       data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = Math.round(255 * al);
     }
   }
