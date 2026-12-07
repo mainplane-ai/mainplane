@@ -1,3 +1,4 @@
+# On one machine, run it with server: that is the full install (harness and worker). With no argument it installs only the CLI, which joins a harness that runs somewhere else.
 # Installs the mainplane CLI for the user who runs it, on their PATH, unless this machine has one; with
 # an api key it logs that CLI in. With a network name and device code it installs the CLI for the machine instead and
 # makes this Windows machine a worker for that user, after a UAC prompt. With server it also makes this

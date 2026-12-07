@@ -1,4 +1,5 @@
 #!/bin/sh
+# On one machine, run it with server: that is the full install (harness and worker). With no argument it installs only the CLI, which joins a harness that runs somewhere else.
 # Installs the mainplane CLI, unless this machine has one; with an api key it logs this user's CLI in.
 # With a network name and device code it makes this Linux or macOS machine a worker. With server it makes this machine
 # the harness instead, from the provider keys set in this shell, and logs the CLI in to it; server quickstart then

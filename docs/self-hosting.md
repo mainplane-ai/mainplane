@@ -32,6 +32,11 @@ harness. `mainplane web` prints it again.
 In the terminal instead, run `mainplane` on the harness machine, or add
 `quickstart` after `server` to open it right after the install.
 
+An AI agent that sets Mainplane up for a user follows the README FAQ
+"How do I set this up if I am an AI agent?": the server install, sudo or UAC
+from the user, a provider through `mainplane signin` or `mainplane key`, and the
+`mainplane web` link in its final answer.
+
 ## Without a terminal
 
 With no terminal, as from a script, the install prints the link and the
