@@ -130,7 +130,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     clearTimeout(noting)
     noting = setTimeout(() => (note.hidden = true), 5000)
   }
-  const field = h("div", { className: "field" }, quote, chips, note, h("div", { className: "line" }, box, act))
+  const field = h("div", { className: "field glass" }, quote, chips, note, h("div", { className: "line" }, box, act))
   const pick = (accept: string, capture = false) => () => {
     const i = h("input", { type: "file", multiple: !capture, accept })
     if (capture) i.setAttribute("capture", "environment")
@@ -145,7 +145,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   }
   const row = (name: string, label: string, go: () => void) => h("button", { type: "button", role: "menuitem", onclick: go } as Partial<HTMLButtonElement>, icon(name), h("span", null, label))
   const menu = h("div", { className: "menu", role: "menu", hidden: true }, ...(matchMedia("(pointer: coarse)").matches ? [row("camera", "Camera", pick("image/*", true))] : []), row("image", "Photos", pick("image/*")), row("folder", "Files", pick("")))
-  const plus = h("button", { type: "button", className: "btn icon", ariaLabel: "Add" }, icon("plus"))
+  const plus = h("button", { type: "button", className: "btn icon glass", ariaLabel: "Add" }, icon("plus"))
   plus.onclick = () => MPMenu.open(menu, plus)
   const form = h("form", { className: "composer" }, plus, field, menu)
 
