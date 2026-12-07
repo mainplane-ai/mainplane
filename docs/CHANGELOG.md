@@ -4,7 +4,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 
 ## v0.6.7
 
-- Providers: the claude-code provider skips the `fallback` content block that starts a response from the request's fallback model. A session on it stopped with "unknown block" instead. The provider reads each message's stop, and it does not run the tool calls of a refused message, as Claude Code does not
+- Providers: the claude-code provider skips the `fallback` content block that starts a response from the request's fallback model. A session on it stopped with "unknown block" instead. The provider also reads each message's stop and, like Claude Code, runs no tool call of a refused message
 - Web interface: a phone sheet let go follows the flick and does not bounce past its place. A long press marks no row and gives no haptic
 - npm and PyPI: the package descriptions match the README
 
