@@ -1,13 +1,17 @@
 // A sheet on a phone moves as an iOS sheet does: it rises and falls on a spring, a pull down
-// on its header, or on its body scrolled to the top, takes it down with the finger, and a
-// let go far or fast enough closes it. A pull up stretches it a little (rubber band).
+// on its header, or on its body scrolled to the top, takes it down with the finger. On let go
+// the finger's direction decides: a flick down closes it and a flick up puts it back, from
+// anywhere; a slow let go closes it only past 30% of its height. A pull up stretches it a
+// little (rubber band).
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 // spring gives the frames of a critically damped spring from y0 to 0 with start velocity v0 (px/ms):
-// iOS's default (no bounce), response .5 s. With v0 the finger's speed carries on into the move.
+// iOS's default (no bounce), response .5 s. With v0 the finger's speed carries on into the move,
+// at most as fast as keeps it from passing 0 (the sheet's bottom would lift off the screen's).
 function spring(y0: number, v0: number, response = 500): { frames: Keyframe[]; ms: number } {
   const w = (2 * Math.PI) / response, frames: Keyframe[] = []
+  v0 = Math.max(v0, -w * Math.max(y0, 0))
   let t = 0
   for (; ; t += 1000 / 60) {
     const y = (y0 + (v0 + w * y0) * t) * Math.exp(-w * t)
@@ -41,16 +45,17 @@ export function drawer(scrim: HTMLElement, shut: () => void): () => void {
       .finished.then(() => scrim.isConnected && shut(), () => {}) // gone already (a back in the meantime): nothing to shut
   }
   const back = (v: number) => {
-    const { frames, ms } = spring(y, -v)
+    const { frames, ms } = spring(y, v)
     sheet.style.transform = ""
     if (!still()) sheet.animate(frames, { duration: ms, easing: "linear" })
     scrim.style.backgroundColor = ""
     y = 0
   }
-  let from: { y: number; at: number; t: number; v: number } | null = null, pulling = false
+  // track keeps the finger's last 100 ms: its speed at the let go is over them, not over one move.
+  let from: { y: number; at: number; track: { y: number; t: number }[] } | null = null, pulling = false
   sheet.addEventListener("touchstart", e => {
     const t = e.touches[0], target = e.target as Element
-    from = phone() && e.touches.length === 1 && !target.closest("input, textarea, .tabs, [role=listbox]") ? { y: t.clientY, at: t.clientY, t: e.timeStamp, v: 0 } : null
+    from = phone() && e.touches.length === 1 && !target.closest("input, textarea, .tabs, [role=listbox]") ? { y: t.clientY, at: t.clientY, track: [] } : null
     pulling = false
   }, { passive: true })
   sheet.addEventListener("touchmove", e => {
@@ -63,32 +68,20 @@ export function drawer(scrim: HTMLElement, shut: () => void): () => void {
     }
     e.preventDefault()
     const dy = t.clientY - from.y, h = sheet.offsetHeight
-    from.v = (t.clientY - from.at) / Math.max(1, e.timeStamp - from.t)
-    from.at = t.clientY, from.t = e.timeStamp
+    from.track.push({ y: t.clientY, t: e.timeStamp })
+    while (e.timeStamp - from.track[0].t > 100) from.track.shift()
     place(dy >= 0 ? dy : -h * 0.08 * (1 - 1 / (1 + (-dy / h) * 3))) // up: rubber band, at most 8% of the height
   }, { passive: false })
-  const end = () => {
+  // end lets go at the finger's speed (px/ms, + is down); a finger held still 60 ms before it has none.
+  const end = (e: TouchEvent) => {
     if (!from || !pulling) return void (from = null)
-    const v = from.v
+    const k = from.track, a = k[0], b = k[k.length - 1]
+    const v = b && e.timeStamp - b.t < 60 && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0
     from = null, pulling = false
-    if (y > sheet.offsetHeight * 0.3 || (v > 0.5 && y > 20)) down(v)
+    if (v > 0.4 || (v >= -0.4 && y > sheet.offsetHeight * 0.3)) down(v)
     else back(v)
   }
   sheet.addEventListener("touchend", end)
   sheet.addEventListener("touchcancel", end)
   return () => down()
-}
-
-// haptic taps the phone once. iOS Safari has no navigator.vibrate, but since iOS 18 a switch
-// that flips gives a light tap: a hidden one, flipped through its label.
-export function haptic() {
-  if (navigator.vibrate) return void navigator.vibrate(10)
-  const label = document.createElement("label"), box = document.createElement("input")
-  box.type = "checkbox"
-  box.setAttribute("switch", "")
-  label.append(box)
-  label.style.display = "none"
-  document.body.append(label)
-  label.click()
-  label.remove()
 }
