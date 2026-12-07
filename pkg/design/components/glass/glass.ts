@@ -214,7 +214,7 @@ export class GlassHost extends HTMLElement {
       }
       const sr = this.getBoundingClientRect();
       region = [1e9, 1e9, -1e9, -1e9];
-      const blurs: [number, number, number, number, number][] = [];
+      const blurs: number[][] = [];
       const k = tier === "a" ? 1 : W / (this.clientWidth * d); // texels per canvas px (tier M media may be finer or coarser)
       gl.forEach((el, i) => {
         const r = el.getBoundingClientRect();
@@ -227,7 +227,9 @@ export class GlassHost extends HTMLElement {
         glassFloats(floats, i * FLOATS, r.left - sr.left, r.top - sr.top, lk, d,
           [ox, oy, cw * Wp / W, ch * Hp / H], Math.log2(k));
         const sb = floats[i * FLOATS + SB]!; // broad sigma px, > 0 when the glass has a broad lobe
-        if (sb > 0) { const e = 3 * sb + reach(lk.P) * d; blurs.push([i, ((ox - e) * k) / 8, ((oy - e) * k) / 8, ((ox + r.width * d + e) * k) / 8, ((oy + r.height * d + e) * k) / 8]); }
+        // The glass reads the broad lobe only inside its own outline (+ the outside line, + 2 texels of filtering);
+        // the H pass also fills 3 sigma above and below for the V taps.
+        if (sb > 0) { const e = 1.5 * d + 2 + 16 / k; blurs.push([i, sb, ((ox - e) * k) / 8, ((oy - e) * k) / 8, ((ox + r.width * d + e) * k) / 8, ((oy + r.height * d + e) * k) / 8, 3 * Math.max(sb / 8, 0.5)]); } // V tap reach in level-3 texels, as blur1 computes it
       });
       // media() reads levels floor(l - 1) and the next one (l = finest + frost level); the broad lobe reads level 3.
       top = 1;
@@ -259,19 +261,24 @@ export class GlassHost extends HTMLElement {
       if (doMips) { if (!contentChanged) region = [-1e9, -1e9, 1e9, 1e9]; mipped = region.slice(); mippedTop = top; mips(enc, !!timed); } // full redo covers any region, also one that starts left of / above the texture (glass near the edge)
       // Broad lobe at 1/8 res: one H pass (level 3 -> tmp) and one V pass (tmp -> broad), a scissored draw per glass.
       // Skipped when neither the page nor any blur rect changed: broadB still holds the result.
-      const rects = blurs.map(([i, a, b, c, e]) => [i, Math.max(0, Math.floor(a)), Math.max(0, Math.floor(b)), Math.min(Wp >> 3, Math.ceil(c)), Math.min(Hp >> 3, Math.ceil(e))]).filter((q) => q[3]! > q[1]! && q[4]! > q[2]!);
+      const rects = blurs.map(([i, sb, a, b, c, e, v]) => [i!, sb!, Math.max(0, Math.floor(a!)), Math.max(0, Math.floor(b!)), Math.min(Wp >> 3, Math.ceil(c!)), Math.min(Hp >> 3, Math.ceil(e!)), Math.ceil(v!)]).filter((q) => q[4]! > q[2]! && q[5]! > q[3]!);
       const blurKey = rects.join(";"), doBlur = rects.length > 0 && (contentChanged || doMips || blurKey !== lastBlur);
       const hv = stats.hv; if (LG_STATS) hv.paints++;
       if (doBlur) { // why the H/V frost passes ran (perf: static redraws should not count here)
         if (LG_STATS) { hv.runs++; if (contentChanged) hv.content++; else if (doMips) hv.mips++; else { hv.key++; hv.lastKey = lastBlur + " -> " + blurKey; } }
         lastBlur = blurKey;
-        [[tmpB!, pBlurH, bgBlurH], [broadB!, pBlurV, bgBlurV]].forEach(([t, pl, g], j) => {
+        // One H+V pair per broad sigma: tmp is shared, so a glass with another sigma must not overwrite rows a V pass still reads.
+        [...new Set(rects.map((q) => q[1]))].forEach((sb, gi) => [[tmpB!, pBlurH, bgBlurH], [broadB!, pBlurV, bgBlurV]].forEach(([t, pl, g], j) => {
           const p = enc.beginRenderPass({ colorAttachments: [{ view: (t as GPUTexture).createView(), loadOp: "load", storeOp: "store" }],
-            ...(timed && !doMips && j === 0 ? { timestampWrites: { querySet: qs!, beginningOfPassWriteIndex: 1 } } : {}) });
+            ...(timed && !doMips && gi === 0 && j === 0 ? { timestampWrites: { querySet: qs!, beginningOfPassWriteIndex: 1 } } : {}) });
           p.setPipeline(pl as GPURenderPipeline); p.setBindGroup(0, g as GPUBindGroup);
-          for (const [i, x0, y0, x1, y1] of rects) { p.setScissorRect(x0!, y0!, x1! - x0!, y1! - y0!); p.draw(4, 1, 0, i!); }
+          for (const [i, s2, x0, y0, x1, y1, v] of rects) {
+            if (s2 !== sb) continue;
+            const ya = j === 0 ? Math.max(0, y0! - v!) : y0!, yb = j === 0 ? Math.min(Hp >> 3, y1! + v!) : y1!;
+            p.setScissorRect(x0!, ya, x1! - x0!, yb - ya); p.draw(4, 1, 0, i!);
+          }
           p.end();
-        });
+        }));
       }
       const pass = enc.beginRenderPass({
         colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }],
