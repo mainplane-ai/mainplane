@@ -31,8 +31,12 @@
 .segmented.lg > button + button::before { top: 4px; bottom: 4px; left: -.5px; }
 .segmented.in-toolbar {
   --h: 36px; --in: 4px; --px: 12px; --thumb: var(--color-fill-pressed); --thumb-ink: var(--color-text);
-  gap: 0; background: var(--color-floating); box-shadow: inset 0 0 0 1px var(--color-floating-edge), var(--shadow-1);
+  gap: 0; isolation: isolate; background: var(--glass-fill); box-shadow: var(--glass-drop);
 }
+/* In a toolbar it is a glass capsule (glass.css; the class cannot go on it from here). */
+.segmented.in-toolbar::before, .segmented.in-toolbar::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; corner-shape: inherit; pointer-events: none; }
+.segmented.in-toolbar::before { -webkit-backdrop-filter: var(--glass-2); backdrop-filter: var(--glass-2); opacity: var(--glass-w); }
+.segmented.in-toolbar::after { -webkit-backdrop-filter: var(--glass-1); backdrop-filter: var(--glass-1); box-shadow: var(--glass-ring); }
 .segmented.in-toolbar > button { min-width: 36px; }
 .segmented.in-toolbar > button:has(> mp-icon:only-child) { padding: 0 8px; }
 .segmented.in-toolbar > button mp-icon { --icon-size: 18px; }

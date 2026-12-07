@@ -14,10 +14,10 @@
   background: var(--knob); box-shadow: var(--knob-shadow); transition: transform var(--duration-fast) var(--ease-spring), background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 .slider::-moz-range-thumb { width: var(--kw); height: var(--kh); border: 0; border-radius: var(--radius-full); background: var(--knob); box-shadow: var(--knob-shadow); transition: transform var(--duration-fast) var(--ease-spring); }
-/* Pressed (measured) */
+/* Pressed (measured): the knob grows into a clear glass lens (glass.css) */
 .slider:active:not(:disabled) { --fill: light-dark(color-mix(in srgb, var(--color-text) 68%, transparent), color-mix(in srgb, var(--color-text) 78%, transparent)); }
-.slider:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.25); background: color-mix(in srgb, var(--color-text) 6%, var(--color-surface)); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--color-text) 14%, transparent); }
-.slider:active:not(:disabled)::-moz-range-thumb { transform: scale(1.25); background: color-mix(in srgb, var(--color-text) 6%, var(--color-surface)); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--color-text) 14%, transparent); }
+.slider:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.25); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear); box-shadow: var(--glass-ring); }
+.slider:active:not(:disabled)::-moz-range-thumb { transform: scale(1.25); background: var(--glass-fill); backdrop-filter: var(--glass-clear); box-shadow: var(--glass-ring); }
 .slider:focus-visible { outline: none; }
 .slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 var(--focus-width) var(--color-focus), var(--knob-shadow); }
 .slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 var(--focus-width) var(--color-focus), var(--knob-shadow); }

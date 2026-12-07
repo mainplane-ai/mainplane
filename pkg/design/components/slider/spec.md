@@ -10,7 +10,7 @@ Fill: graphite (ink at 56%, paper at 62% in dark), not the accent (blue is for "
 
 ## Choices
 - Chosen: Graphite fill (ink at 56%, paper at 62% in dark). Other option: Apple's accent fill (our blue), or full ink like the segmented thumb. (Blue is for needs you. Full ink made a 6 px bar heavier than anything near it; graphite is what macOS draws with the Graphite accent.)
-- Chosen: Pressed as measured: the knob grows 1.25x (20x16 to 25x20), drops its shadow and becomes a lens; the fill gets stronger. Our lens is solid: a faint surface tint with a hairline edge. Other option: Keep the white knob and only grow and lift it. (macOS 26 makes it a clear glass lens; no glass on the web, so the solid tint is the Reduce Transparency version of the same thing.)
+- Chosen: Pressed as measured: the knob grows 1.25x (20x16 to 25x20), drops its shadow and becomes a lens; the fill gets stronger. Our lens is the CSS clear glass (glass.css). Other option: Keep the white knob and only grow and lift it. (macOS 26 makes it a clear glass lens.)
 - Chosen: Regular and small sizes only. Other option: Apple's mini (16x12) and large (24x20) too. (Forms and sheets need two sizes; the others can come with a real use.)
 
 ## Measured
@@ -34,7 +34,7 @@ Fill: graphite (ink at 56%, paper at 62% in dark), not the accent (blue is for "
 | Disabled | fill turns gray (black 12%), knob unchanged, full opacity | whole control at 40% | fill ink 16%, knob unchanged |
 | Hover | none | none | none |
 | Ticks | 2x2 dots, 3 below the track, black ~25%, at knob-centre positions | none | .ticks, --steps |
-| Pressed | knob grows 20x16 to 25x20 (1.25x) into a clear lens, no shadow; fill darkens (light) / brightens (dark) | scale 1.15, white | 1.25x, solid lens (text 6% on surface, hairline edge, no shadow), fill 68% / 78% |
+| Pressed | knob grows 20x16 to 25x20 (1.25x) into a clear lens, no shadow; fill darkens (light) / brightens (dark) | scale 1.15, white | 1.25x, clear glass lens (glass.css, no shadow), fill 68% / 78% |
 | Focus | accent ring around the knob | 3 px ring on knob | same, uses the focus tokens (pending ds) |
 
 ## How the pressed state was captured
@@ -44,5 +44,5 @@ Fill: graphite (ink at 56%, paper at 62% in dark), not the accent (blue is for "
 - Focus ring follows the shared focus tokens (ds decision pending).
 
 ## More CSS notes
-- Pressed (measured): the knob grows 1.25x and turns into a clear lens with no shadow; the fill gets stronger. Our lens is solid: a faint tint of the surface with a hairline edge.
+- Pressed (measured): the knob grows 1.25x and turns into a clear lens with no shadow; the fill gets stronger. Our lens is the CSS clear glass with its ring.
 - In a form (System Settings Dock size, Display text size): end captions under the track ends, or small/large glyphs at the sides.

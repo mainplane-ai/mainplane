@@ -23,8 +23,10 @@
   background: color-mix(in srgb, #fff 95%, var(--color-surface));
 }
 .switch:active:not(:disabled) { --k-w: calc(var(--sw-kw) * 1.28); --k-h: calc((var(--sw-h) - 2 * var(--sw-i)) * 1.5); }
+/* Pressed: the knob is a clear glass lens over the track (glass.css). */
 .switch:active:not(:disabled)::before {
-  box-shadow: 0 0 0 .5px rgb(0 0 0 / .06), 0 1px 2px rgb(0 0 0 / .12), 0 3px 9px rgb(0 0 0 / .14);
+  background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear);
+  box-shadow: var(--glass-ring), 0 1px 2px rgb(0 0 0 / .12), 0 3px 9px rgb(0 0 0 / .14);
 }
 .switch:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
 .switch:disabled { background: color-mix(in srgb, var(--color-text) 5%, transparent); }

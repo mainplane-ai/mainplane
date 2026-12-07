@@ -7,11 +7,11 @@ Matched macOS 26 NSSwitch, measured at 2x on a Mac: track 2.2:1 with a capsule k
 Switch: <input type="checkbox" class="switch" role="switch">. Native input, so Space, forms and labels work.
 macOS 26 / iOS 26 geometry: track 2.2:1, capsule knob 1.6:1, inset 2 (1.5 at sm). Sizes: .sm 36x16 (System Settings rows),
 default 44x20 (macOS small), .lg 64x28 (macOS large = iOS). No hover change (Apple has none). Pressed: the knob swells
-past the track from its outer edge (solid, not the glass lens). Disabled fades the track only; the knob stays solid.
+past the track from its outer edge and turns into a clear glass lens over the track (glass.css). Disabled fades the track only; the knob stays solid.
 
 ## Choices
 - Chosen: Default 44x20, the Settings 36x16 as .sm for dense rows, 64x28 as .lg for touch. Other option: Default 36x16 like System Settings. (Our body text is 14 px (Settings is 13 pt) and the web needs a larger hit area; all three are real Apple sizes.)
-- Chosen: Pressed knob stays solid white and swells. Other option: Apple's clear lens knob that shows the track through it. (No glass on the web. Geometry is Apple's.)
+- Chosen: Pressed knob swells into Apple's clear lens that shows the track through it (the CSS clear glass). Other option: A solid white knob that only swells. (Geometry and material are Apple's.)
 
 ## Measured
 ## Measured (macOS 26.6 NSSwitch on a Mac at 2x, pt)
@@ -44,4 +44,4 @@ past the track from its outer edge (solid, not the glass lens). Disabled fades t
 
 ## Open
 - Focus ring: tokens give 3 px with 1 px offset; Apple has offset 0. Waiting for the ds focus decision (HOLD).
-- Pressed lens: we keep a solid knob (no glass). If the reviewer wants the lens feel, a 15% transparent knob would show the track through it.
+- Pressed lens: the CSS clear glass (glass.css --glass-clear and its ring); Reduce Transparency gives it the solid floating fill.

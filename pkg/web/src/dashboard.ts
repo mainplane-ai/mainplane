@@ -152,8 +152,9 @@ function lightbox(b: ImageBitmap, alt: string) {
   pic.getContext("bitmaprenderer")!.transferFromImageBitmap(b)
   const close = () => { box.remove(); removeEventListener("keydown", esc) }
   const esc = (e: KeyboardEvent) => { if (e.key === "Escape") close() }
-  const x = h("button", { className: "btn icon", ariaLabel: "Close", onclick: close }, icon("close"))
+  const x = h("button", { className: "btn icon glass", ariaLabel: "Close", onclick: close }, icon("close"))
   const box = h("div", { className: "lightbox", role: "dialog", ariaModal: "true", ariaLabel: alt || "Picture", onclick: e => e.target !== pic && close() }, pic, x)
+  box.dataset.theme = "dark" // the close glass is dark glass over the dark backdrop (Photos)
   box.classList.toggle("tall", pic.height > 3 * pic.width) // taller than a phone's screen: a page, which shown whole is too small to read
   addEventListener("keydown", esc)
   document.body.append(box)

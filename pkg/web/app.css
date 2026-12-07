@@ -206,7 +206,12 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .list.side > .row, .pin { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none } /* a long press opens the project's menu, not the link's */
   /* A project's title opened (Slack iPhone, his sketch): a larger glass island over the toolbar, its views as rows (the one shown filled), then Pin and Delete. */
   .island-scrim { position: fixed; inset: 0; z-index: var(--z-sheet) }
-  .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round; background: color-mix(in srgb, var(--color-floating) 80%, transparent); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--shadow-4), inset 0 0 0 .5px var(--color-floating-edge) }
+  .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round }
+  /* Glass at the fitted numbers of a large glass (params.ts, short side 200: frost 6 px tight + 19 px broad as one 14 px blur), on the panel itself:
+     its open animation clips it (clip-path), and a clip makes it a backdrop root, so glass.css's ::before/::after would frost nothing. */
+  .island-panel { --island-glass: blur(14px) contrast(.3079) brightness(1.5744) saturate(2.051); background: var(--glass-fill); -webkit-backdrop-filter: var(--island-glass); backdrop-filter: var(--island-glass); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .119) }
+  [data-theme="dark"] .island-panel { --island-glass: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .178) }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .island-panel { --island-glass: blur(14px) contrast(.3693) brightness(.7785) saturate(3.399); box-shadow: var(--glass-ring), 0 8px 17px rgb(0 0 0 / .178) } }
   .island-head { all: unset; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 4px 6px }
   .island-head > .avatar { width: 32px; height: 32px; margin: 0; font-size: 13px }
   .island-head > .title { flex: 1; min-width: 0; display: grid }
@@ -319,7 +324,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .lightbox { position: fixed; inset: 0; z-index: var(--z-sheet); display: grid; grid-template: 100% / 100%; overflow: auto; overscroll-behavior: contain; padding: 56px 24px 24px; box-sizing: border-box; background: rgb(0 0 0 / .86); animation: mp-fade var(--duration-fast) var(--ease-standard) }
 .lightbox > canvas { margin: auto; max-width: 100%; max-height: 100%; border-radius: 12px; corner-shape: round }
 .lightbox.tall > canvas { max-height: none }
-.lightbox > .btn { position: fixed; top: 12px; right: 12px; --h: 40px; width: 40px; justify-content: center; border-radius: 50%; corner-shape: round; background: rgb(255 255 255 / .16); color: #fff; backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6) }
+.lightbox > .btn { position: fixed; top: 12px; right: 12px; --h: 40px; width: 40px; justify-content: center; border-radius: 50%; corner-shape: round } /* .glass, dark (dashboard.ts) */
 @media (max-width: 700px) { .lightbox { padding: 72px 0 24px } .lightbox > canvas { border-radius: 0 } .lightbox > .btn { top: 16px; right: auto; left: 16px; --h: 44px; width: 44px } }
 
 /* Software Update (iOS): the app's icon by its name, the notes' start until Learn more */
