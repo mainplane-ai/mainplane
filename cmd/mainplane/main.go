@@ -94,7 +94,7 @@ func main() {
 		logIn(os.Args[2])
 	case "status":
 		status(os.Args[2:])
-	case "version":
+	case "version", "--version", "-v":
 		if len(os.Args) != 2 {
 			usage()
 		}
