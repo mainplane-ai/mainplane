@@ -12,6 +12,9 @@
 @media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --color-frosted: var(--color-floating); --frosted-blur: 0px; --frosted-saturate: 100%; } }
 [data-transparency="reduced"], [data-transparency="reduced"] [data-theme] { --color-frosted: var(--color-floating); --frosted-blur: 0px; --frosted-saturate: 100%; }
 
+/* iOS text autosizing off: after a relayout at another width (a home screen app coming back) it enlarged paragraphs and kept them so. */
+:root { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 /* Reduce Motion keeps fades and drops movement: components multiply distances by --motion. */
 :root { --motion: 1; }
 @media (prefers-reduced-motion: reduce) { :root { --motion: 0; --ease-spring: var(--ease-standard); --ease-spring-bouncy: var(--ease-standard); } }

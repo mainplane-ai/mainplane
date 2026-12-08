@@ -90,10 +90,12 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   log.append(thread)
   // The chat stays at its end, as in Messages: what is sent, what comes, the typing bubble, a picture that loads.
   // It stays where it is while the user has scrolled up to read.
-  let end = true
+  // A scroll is measured against the size the observer last handled: a frame runs scroll events before the observer,
+  // and against a chat that has just grown (new records, a relayout) the end would read as scrolled up and stop following.
+  let end = true, seen = [0, 0]
   const toEnd = () => (log.scrollTop = log.scrollHeight)
-  log.addEventListener("scroll", () => (end = log.scrollHeight - log.scrollTop - log.clientHeight < 40), { passive: true })
-  const keep = new ResizeObserver(() => end && toEnd())
+  log.addEventListener("scroll", () => (end = seen[0] - log.scrollTop - seen[1] < 40), { passive: true })
+  const keep = new ResizeObserver(() => { if (end) toEnd(); seen = [log.scrollHeight, log.clientHeight] })
   keep.observe(thread, { box: "border-box" }) // border-box: the composer growing pads the thread
   keep.observe(log) // a phone's keyboard coming up makes the chat shorter
   // A call and its result may come in different pages: a result whose call is not drawn yet waits for it.
