@@ -2,6 +2,15 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.8
+
+- Harness: a reply that a provider refuses for safety ends the session. The calls of that step still run and are recorded. A plain session then fails with an error. An agent continues in a new session, which is told that the last reply was refused
+- Command line: `mainplane --version` and `mainplane -v` print the version
+- Install: when the harness port is in use, `install.sh server` fails with the name and pid of the program that holds it, and says where to set another port
+- macOS: `Mainplane.app` and its directories are readable by every user, also when the installing shell has `umask 077`
+- Releases: a tag pushed again never replaces the files of a version that is already released
+- Web interface: the composer has no band under it, and its field and + button use the new glass of the design system, matched to Messages. The update dot is a badge after the Update label and on the corner of the gear. On iPhone, the home-screen app no longer enlarges text, and the chat stays at its end after the app comes back
+- Design system: a `glass` component for controls over content, plain CSS in every browser and a WebGPU shader inside `<mp-glass-host>`
 ## v0.6.7
 
 - Web interface: a phone sheet let go follows the flick and does not bounce past its place. A long press marks no row and gives no haptic
