@@ -419,7 +419,7 @@ func taken(addr string) error {
 	for _, a := range []string{addr, ":" + port} {
 		ln, err := net.Listen("tcp", a)
 		if err != nil {
-			return fmt.Errorf("port %s is in use%s, so the harness cannot listen on %s: stop that program, or set \"http\" in %s to a free loopback port and install again", port, holder(port), addr, Conf)
+			return fmt.Errorf("the harness cannot listen on %s: %w%s; stop the program on port %s, or set \"http\" in %s to a free loopback port and install again", addr, err, holder(port), port, Conf)
 		}
 		if err := ln.Close(); err != nil {
 			return err
