@@ -2,6 +2,11 @@ name: release
 on:
   push:
     tags: ["v*"]
+# One run per tag at a time: a tag pushed again waits for the run before it,
+# then stops at the R2 upload, which never replaces a released version's files.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 permissions:
   contents: read
 env:
@@ -201,7 +206,7 @@ jobs:
           for f in dist/*; do
             ct=application/octet-stream
             case $f in *.sh | *.ps1 | *.md | */SHA256SUMS | */THIRD_PARTY_NOTICES) ct="text/plain; charset=utf-8" ;; esac
-            curl -fsS --aws-sigv4 aws:amz:auto:s3 --user "$id:$secret" -H "Content-Type: $ct" -T "$f" "https://$ACCOUNT.r2.cloudflarestorage.com/$BUCKET/$TAG/${f#dist/}"
+            curl -fsS --aws-sigv4 aws:amz:auto:s3 --user "$id:$secret" -H "Content-Type: $ct" -H "If-None-Match: *" -T "$f" "https://$ACCOUNT.r2.cloudflarestorage.com/$BUCKET/$TAG/${f#dist/}"
           done
           cur=$(curl -fsS https://dl.mainplane.ai/latest || true)
           if [[ $TAG != *-rc.* && $(printf '%s\n' "$cur" "$TAG" | sort -V | tail -1) == "$TAG" ]]; then
