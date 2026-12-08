@@ -301,7 +301,7 @@ func Harness(ctx context.Context, path string) error {
 	// $MAINPLANE_URL as it starts waits for Serve, and is not refused.
 	ln, err := net.Listen("tcp", c.HTTP)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (\"http\" in %s)", err, path)
 	}
 	am, err := apps.New(ctx, h, dir, k, pointer.Encode(k), "http://"+c.HTTP)
 	if err != nil {

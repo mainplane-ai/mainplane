@@ -398,9 +398,53 @@ func answers(addr string) error {
 			return nil
 		}
 		if time.Now().After(end) {
+			if err := taken(addr); err != nil {
+				return err
+			}
 			return fmt.Errorf("the harness service started but did not answer at %s in %s; its log says why", url, startWait)
 		}
 	}
+}
+
+// taken says which program holds addr's port when the harness cannot listen
+// there, so install fails naming it rather than with a harness that never
+// answers. The port on every address is tried too: macOS lets root, who
+// installs, listen on 127.0.0.1 over another user's program on all addresses,
+// though it refuses the harness, which runs as the operator.
+func taken(addr string) error {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	for _, a := range []string{addr, ":" + port} {
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			return fmt.Errorf("the harness cannot listen on %s: %w%s; stop the program on port %s, or set \"http\" in %s to a free loopback port and install again", addr, err, holder(port), port, Conf)
+		}
+		if err := ln.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// holder is " by <command> (pid <pid>)" for the program listening on port,
+// where lsof is there to say, else empty.
+func holder(port string) string {
+	out, _ := exec.Command("lsof", "-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-Fpc").Output()
+	var pid, cmd string
+	for _, l := range strings.Split(string(out), "\n") {
+		switch {
+		case pid == "" && strings.HasPrefix(l, "p"):
+			pid = l[1:]
+		case cmd == "" && strings.HasPrefix(l, "c"):
+			cmd = l[1:]
+		}
+	}
+	if pid == "" {
+		return ""
+	}
+	return fmt.Sprintf(" by %s (pid %s)", cmd, pid)
 }
 
 // place copies this binary to bin through a new file and renames. The old one
