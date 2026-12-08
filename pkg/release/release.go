@@ -142,6 +142,16 @@ func InstallApp(app, v string) error {
 			return fmt.Errorf("release %s: %s: %w", v, name, err)
 		}
 	}
+	// MkdirAll's modes are narrowed by root's umask, and every user runs the
+	// bundle.
+	if err := filepath.WalkDir(app+".new", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		return os.Chmod(p, 0o755)
+	}); err != nil {
+		return err
+	}
 	if err := says(filepath.Join(app+".new", "Contents", "MacOS", "mainplane"), v, name); err != nil {
 		return err
 	}
@@ -155,7 +165,7 @@ func InstallApp(app, v string) error {
 }
 
 // unzip writes f under dir with its mode, set apart from the write, which
-// root's umask would narrow.
+// root's umask would narrow. InstallApp sets the modes of the directories.
 func unzip(f *zip.File, dir string) error {
 	if !filepath.IsLocal(f.Name) {
 		return fmt.Errorf("%s is outside the bundle", f.Name)
