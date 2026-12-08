@@ -97,6 +97,13 @@ main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
 main > .composer { --glass-1: blur(1.6px) contrast(.1694) brightness(1.9554) saturate(1.4356) }
 [data-theme="dark"] main > .composer { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) main > .composer { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } }
+[data-theme="dark"] :is(.down, .peek) { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } /* the composer dark map: macOS 26 pills */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.down, .peek) { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } }
+/* The light sheet frosts the scrim: lifted to the macOS sheet (with --glass-panel none the filter is invalid, so none). */
+.sheet.glass-panel::before { -webkit-backdrop-filter: var(--glass-panel) var(--sheet-lift, brightness(1)); backdrop-filter: var(--glass-panel) var(--sheet-lift, brightness(1)) }
+:root, [data-theme="light"] { --sheet-lift: brightness(1.1467) }
+[data-theme="dark"] { --sheet-lift: brightness(1) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sheet-lift: brightness(1) } }
 main > .composer textarea::placeholder { color: light-dark(rgb(60 60 67 / .3), rgb(235 235 245 / .3)) }
 /* Files dragged over a chat: the view is the drop target, over the frame of a dashboard too (composer.ts). */
 main.dropping::after { content: "Drop files to add them"; position: absolute; inset: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--color-accent); border-radius: var(--radius-10); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); color: var(--color-accent); font-weight: 600 }
@@ -210,7 +217,10 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .island-scrim { position: fixed; inset: 0; z-index: var(--z-sheet) }
   .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round }
   /* Panel glass on the panel itself, not on ::before: its open animation clips it (clip-path), which makes it a backdrop root. */
-  .island-panel { background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-panel); backdrop-filter: var(--glass-panel); box-shadow: var(--glass-ring), var(--glass-panel-drop) }
+  /* The iOS fit, brighter than the macOS panel numbers (a lift on top: with --glass-panel none the filter is invalid, so none). */
+  .island-panel { --lift: brightness(1.0496); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-panel) var(--lift); backdrop-filter: var(--glass-panel) var(--lift); box-shadow: var(--glass-ring), var(--glass-panel-drop) }
+  [data-theme="dark"] .island-panel { --lift: brightness(2.1329) }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .island-panel { --lift: brightness(2.1329) } }
   .island-head { all: unset; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 4px 6px }
   .island-head > .avatar { width: 32px; height: 32px; margin: 0; font-size: 13px }
   .island-head > .title { flex: 1; min-width: 0; display: grid }

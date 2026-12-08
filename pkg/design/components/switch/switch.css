@@ -25,7 +25,7 @@
 .switch:active:not(:disabled) { --k-w: calc(var(--sw-kw) * 1.28); --k-h: calc((var(--sw-h) - 2 * var(--sw-i)) * 1.5); }
 /* Pressed: the knob is a clear glass lens over the track (glass.css). */
 .switch:active:not(:disabled)::before {
-  background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-clear); backdrop-filter: var(--glass-clear);
+  background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-lens); backdrop-filter: var(--glass-lens);
   box-shadow: var(--glass-ring), 0 1px 2px rgb(0 0 0 / .12), 0 3px 9px rgb(0 0 0 / .14);
 }
 .switch:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
