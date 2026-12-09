@@ -5,3 +5,7 @@
 .env
 /working_dir/
 *.syso
+
+# Written by install/readme.py from README.md in the release packages job
+/install/npm/README.md
+/install/pypi/README.md

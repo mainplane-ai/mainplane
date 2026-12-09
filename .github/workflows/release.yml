@@ -248,6 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$TAG" -p SHA256SUMS
+          python3 install/readme.py
           cp SHA256SUMS install/npm/
           cp SHA256SUMS install/pypi/mainplane/
           (cd install/npm && npm version --no-git-tag-version "${TAG#v}" && { npm view "mainplane@${TAG#v}" version >/dev/null 2>&1 || npm publish --provenance --access public; })
