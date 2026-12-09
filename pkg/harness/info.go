@@ -33,12 +33,26 @@ func (h *Harness) Info(id string) (api.Info, error) {
 	if err != nil {
 		return api.Info{}, err
 	}
+	info, err := infoOf(id, h.status(id, chain), chain)
+	if err != nil {
+		return api.Info{}, err
+	}
+	h.lockIndex()
+	if !h.gone[id] { // a read that began before a delete does not bring it back
+		h.index[id] = info
+	}
+	h.imu.Unlock()
+	return info, nil
+}
+
+// infoOf is what a session's records say of it, with st its status.
+func infoOf(id string, st statefile.Status, chain []statefile.Record) (api.Info, error) {
 	conf, err := config(chain)
 	if err != nil {
 		return api.Info{}, err
 	}
 	tip := chain[len(chain)-1]
-	info := api.Info{ID: id, Via: chain[0].Via, Status: h.status(id, chain), Config: conf, Created: chain[0].Time, N: tip.N, ContextUsed: statefile.ContextUsed(chain)}
+	info := api.Info{ID: id, Via: chain[0].Via, Status: st, Config: conf, Created: chain[0].Time, N: tip.N, ContextUsed: statefile.ContextUsed(chain)}
 	for _, r := range chain {
 		if r.Kind == statefile.Name {
 			info.Name = string(r.Body)
@@ -55,11 +69,6 @@ func (h *Harness) Info(id string) (api.Info, error) {
 			info.Cache = c
 		}
 	}
-	h.lockIndex()
-	if !h.gone[id] { // a read that began before a delete does not bring it back
-		h.index[id] = info
-	}
-	h.imu.Unlock()
 	return info, nil
 }
 

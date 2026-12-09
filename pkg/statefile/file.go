@@ -20,6 +20,31 @@ func Read(path string) ([]Record, error) {
 	return recs, err
 }
 
+// ReadN returns every whole record in the first size bytes of r: what Read
+// returns of the file at that size. Fewer bytes than size is an error.
+func ReadN(r io.Reader, size int64) ([]Record, error) {
+	lr := &io.LimitedReader{R: r, N: size}
+	br := bufio.NewReader(lr)
+	var recs []Record
+	for {
+		rec, err := Decode(br)
+		if errors.Is(err, io.EOF) || errors.Is(err, ErrTorn) {
+			// Decode reads a failed read as torn: the rest must read.
+			if _, err := io.Copy(io.Discard, lr); err != nil {
+				return nil, err
+			}
+			if lr.N != 0 {
+				return nil, fmt.Errorf("the file ends %d bytes before size %d", lr.N, size)
+			}
+			return recs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		recs = append(recs, rec)
+	}
+}
+
 // scan reads records until EOF or a torn record and returns them with the
 // byte offset where the first unreadable record begins.
 func scan(f *os.File) ([]Record, int64, error) {

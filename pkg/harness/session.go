@@ -483,84 +483,95 @@ func (h *Harness) killAll(ctx context.Context, id string, chain []statefile.Reco
 	}
 }
 
-// Resume kicks every session that needs a step. This is the open-files index,
-// rebuilt from the tips on start; a failed session waits for a run or a
-// message. A file that does not read is logged and left out, not a reason to
-// stay down. Each session it kicks gets a note of the restart, and of the
-// update when its last step was by another version; its steps wait a while
-// for its workers to dial back in.
+// Resume kicks every session that needs a step, and tells each session of
+// its lost jobs. The index of sessions is rebuilt on start from one read
+// of every file the restart cache does not prove unchanged. A failed session
+// waits for a run or a message. A file that does not read is logged and left
+// out, not a reason to stay down. Each session it kicks gets a note of the
+// restart, and of the update when its last step was by another version; its
+// steps wait a while for its workers to dial back in.
 func (h *Harness) Resume(ctx context.Context) error {
 	now := time.Now()
 	h.rejoined = now.Add(rejoin)
 	if err := h.LoadAgents(); err != nil {
 		return err
 	}
-	ids, err := h.Sessions.List()
+	h.cmu.Lock()
+	ids, err := h.refresh(h.loadCache())
+	entries := h.entries
+	h.cmu.Unlock()
 	if err != nil {
 		return err
 	}
+	h.lockIndex()
+	for id, e := range entries {
+		h.index[id] = e.Info
+	}
+	h.imu.Unlock()
 	for _, id := range ids {
-		info, err := h.Info(id)
-		if err != nil {
-			log.Printf("session %s: %v", id, err)
+		e, ok := entries[id]
+		if !ok || e.Info.Status != statefile.StatusOpen && e.Info.Status != statefile.StatusInterrupted {
 			continue
 		}
-		if info.Status == statefile.StatusOpen || info.Status == statefile.StatusInterrupted {
-			chain, err := h.Sessions.Load(id)
-			if err != nil {
-				log.Printf("session %s: %v", id, err)
-				continue
-			}
-			update := ""
-			if last := statefile.LastStep(chain); last != nil && last.Harness != "" && last.Harness != version.V {
-				update = fmt.Sprintf(" for the update %s -> %s", last.Harness, version.V)
-			}
-			if err := h.note(h.session(id), id, system("harness", fmt.Sprintf("The harness restarted at %s%s. Steps and calls in flight were cut. Workers reconnect by themselves.", now.UTC().Format(time.RFC3339), update))); err != nil {
-				log.Printf("session %s: %v", id, err)
-			}
-			h.Kick(ctx, id)
+		update := ""
+		if e.Harness != "" && e.Harness != version.V {
+			update = fmt.Sprintf(" for the update %s -> %s", e.Harness, version.V)
 		}
+		if err := h.note(h.session(id), id, system("harness", fmt.Sprintf("The harness restarted at %s%s. Steps and calls in flight were cut. Workers reconnect by themselves.", now.UTC().Format(time.RFC3339), update))); err != nil {
+			log.Printf("session %s: %v", id, err)
+		}
+		h.Kick(ctx, id)
 	}
-	go h.lostJobs(ids)
+	go func() {
+		for _, id := range ids {
+			for _, r := range entries[id].Jobs {
+				n := system("job", fmt.Sprintf("[%s: the harness restarted, so it lost contact. It may or may not still be running: check the pid and the log, whose last line is [exit N] once it ended]", r.Body))
+				n.IdempotencyKey = r.For
+				if err := h.note(h.session(id), id, n); err != nil {
+					log.Printf("session %s: job %s: %v", id, r.For, err)
+				}
+			}
+		}
+		t := time.NewTicker(cacheEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				h.SaveCache()
+			}
+		}
+	}()
 	return nil
 }
 
-// lostJobs tells each session of the jobs a harness before this one started
-// and never heard the end of: their calls ended with that harness, so no
-// message will come. Each gets a system record from job, keyed by its call's
+// lost is the results of the jobs a harness before this one started and
+// never heard the end of: their calls ended with that harness, so no message
+// will come. Resume gives each a system record from job, keyed by its call's
 // id, which opens nothing: a restart must not wake every session that once
 // started a server.
-func (h *Harness) lostJobs(ids []string) {
-	for _, id := range ids {
-		chain, err := h.Sessions.Load(id)
-		if err != nil {
-			log.Printf("session %s: %v", id, err)
-			continue
-		}
-		background, told := map[string]bool{}, map[string]bool{}
-		for _, r := range chain {
-			var c provider.Call
-			var a args
-			switch {
-			case r.Kind == statefile.Message && r.Via == "job" || r.Kind == statefile.System && r.Source == "job":
-				told[r.IdempotencyKey] = true
-			case r.Kind == statefile.Call && json.Unmarshal(r.Body, &c) == nil && c.Name == "run" && json.Unmarshal(c.Arguments, &a) == nil:
-				background[r.ID] = a.Background
-			case r.Kind == statefile.Error && r.Via != "" || r.Kind == statefile.System && r.Source == "stop":
-				clear(background) // a stop killed every job before it
-			}
-		}
-		for _, r := range chain {
-			if r.Kind != statefile.Result || !background[r.For] || told[r.For] || !strings.HasPrefix(string(r.Body), "started job ") {
-				continue
-			}
-			n := system("job", fmt.Sprintf("[%s: the harness restarted, so it lost contact. It may or may not still be running: check the pid and the log, whose last line is [exit N] once it ended]", r.Body))
-			n.IdempotencyKey = r.For
-			if err := h.note(h.session(id), id, n); err != nil {
-				log.Printf("session %s: job %s: %v", id, r.For, err)
-			}
+func lost(chain []statefile.Record) []statefile.Record {
+	background, told := map[string]bool{}, map[string]bool{}
+	for _, r := range chain {
+		var c provider.Call
+		var a args
+		switch {
+		case r.Kind == statefile.Message && r.Via == "job" || r.Kind == statefile.System && r.Source == "job":
+			told[r.IdempotencyKey] = true
+		case r.Kind == statefile.Call && json.Unmarshal(r.Body, &c) == nil && c.Name == "run" && json.Unmarshal(c.Arguments, &a) == nil:
+			background[r.ID] = a.Background
+		case r.Kind == statefile.Error && r.Via != "" || r.Kind == statefile.System && r.Source == "stop":
+			clear(background) // a stop killed every job before it
 		}
 	}
+	var jobs []statefile.Record
+	for _, r := range chain {
+		if r.Kind == statefile.Result && background[r.For] && !told[r.For] && strings.HasPrefix(string(r.Body), "started job ") {
+			jobs = append(jobs, r)
+		}
+	}
+	return jobs
 }
 
 // status is the file's word, or stepping while a runner holds the session.
