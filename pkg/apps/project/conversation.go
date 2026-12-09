@@ -110,7 +110,11 @@ func blocks(ids []string, chains [][]statefile.Record, known bool) []said {
 			if rec.Kind == statefile.Message && rec.N > moved {
 				continue
 			}
-			at, when := fmt.Sprintf("%s.%d", ids[k], rec.N), rec.Time.UTC().Format("2006-01-02 15:04")
+			// add is called only for a block: a session is read again for
+			// each older one, so the other records must cost little.
+			add := func(who string) {
+				all = append(all, said{fmt.Sprintf("%s.%d", ids[k], rec.N), fmt.Sprintf("--- %s %s", rec.Time.UTC().Format("2006-01-02 15:04"), who), body(rec)})
+			}
 			switch rec.Kind {
 			case statefile.Call:
 				calls = true
@@ -121,7 +125,7 @@ func blocks(ids []string, chains [][]statefile.Record, known bool) []said {
 				if harness.Person(rec.Via) {
 					user = true
 					if known {
-						all = append(all, said{at, fmt.Sprintf("--- %s user (%s)", when, rec.Via), body(rec)})
+						add("user (" + rec.Via + ")")
 					}
 				} else if ended {
 					user = false
@@ -129,7 +133,7 @@ func blocks(ids []string, chains [][]statefile.Record, known bool) []said {
 				ended = false
 			case statefile.Text:
 				if user && known {
-					all = append(all, said{at, fmt.Sprintf("--- %s orchestrator", when), body(rec)})
+					add("orchestrator")
 				}
 			case statefile.Start, statefile.Config, statefile.System, statefile.Thinking, statefile.Result, statefile.Error, statefile.Name:
 			}
