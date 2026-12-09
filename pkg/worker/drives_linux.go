@@ -135,6 +135,7 @@ const (
 // says, and returns each drive as it is now.
 func reconcile(want Desired, op *user.User) []Drive {
 	have := serve(want.Serve, op)
+	sweepJunk(have)
 	at := mountpoints()
 	wanted := map[string]bool{}
 	for _, m := range want.Mount {
