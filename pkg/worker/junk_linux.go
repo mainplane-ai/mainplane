@@ -81,7 +81,7 @@ func removeJunk(p string) {
 	}
 	b := make([]byte, junkMax+1)
 	n, _ := r.ReadAt(b, 0)
-	r.Close()
+	_ = r.Close()
 	if !junk(b[:n]) {
 		return
 	}
@@ -89,7 +89,7 @@ func removeJunk(p string) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	lk := unix.Flock_t{Type: unix.F_WRLCK}
 	if unix.FcntlFlock(f.Fd(), unix.F_OFD_SETLK, &lk) != nil || unix.Fstat(int(f.Fd()), &now) != nil || now.Ino != st.Ino || now.Ctim != st.Ctim {
 		return
@@ -118,12 +118,12 @@ func junk(b []byte) bool {
 			return false
 		}
 		v := b[off : off+size]
-		switch {
-		case id == 2: // resource fork
-			if size != 0 && !(size == 286 && bytes.Contains(v, []byte("This resource fork intentionally left blank"))) {
+		switch id {
+		case 2: // resource fork
+			if size != 0 && (size != 286 || !bytes.Contains(v, []byte("This resource fork intentionally left blank"))) {
 				return false
 			}
-		case id == 9: // Finder info, then the attributes
+		case 9: // Finder info, then the attributes
 			if size < 32 || slices.ContainsFunc(v[:32], func(c byte) bool { return c != 0 }) || !onlyJunk(v) {
 				return false
 			}
