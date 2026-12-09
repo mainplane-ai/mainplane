@@ -250,6 +250,7 @@ func fetch(path string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.Join(err, context.Cause(ctx))
 	}
+	t.Reset(stall) // the headers are bytes too
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", url, resp.Status)
