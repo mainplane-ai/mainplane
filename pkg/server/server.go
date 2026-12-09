@@ -323,6 +323,7 @@ func Harness(ctx context.Context, path string) error {
 	if err := h.Resume(ctx); err != nil {
 		return err
 	}
+	defer h.SaveCache() // so the next start reads only what changes from here
 	log.Printf("harness: http on %s, sessions in %s, %d api keys", c.HTTP, sessions, len(t[auth.Key]))
 	errs := make(chan error, 4)
 	go func() { errs <- srv.Serve(ln) }()

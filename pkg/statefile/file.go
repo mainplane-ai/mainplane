@@ -2,6 +2,7 @@ package statefile
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,27 @@ func Read(path string) ([]Record, error) {
 	recs, _, err := scan(f)
 	_ = f.Close()
 	return recs, err
+}
+
+// ReadN returns every whole record in the first size bytes of r: what Read
+// returns of the file at that size. Fewer bytes than size is an error.
+func ReadN(r io.Reader, size int64) ([]Record, error) {
+	b := make([]byte, size)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(bytes.NewReader(b))
+	var recs []Record
+	for {
+		rec, err := Decode(br)
+		if errors.Is(err, io.EOF) || errors.Is(err, ErrTorn) {
+			return recs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		recs = append(recs, rec)
+	}
 }
 
 // scan reads records until EOF or a torn record and returns them with the
