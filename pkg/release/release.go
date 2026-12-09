@@ -6,13 +6,14 @@
 // ML-DSA-65 (FIPS 204), a signature built to resist forgery by a quantum
 // computer, and a binary trusts only the key it was built with, so it ships
 // long before one exists. The private half is the RELEASE_SIGNING_MLDSA_KEY secret that
-// release.yml signs SHA256SUMS with (see ./sign). A download gets minutes: a
-// binary is megabytes on any link.
+// release.yml signs SHA256SUMS with (see ./sign). A download may take as long
+// as it needs, but fails once no bytes arrive for a minute.
 package release
 
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
@@ -31,8 +32,7 @@ import (
 )
 
 const (
-	DL      = "https://dl.mainplane.ai/" // every release's files, install scripts included, under its version
-	timeout = 5 * time.Minute
+	DL = "https://dl.mainplane.ai/" // every release's files, install scripts included, under its version
 	// script is the latest release's install script for Linux and macOS; with
 	// .ps1, for Windows.
 	script = "https://mainplane.ai/install"
@@ -232,15 +232,39 @@ func Asides(path string) []string {
 	return m
 }
 
+// stall is how long fetch waits for the response or its next bytes. A slow
+// link still finishes; a dead one fails.
+var stall = time.Minute
+
 func fetch(path string) ([]byte, error) {
-	c := http.Client{Timeout: timeout}
-	resp, err := c.Get(DL + path)
+	url := DL + path
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	t := time.AfterFunc(stall, func() { cancel(fmt.Errorf("%s: no data for %s", url, stall)) })
+	defer t.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, errors.Join(err, context.Cause(ctx))
+	}
+	t.Reset(stall) // the headers are bytes too
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s%s: %s", DL, path, resp.Status)
+		return nil, fmt.Errorf("%s: %s", url, resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	var b bytes.Buffer
+	for p := make([]byte, 32<<10); ; {
+		n, err := resp.Body.Read(p)
+		b.Write(p[:n])
+		t.Reset(stall)
+		if err == io.EOF {
+			return b.Bytes(), nil
+		}
+		if err != nil {
+			return nil, errors.Join(err, context.Cause(ctx))
+		}
+	}
 }
