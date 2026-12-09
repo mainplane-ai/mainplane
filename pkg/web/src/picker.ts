@@ -53,7 +53,7 @@ export function picker(models: Model[], cur: Conf | undefined, last: string | nu
   more.setAttribute("aria-haspopup", "listbox")
   more.setAttribute("aria-controls", `${id}-effort`)
   more.setAttribute("aria-expanded", "false")
-  const sub = h("div", { className: "model-picker pk-sub pk-anchored", id: `${id}-effort`, role: "listbox", ariaLabel: "Effort", hidden: true })
+  const sub = h("div", { className: "model-picker pk-sub pk-anchored glass-panel", id: `${id}-effort`, role: "listbox", ariaLabel: "Effort", hidden: true })
   // drawEfforts lists the values of the chosen model; it has the row only if it has them.
   const drawEfforts = () => {
     const now = effort(chosen, params)
@@ -63,7 +63,7 @@ export function picker(models: Model[], cur: Conf | undefined, last: string | nu
   }
   drawEfforts()
   const pop = models.length
-    ? h("div", { className: "model-picker pk-anchored", id, role: "dialog", ariaLabel: "Model", hidden: true },
+    ? h("div", { className: "model-picker pk-anchored glass-panel", id, role: "dialog", ariaLabel: "Model", hidden: true },
         h("label", { className: "pk-search" }, icon("search"), input),
         h("div", { className: "pk-list", role: "listbox", id: `${id}-list`, ariaLabel: "Models" }, ...groups),
         h("div", { className: "pk-foot" }, more))

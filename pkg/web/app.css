@@ -97,6 +97,13 @@ main > .composer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
 main > .composer { --glass-1: blur(1.6px) contrast(.1694) brightness(1.9554) saturate(1.4356) }
 [data-theme="dark"] main > .composer { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) main > .composer { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } }
+[data-theme="dark"] :is(.down, .peek) { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } /* the composer dark map: macOS 26 pills */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.down, .peek) { --glass-1: blur(1.6px) contrast(.4136) brightness(.4682) saturate(2.2854) } }
+/* The light sheet frosts the scrim: lifted to the macOS sheet (with --glass-panel none the filter is invalid, so none). */
+.sheet.glass-panel::before { -webkit-backdrop-filter: var(--glass-panel) var(--sheet-lift, brightness(1)); backdrop-filter: var(--glass-panel) var(--sheet-lift, brightness(1)) }
+:root, [data-theme="light"] { --sheet-lift: brightness(1.1467) }
+[data-theme="dark"] { --sheet-lift: brightness(1) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sheet-lift: brightness(1) } }
 main > .composer textarea::placeholder { color: light-dark(rgb(60 60 67 / .3), rgb(235 235 245 / .3)) }
 /* Files dragged over a chat: the view is the drop target, over the frame of a dashboard too (composer.ts). */
 main.dropping::after { content: "Drop files to add them"; position: absolute; inset: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--color-accent); border-radius: var(--radius-10); background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg)); color: var(--color-accent); font-weight: 600 }
@@ -195,6 +202,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   body { display: block; padding: 0; position: fixed; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-h, 100%) }
   /* A phone's project list: Edit and the filter, then a large title on top; search and New float at the bottom (items/project-view-mobile). */
   body > .sidebar { position: relative; width: auto; height: 100%; box-sizing: border-box; border-radius: 0; padding: 0; background: var(--color-bg) }
+  .sheet.glass-panel { background: var(--color-bg) !important; box-shadow: none !important }
+  .sheet.glass-panel::before { display: none } /* a phone sheet fills the screen: opaque, as on iOS */
   /* The bar and search float over the list, which scrolls under them (Messages). */
   .sidebar > .scroll { height: 100%; box-sizing: border-box; padding: 52px 0 96px }
   .sidebar > .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding: 8px 16px 16px; background: var(--edge-top) }
@@ -205,7 +214,12 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .list.side > .row, .pin { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none } /* a long press opens the project's menu, not the link's */
   /* A project's title opened (Slack iPhone, his sketch): a larger glass island over the toolbar, its views as rows (the one shown filled), then Pin and Delete. */
   .island-scrim { position: fixed; inset: 0; z-index: var(--z-sheet) }
-  .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round; background: color-mix(in srgb, var(--color-floating) 80%, transparent); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--shadow-4), inset 0 0 0 .5px var(--color-floating-edge) }
+  .island-panel { position: absolute; top: 8px; left: 16px; right: 16px; display: grid; padding: 6px; border-radius: 32px; corner-shape: round }
+  /* Panel glass on the panel itself, not on ::before: its open animation clips it (clip-path), which makes it a backdrop root. */
+  /* The iOS fit, brighter than the macOS panel numbers (a lift on top: with --glass-panel none the filter is invalid, so none). */
+  .island-panel { --lift: brightness(1.0496); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-panel) var(--lift); backdrop-filter: var(--glass-panel) var(--lift); box-shadow: var(--glass-ring), var(--glass-panel-drop) }
+  [data-theme="dark"] .island-panel { --lift: brightness(2.1329) }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .island-panel { --lift: brightness(2.1329) } }
   .island-head { all: unset; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 4px 6px }
   .island-head > .avatar { width: 32px; height: 32px; margin: 0; font-size: 13px }
   .island-head > .title { flex: 1; min-width: 0; display: grid }
@@ -216,6 +230,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   .island-panel > .row mp-icon { --icon-size: 22px }
   .island-panel > .row.on { background: color-mix(in srgb, var(--color-text) 7%, transparent); font-weight: 600 }
   .island-panel > .row:active { background: color-mix(in srgb, var(--color-text) 10%, transparent) }
+  :is(.toolbar > .back, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon) { transition: scale .35s var(--ease-spring) }
+  :is(.toolbar > .back, .toolbar > button.title, .sidebar > .bar > .btn, .sidebar > .top > .btn.icon, .sheet > header > .btn.icon):active { scale: calc(1 + .1 * var(--motion)); transition-duration: .15s } /* glass grows under the finger (iOS 26) */
   .island-panel > .row.danger { color: var(--color-danger) }
   .island-panel > hr { border: 0; height: var(--hairline); margin: 6px 14px; background: var(--color-separator) }
   .sidebar .list { flex: 1 0 auto; align-content: start }
@@ -318,7 +334,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .lightbox { position: fixed; inset: 0; z-index: var(--z-sheet); display: grid; grid-template: 100% / 100%; overflow: auto; overscroll-behavior: contain; padding: 56px 24px 24px; box-sizing: border-box; background: rgb(0 0 0 / .86); animation: mp-fade var(--duration-fast) var(--ease-standard) }
 .lightbox > canvas { margin: auto; max-width: 100%; max-height: 100%; border-radius: 12px; corner-shape: round }
 .lightbox.tall > canvas { max-height: none }
-.lightbox > .btn { position: fixed; top: 12px; right: 12px; --h: 40px; width: 40px; justify-content: center; border-radius: 50%; corner-shape: round; background: rgb(255 255 255 / .16); color: #fff; backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6) }
+.lightbox > .btn { position: fixed; top: 12px; right: 12px; --h: 40px; width: 40px; justify-content: center; border-radius: 50%; corner-shape: round } /* .glass, dark (dashboard.ts) */
 @media (max-width: 700px) { .lightbox { padding: 72px 0 24px } .lightbox > canvas { border-radius: 0 } .lightbox > .btn { top: 16px; right: auto; left: 16px; --h: 44px; width: 44px } }
 
 /* Software Update (iOS): the app's icon by its name, the notes' start until Learn more */
@@ -336,3 +352,6 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .form-row > .value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-2) }
 .form-row:has(> .value) > .row-main { flex: none }
 .down { position: fixed; top: 12px; left: 50%; translate: -50% 0; z-index: var(--z-sheet); padding: 6px 14px; border-radius: 16px; corner-shape: round; background: var(--color-floating); box-shadow: var(--shadow-1); color: var(--color-text-2); font: var(--text-footnote); white-space: nowrap }
+.model-picker.glass-panel .pk-label { position: static; background: none } /* no opaque sticky band inside glass */
+.sheet.glass-panel { animation-name: mp-sheet-glass } /* no fade: a fading panel is a backdrop root and shows unfrosted */
+@keyframes mp-sheet-glass { from { transform: translateY(calc(8px * var(--motion))) scale(calc(1 - .02 * var(--motion))) } }

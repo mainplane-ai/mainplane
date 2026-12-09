@@ -61,7 +61,7 @@ export async function api(path: string, o: Options = {}): Promise<Response> {
 }
 
 // down shows why the harness does not answer, on a line over the page, or takes the line away.
-const line = h("div", { className: "down", role: "status" })
+const line = h("div", { className: "down glass", role: "status" })
 function down(why: string) {
   line.textContent = why
   if (why && !line.isConnected) document.body.append(line)

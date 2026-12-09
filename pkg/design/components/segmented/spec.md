@@ -7,7 +7,7 @@ Matched macOS 26 by size, as measured: regular 24 px with a continuous 6 px corn
 Segmented control: <div class="segmented" role="radiogroup"><button role="radio" aria-checked="true">...</button>...</div>
 Shapes as macOS 26 (measured 2026-11-18, NOTES.md):
 default = regular, 24 tall, continuous corner 6, the selected segment fills the full height with the same corner (System Settings, forms, filters).
-.sm = small, 20 tall, corner 5. .lg = large, 28 tall capsule, thumb inset 2 (also the touch size). .in-toolbar = toolbar group, 36 tall capsule, thumb capsule inset 4 (Finder view switcher, Calendar).
+.sm = small, 20 tall, corner 5. .lg = large, 28 tall capsule, thumb inset 2 (also the touch size). .in-toolbar = toolbar group, 36 tall glass capsule (glass.css), thumb capsule inset 4 (Finder view switcher, Calendar).
 Selected: ink thumb with paper text (Apple puts the accent here; blue is reserved for "needs you"). Toolbar: gray thumb, as Apple.
 .fill stretches segments to the width. Icon segments: an <mp-icon> with aria-label.
 
@@ -29,7 +29,7 @@ Selected: ink thumb with paper text (Apple puts the accent here; blue is reserve
 - Thumb: full height, no inset, same corner (regular/small). Inset 2 at large, 4 in the toolbar.
 - Track: ~7.5% black (#ECECEC on white, #E4E4E4 on #F7F7F7); dark #2F2F2F on #1E1E1E -> --color-fill.
 - Selected fill: key window accent #0077F9 + white text; inactive gray (#CFCFCF light, #494949 dark). Ours: ink thumb + paper text (dark: paper thumb + ink text). Apple with Graphite accent also uses a solid neutral thumb with white text; blue is reserved for needs you.
-- Toolbar thumb: gray (#DEDEDE on the glass) -> --color-fill-pressed on --color-floating with the floating edge and shadow-1 (as toolbar .tb-group).
+- Toolbar thumb: gray (#DEDEDE on the glass) -> --color-fill-pressed on the CSS glass capsule (glass.css).
 - Text: 13 regular, label color, same weight selected and not (no width jump). Small 12 (Apple 11, too small in Red Hat Text).
 - Padding: ~10 pt each side of a label (regular); icon segment 27-28 wide.
 - Dividers: 1 pt, inset 5 pt top and bottom (13-14 of 24), #D5D5D5 / #CECECE light, #434343 dark -> --color-separator; hidden on both sides of the thumb.
