@@ -47,6 +47,7 @@ var blankFork = func() []byte {
 	copy(b[280:], []byte{0, 0x1c, 0, 0x1e, 0xff, 0xff})
 	return b
 }()
+
 var (
 	sweeping atomic.Bool
 	swept    time.Time // reconcile's alone
