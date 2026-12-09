@@ -45,7 +45,7 @@ const check = () => {
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
 const filter = h("button", { className: "btn icon ghost filter", ariaLabel: "Filter", ariaHasPopup: "menu" }, icon("filter"))
-const side = h("nav", { className: "sidebar glass-panel" },
+const side = h("nav", { className: "sidebar" },
   h("div", { className: "bar" }, gear, mark(), ...menuButton(filter, h("div", { className: "menu glass-panel", role: "menu", hidden: true }, ...filters))),
   h("div", { className: "top" }, h("label", { className: "search lg" }, icon("search"), search), h("a", { href: "/new", className: "btn icon ghost", ariaLabel: "New project" }, icon("compose"))),
   h("div", { className: "scroll" }, pins, list))

@@ -203,8 +203,8 @@ a.value.update { color: var(--color-accent); text-decoration: none }
   body { display: block; padding: 0; position: fixed; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-h, 100%) }
   /* A phone's project list: Edit and the filter, then a large title on top; search and New float at the bottom (items/project-view-mobile). */
   body > .sidebar { position: relative; width: auto; height: 100%; box-sizing: border-box; border-radius: 0; padding: 0; background: var(--color-bg) }
-  :is(body > .sidebar, .sheet).glass-panel { background: var(--color-bg) !important; box-shadow: none !important }
-  :is(body > .sidebar, .sheet).glass-panel::before { display: none } /* a phone sidebar and sheet fill the screen: opaque, as on iOS */
+  .sheet.glass-panel { background: var(--color-bg) !important; box-shadow: none !important }
+  .sheet.glass-panel::before { display: none } /* a phone sheet fills the screen: opaque, as on iOS */
   /* The bar and search float over the list, which scrolls under them (Messages). */
   .sidebar > .scroll { height: 100%; box-sizing: border-box; padding: 52px 0 96px }
   .sidebar > .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding: 8px 16px 16px; background: var(--edge-top) }
