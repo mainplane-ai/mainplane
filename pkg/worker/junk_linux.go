@@ -36,6 +36,17 @@ const (
 	junkMax   = 64 << 10 // a Mac writes 4096 bytes; more is a real resource fork or attribute
 )
 
+// blankFork is the resource fork macOS writes into every ._ file: a
+// header, a note, and an empty map.
+var blankFork = func() []byte {
+	b := make([]byte, 286)
+	head := []byte{0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x1e}
+	copy(b, head)
+	copy(b[16:], "This resource fork intentionally left blank   ")
+	copy(b[256:], head)
+	copy(b[280:], []byte{0, 0x1c, 0, 0x1e, 0xff, 0xff})
+	return b
+}()
 var (
 	sweeping atomic.Bool
 	swept    time.Time // reconcile's alone
@@ -100,7 +111,7 @@ func removeJunk(p string) {
 }
 
 // junk says whether b, an AppleDouble file as macOS writes one, holds only
-// junkXattrs: no resource fork but the blank one macOS adds, Finder info of
+// junkXattrs: no resource fork but blankFork, Finder info of
 // zeros, and no other entry.
 func junk(b []byte) bool {
 	be := binary.BigEndian
@@ -120,7 +131,7 @@ func junk(b []byte) bool {
 		v := b[off : off+size]
 		switch id {
 		case 2: // resource fork
-			if size != 0 && (size != 286 || !bytes.Contains(v, []byte("This resource fork intentionally left blank"))) {
+			if size != 0 && !bytes.Equal(v, blankFork) {
 				return false
 			}
 		case 9: // Finder info, then the attributes
