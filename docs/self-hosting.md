@@ -163,8 +163,9 @@ uninstall` removes `admin` with the harness.
 `sessions.cache` next to `sessions/` keeps what a start reads of each session
 file, so a restart reads only the files that changed. It is never the truth:
 an entry is used only while its file has the same size, times and inode. The
-harness saves it every 5 minutes and when it stops. Deleting it is safe; the
-next start then reads every file, which takes minutes with many sessions.
+harness saves it after each start, every 5 minutes, and when it stops.
+Deleting it is safe; the next start then reads every file, which takes
+minutes with many sessions.
 
 Every install prints the line that makes a machine a worker, with the
 network name and device code, and a new api key named `default`, in the lines
