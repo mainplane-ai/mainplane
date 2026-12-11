@@ -249,7 +249,7 @@ func (h *Harness) agentRoutes(ctx context.Context, mux *http.ServeMux, handle fu
 		if err != nil {
 			return err
 		}
-		return h.Stop(ctx, a.Live(), via)
+		return h.StopAgent(ctx, a, via)
 	})
 	act("DELETE "+api.AgentPath, func(r *http.Request, id, via string) error { return h.DeleteAgent(r.Context(), id, via) })
 	act("PUT "+api.AgentNamePath, func(r *http.Request, id, via string) error {
