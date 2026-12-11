@@ -505,14 +505,16 @@ func (h *Harness) SetAgentName(id, via, name string) error {
 
 // StopAgent stops every session of the agent, not only the live one: a job
 // an old session started still opens that session when it ends. A session
-// deleted since has nothing left to stop.
+// deleted since has nothing left to stop. One that fails does not keep the
+// rest from stopping.
 func (h *Harness) StopAgent(ctx context.Context, a api.Agent, via string) error {
+	var errs []error
 	for _, s := range a.Sessions {
-		if err := h.Stop(ctx, s, via); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		if err := h.Stop(ctx, s, via); !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // DeleteAgent removes the agent's file, then stops every session of it and
@@ -540,12 +542,23 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range a.Sessions { // an old session's job still opens it when it ends
+	// An old session's job still opens it when it ends, so every session is
+	// halted, and none is let go until all are.
+	var errs []error
+	var releases []func()
+	for _, s := range a.Sessions {
 		release, err := h.halt(ctx, h.session(s), via, nil)
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
+		releases = append(releases, release)
+	}
+	for _, release := range releases {
 		release()
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
 	}
 	h.Kick(context.WithoutCancel(ctx), a.Live())
 	// The agents it made go to its maker: they stay in its project, and
