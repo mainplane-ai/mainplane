@@ -14,6 +14,12 @@ if (($Token -and !$Code -and $Token -ne 'server' -and $Token -notlike 'mp_key_*'
   throw 'usage: install.ps1 [api key | <network> <device code> | join token | server [quickstart] [-NoPointer] [-NoAdmin] [-Url <url>]]'
 }
 $ProgressPreference = 'SilentlyContinue'
+# Run from the repo, this script is not stamped (the marker is split so the stamp leaves it): the
+# latest release's script, which is, installs instead.
+if ('@VERSION@' -eq '@VER' + 'SION@') {
+  & ([scriptblock]::Create((Invoke-RestMethod https://dl.mainplane.ai/install.ps1))) @PSBoundParameters
+  return
+}
 $dl = 'https://dl.mainplane.ai/@VERSION@'
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $d = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))

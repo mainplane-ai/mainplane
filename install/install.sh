@@ -39,6 +39,13 @@ cd "$t"
 fetch() {
   curl -fsSLO "$1" || { sleep 1; curl -fsSLO "$1"; } || { sleep 2; curl -fsSLO "$1"; }
 }
+# Run from the repo, this script is not stamped (the marker is split so the stamp leaves it): the
+# latest release's script, which is, installs instead.
+if [ "$v" = "@VER""SION@" ]; then
+  fetch https://dl.mainplane.ai/install.sh
+  sh install.sh "$@"
+  exit
+fi
 # The release writes its binaries' hashes in here, so this script, served from GitHub, checks what
 # dl.mainplane.ai serves.
 cat > SHA256SUMS << 'EOF'
