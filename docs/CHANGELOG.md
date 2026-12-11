@@ -2,6 +2,16 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.9
+
+- Harness: a start reads only the session files that changed since the last start, from a restart cache (`sessions.cache` next to `sessions/`). Before, a start read every session file twice, which took minutes on a large harness
+- Releases: a download for an update fails only when no bytes arrive for a minute, so a slow link can finish
+- Drives: the Linux drive server removes the `._` files that a Mac leaves on a drive when they hold only what macOS adds by itself. Each one made a Mac listing slower
+- Web interface: glass where macOS, iOS and Messages have it (sidebar, menus, popovers, sheets, chat), and solid surfaces for tool calls and logs
+- Project app: the conversation is read newest first and only as far back as it needs, so it loads faster
+- Providers: Muse Ember 1.1 replaces 1.0 as the meta default
+- npm and PyPI: the package pages show the full README and keywords
+
 ## v0.6.8
 
 - Harness: a reply that a provider refuses for safety ends the session. The calls of that step still run and are recorded. A plain session then fails with an error. An agent continues in a new session, which is told that the last reply was refused
@@ -11,6 +21,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 - Releases: a tag pushed again never replaces the files of a version that is already released
 - Web interface: the composer has no band under it, and its field and + button use the new glass of the design system, matched to Messages. The update dot is a badge after the Update label and on the corner of the gear. On iPhone, the home-screen app no longer enlarges text, and the chat stays at its end after the app comes back
 - Design system: a `glass` component for controls over content, plain CSS in every browser and a WebGPU shader inside `<mp-glass-host>`
+
 ## v0.6.7
 
 - Web interface: a phone sheet let go follows the flick and does not bounce past its place. A long press marks no row and gives no haptic
