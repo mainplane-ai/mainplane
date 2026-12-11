@@ -621,6 +621,11 @@ func clock(ctx []statefile.Record, start time.Time, limit int, input []string) [
 		if r.Kind == statefile.Result {
 			ctx[i].Note = fmt.Sprintf("time %s context %d", r.Time.Sub(start).Round(time.Second), used)
 		}
+		// An envelope takes audio for all its models, but only some models
+		// take it: the session's input says whether this one does.
+		if r.Kind == statefile.Message && strings.HasPrefix(r.Type, "audio/") && !slices.Contains(input, r.Type) {
+			ctx[i].Type, ctx[i].Body = "text/plain", fmt.Appendf(nil, "[file not sent: this session's media input does not list %s. It is record %s, %d bytes.]", r.Type, r.ID, len(r.Body))
+		}
 	}
 	media := "none, read returns every file as text"
 	if len(input) > 0 {
