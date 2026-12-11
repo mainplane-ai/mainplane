@@ -40,9 +40,9 @@ fetch() {
   curl -fsSLO "$1" || { sleep 1; curl -fsSLO "$1"; } || { sleep 2; curl -fsSLO "$1"; }
 }
 # Run from the repo, this script is not stamped (the marker is split so the stamp leaves it): the
-# latest release's script, which is, installs instead.
+# script of the latest GitHub release, which is, and which checks what dl.mainplane.ai serves, installs instead.
 if [ "$v" = "@VER""SION@" ]; then
-  fetch https://dl.mainplane.ai/install.sh
+  fetch https://github.com/mainplane-ai/mainplane/releases/latest/download/install.sh
   sh install.sh "$@"
   exit
 fi

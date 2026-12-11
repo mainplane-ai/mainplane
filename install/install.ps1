@@ -15,9 +15,13 @@ if (($Token -and !$Code -and $Token -ne 'server' -and $Token -notlike 'mp_key_*'
 }
 $ProgressPreference = 'SilentlyContinue'
 # Run from the repo, this script is not stamped (the marker is split so the stamp leaves it): the
-# latest release's script, which is, installs instead.
+# script of the latest GitHub release, which is, and which checks what dl.mainplane.ai serves, installs instead.
 if ('@VERSION@' -eq '@VER' + 'SION@') {
-  & ([scriptblock]::Create((Invoke-RestMethod https://dl.mainplane.ai/install.ps1))) @PSBoundParameters
+  foreach ($n in 1..3) {
+    try { $s = Invoke-RestMethod https://github.com/mainplane-ai/mainplane/releases/latest/download/install.ps1; break } catch { if ($n -eq 3) { throw } }
+    Start-Sleep $n
+  }
+  & ([scriptblock]::Create($s)) @PSBoundParameters
   return
 }
 $dl = 'https://dl.mainplane.ai/@VERSION@'
