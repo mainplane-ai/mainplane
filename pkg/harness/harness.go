@@ -716,6 +716,9 @@ func (h *Harness) execute(ctx context.Context, id string, conf statefile.Conf, c
 	if err := json.Unmarshal(c.Arguments, &a); err != nil {
 		return result(call.ID, "error: "+err.Error())
 	}
+	if a.Worker == "" {
+		return result(call.ID, "error: the worker argument is missing: name one of the session's workers")
+	}
 	if a.Worker == worker.Harness { // a model may take the mesh's name for the machine
 		return result(call.ID, "error: harness is the harness's address on the mesh, not a worker; the worker on the harness's machine is "+worker.Admin)
 	}
