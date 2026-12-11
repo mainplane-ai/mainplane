@@ -169,7 +169,8 @@ type App struct {
 	catAt    time.Time
 	listed   []Model
 	listedAt time.Time
-	served   []api.ProviderInfo // what listed was made for
+	served   []api.ProviderInfo  // what listed was made for
+	ids      map[string][]string // the last list each custom provider gave
 }
 
 // New loads the projects in dir and is the app. An agent of a project
@@ -186,7 +187,7 @@ type App struct {
 //	PUT    /files/{name}    the file as the body                           -> 204
 //	DELETE /files/{name}    -> 204
 func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
-	a := &App{Catalog: catalog.Fetch, ctx: ctx, h: h, dir: dir, projects: map[string]Project{}}
+	a := &App{Catalog: catalog.Fetch, ctx: ctx, h: h, dir: dir, projects: map[string]Project{}, ids: map[string][]string{}}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -777,8 +778,9 @@ func (a *App) write(w http.ResponseWriter, id, name string, body []byte) error {
 // what the server of each provider the catalog does not have lists itself,
 // such as a local one. The catalog is fetched at most once in catalogAge;
 // when a fetch fails the one before it is used. The servers are asked at
-// once, and one that does not answer in modelsWait adds nothing. The answer
-// is used for modelsAge.
+// once, and one that does not answer in modelsWait adds the list it gave
+// last, so one slow answer does not empty the models. The answer is used
+// for modelsAge.
 func (a *App) presets(ctx context.Context) ([]Model, error) {
 	a.cmu.Lock()
 	defer a.cmu.Unlock()
@@ -807,16 +809,19 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 		if _, known := a.cat.Providers[s.Name]; known || s.Shape != "openai-chat" {
 			continue
 		}
+		last := a.ids[s.Name]
 		wg.Go(func() {
 			ids, err := a.h.Models(ctx, s.Name)
 			if err != nil {
 				log.Printf("project: the models of %s: %v", s.Name, err)
+				ids = last
 			}
 			lists[i] = ids
 		})
 	}
 	wg.Wait()
 	for i, s := range served {
+		a.ids[s.Name] = lists[i]
 		for _, id := range lists[i] {
 			model := s.Name + "/" + id
 			out = append(out, Model{model, id, "Custom", statefile.Conf{Model: model, Tools: "default", ContextLimit: cmp.Or(s.ContextLimit, catalog.CustomLimit), Input: []string{}}, nil})
