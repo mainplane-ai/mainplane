@@ -76,9 +76,10 @@ var respOptions = &struct {
 func (openai) Name() string { return "openai" }
 
 // openaiMedia is what the envelope sends as media: images, PDFs, and the audio
-// GPT-6.3 Astra and later take as input_audio. Which model takes audio is the
-// preset's input list.
-var openaiMedia = slices.Concat(images, []string{pdf, "audio/mpeg", "audio/wav"})
+// GPT-6.3 Astra and later take as input_audio. WAV has two names: audio/wave
+// from http.DetectContentType (read), audio/wav from a file extension (a
+// connector's attachment). Which model takes audio is the preset's input list.
+var openaiMedia = slices.Concat(images, []string{pdf, "audio/mpeg", "audio/wav", "audio/wave"})
 
 func (openai) Accepts(typ string) bool { return slices.Contains(openaiMedia, typ) }
 
@@ -178,7 +179,8 @@ func imageURL(r statefile.Record) string {
 // name; audio goes inline as a data URL.
 func respMedia(r statefile.Record) respPart {
 	if strings.HasPrefix(r.Type, "audio/") {
-		return respPart{Type: "input_audio", AudioURL: imageURL(r)}
+		// OpenAI names WAV audio/wav.
+		return respPart{Type: "input_audio", AudioURL: strings.Replace(imageURL(r), "data:audio/wave;", "data:audio/wav;", 1)}
 	}
 	if r.Type == pdf {
 		return respPart{Type: "input_file", Filename: r.ID + ".pdf", FileData: imageURL(r)}
