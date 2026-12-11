@@ -299,8 +299,9 @@ func raw(m map[string]any) map[string]json.RawMessage {
 }
 
 // listed is whether a preset of shape lists input type t: its envelope takes t,
-// and so did v0.6.4 and older, which refuse a preset input their envelope does
-// not take. Only google took PDFs there.
+// and so did released harnesses, which refuse a preset input their envelope
+// does not take. Only google took PDFs (v0.6.4 and older) and audio (v0.6.9 and
+// older) there.
 func listed(e provider.Envelope, shape, t string) bool {
-	return e.Accepts(t) && (t != "application/pdf" || shape == "google")
+	return e.Accepts(t) && (t != "application/pdf" && !strings.HasPrefix(t, "audio/") || shape == "google")
 }
