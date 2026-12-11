@@ -100,6 +100,7 @@ func fit(e Envelope, rest []statefile.Record, l Limits) []statefile.Record {
 			switch {
 			case r.Type == "text/plain" && !utf8.Valid(r.Body): // e.g. Shift_JIS output: send the text, not a stub
 				r.Body = []byte(strings.ToValidUTF8(string(r.Body), "\uFFFD"))
+				r.Note = noted("(bytes that are not UTF-8 are shown as U+FFFD)", r.Note)
 			case !e.Accepts(r.Type) && (r.Type == pdf || !utf8.Valid(r.Body)):
 				r.Type, r.Body = "text/plain", fmt.Appendf(nil, "[file not sent: %s does not take %s. It is record %s, %d bytes; read it with a tool.]", name, r.Type, r.ID, len(r.Body))
 			case e.Accepts(r.Type) && files+len(r.Body) > maxFiles:
