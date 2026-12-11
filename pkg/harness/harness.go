@@ -466,7 +466,7 @@ func rebuilt(p provider.Provider, model string, conf statefile.Conf, chain []sta
 		return ""
 	}
 	records, _ := statefile.Build(chain[:last.Upto])
-	records = clock(records, chain[0].Time, startLimit(chain), conf.Input)
+	records = clock(records, chain[0].Time, startLimit(chain), conf.Input, p.Envelope.Name())
 	body, _, err := p.Envelope.Compile(provider.Request{Model: model, Key: chain[0].ID, Tools: Tools(conf.Tools, conf.Input), Context: records, Params: conf.Params})
 	if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(body)) == last.Request {
 		return ""
@@ -509,7 +509,7 @@ func (h *Harness) step(ctx context.Context, s *session, id string, conf statefil
 		return "", err
 	}
 	records, upto := statefile.Build(chain)
-	records = clock(records, chain[0].Time, startLimit(chain), conf.Input)
+	records = clock(records, chain[0].Time, startLimit(chain), conf.Input, p.Envelope.Name())
 	// floor is the last step when calls followed it: this step's prompt holds
 	// all of that one's and the results, so a smaller one was cut. After a
 	// turn the model ended, a vendor may drop its thinking, and a prompt may
@@ -612,7 +612,7 @@ func (h *Harness) refused(ctx context.Context, s *session, chain []statefile.Rec
 // prompt says what the notes mean. Each result ends with its time since start
 // and the prompt size of the step that made its call, fixed once the result
 // is written.
-func clock(ctx []statefile.Record, start time.Time, limit int, input []string) []statefile.Record {
+func clock(ctx []statefile.Record, start time.Time, limit int, input []string, envelope string) []statefile.Record {
 	used := 0
 	for i, r := range ctx {
 		if r.Kind == statefile.Step {
@@ -620,6 +620,13 @@ func clock(ctx []statefile.Record, start time.Time, limit int, input []string) [
 		}
 		if r.Kind == statefile.Result {
 			ctx[i].Note = fmt.Sprintf("time %s context %d", r.Time.Sub(start).Round(time.Second), used)
+		}
+		// The openai envelope takes audio for all its models, but only some
+		// models take it: the session's input says whether this one does. The
+		// stub is the one the envelope sent before it took audio, so older
+		// sessions build the same bytes.
+		if envelope == "openai" && r.Kind == statefile.Message && strings.HasPrefix(r.Type, "audio/") && !slices.Contains(input, r.Type) {
+			ctx[i].Type, ctx[i].Body = "text/plain", fmt.Appendf(nil, "[file not sent: %s does not take %s. It is record %s, %d bytes; read it with a tool.]", envelope, r.Type, r.ID, len(r.Body))
 		}
 	}
 	media := "none, read returns every file as text"

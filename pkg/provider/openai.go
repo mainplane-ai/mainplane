@@ -75,7 +75,13 @@ var respOptions = &struct {
 
 func (openai) Name() string { return "openai" }
 
-func (openai) Accepts(typ string) bool { return typ == pdf || slices.Contains(images, typ) }
+// openaiMedia is what the envelope sends as media: images, PDFs, and the audio
+// GPT-6.3 Astra and later take as input_audio. WAV has two names: audio/wave
+// from http.DetectContentType (read), audio/wav from a file extension (a
+// connector's attachment). Which model takes audio is the preset's input list.
+var openaiMedia = slices.Concat(images, []string{pdf, "audio/mpeg", "audio/wav", "audio/wave"})
+
+func (openai) Accepts(typ string) bool { return slices.Contains(openaiMedia, typ) }
 
 func (openai) Owns(field string) bool {
 	return slices.Contains([]string{"model", "store", "prompt_cache_key", "prompt_cache_options", "prompt_cache_retention", "stream", "include", "instructions", "tools", "input"}, field)
@@ -107,6 +113,7 @@ type respPart struct {
 	Detail   string `json:"detail,omitempty"`
 	Filename string `json:"filename,omitempty"`
 	FileData string `json:"file_data,omitempty"`
+	AudioURL string `json:"audio_url,omitempty"`
 }
 
 type respMessage struct {
@@ -168,8 +175,13 @@ func imageURL(r statefile.Record) string {
 	return "data:" + r.Type + ";base64," + base64.StdEncoding.EncodeToString(r.Body)
 }
 
-// respMedia is an image or PDF record as an input part. A file needs a name.
+// respMedia is an image, PDF or audio record as an input part. A file needs a
+// name; audio goes inline as a data URL.
 func respMedia(r statefile.Record) respPart {
+	if strings.HasPrefix(r.Type, "audio/") {
+		// OpenAI names WAV audio/wav.
+		return respPart{Type: "input_audio", AudioURL: strings.Replace(imageURL(r), "data:audio/wave;", "data:audio/wav;", 1)}
+	}
 	if r.Type == pdf {
 		return respPart{Type: "input_file", Filename: r.ID + ".pdf", FileData: imageURL(r)}
 	}
@@ -183,7 +195,7 @@ func respUser(recs []statefile.Record) []any {
 		switch r.Kind {
 		case statefile.Result:
 			out := respOutput{Type: "function_call_output", CallID: r.For, Output: noted(string(r.Body), r.Note)}
-			if r.Type == pdf || slices.Contains(images, r.Type) {
+			if slices.Contains(openaiMedia, r.Type) {
 				parts := []respPart{respMedia(r)}
 				if r.Note != "" {
 					parts = append(parts, respPart{Type: "input_text", Text: r.Note})
@@ -192,7 +204,7 @@ func respUser(recs []statefile.Record) []any {
 			}
 			items = append(items, out)
 		case statefile.Message, statefile.System, statefile.Error:
-			if r.Type == pdf || slices.Contains(images, r.Type) {
+			if slices.Contains(openaiMedia, r.Type) {
 				parts = append(parts, respMedia(r))
 			} else {
 				parts = append(parts, respPart{Type: "input_text", Text: string(r.Body)})
