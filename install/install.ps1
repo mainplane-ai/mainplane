@@ -14,6 +14,16 @@ if (($Token -and !$Code -and $Token -ne 'server' -and $Token -notlike 'mp_key_*'
   throw 'usage: install.ps1 [api key | <network> <device code> | join token | server [quickstart] [-NoPointer] [-NoAdmin] [-Url <url>]]'
 }
 $ProgressPreference = 'SilentlyContinue'
+# Run from the repo, this script is not stamped (the marker is split so the stamp leaves it): the
+# script of the latest GitHub release, which is, and which checks what dl.mainplane.ai serves, installs instead.
+if ('@VERSION@' -eq '@VER' + 'SION@') {
+  foreach ($n in 1..3) {
+    try { $s = Invoke-RestMethod https://github.com/mainplane-ai/mainplane/releases/latest/download/install.ps1; break } catch { if ($n -eq 3) { throw } }
+    Start-Sleep $n
+  }
+  & ([scriptblock]::Create($s)) @PSBoundParameters
+  return
+}
 $dl = 'https://dl.mainplane.ai/@VERSION@'
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $d = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
