@@ -528,11 +528,10 @@ func (a *App) stop(w http.ResponseWriter, r *http.Request, p Project) error {
 			}
 		}
 		for _, g := range slices.Backward(members) {
-			live := g.Live()
-			if err := a.h.Stop(r.Context(), live, by); err != nil {
+			if err := a.h.StopAgent(r.Context(), g, by); err != nil {
 				return err
 			}
-			done[live] = true
+			done[g.Live()] = true
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)

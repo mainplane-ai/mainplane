@@ -503,8 +503,20 @@ func (h *Harness) SetAgentName(id, via, name string) error {
 	return nil
 }
 
-// DeleteAgent removes the agent's file, then stops its live session and
-// waits for the run to end, so nothing of the agent steps once this
+// StopAgent stops every session of the agent, not only the live one: a job
+// an old session started still opens that session when it ends. A session
+// deleted since has nothing left to stop.
+func (h *Harness) StopAgent(ctx context.Context, a api.Agent, via string) error {
+	for _, s := range a.Sessions {
+		if err := h.Stop(ctx, s, via); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteAgent removes the agent's file, then stops every session of it and
+// waits for their runs to end, so nothing of the agent steps once this
 // returns. The agent goes first: from then its key is refused, no post
 // finds it, and a step that is handing the session over does not wait on
 // an agent that waits on the step. Its sessions' files stay: they go
@@ -528,11 +540,13 @@ func (h *Harness) DeleteAgent(ctx context.Context, id, via string) error {
 	if err != nil {
 		return err
 	}
-	release, err := h.halt(ctx, h.session(a.Live()), via, nil)
-	if err != nil {
-		return err
+	for _, s := range a.Sessions { // an old session's job still opens it when it ends
+		release, err := h.halt(ctx, h.session(s), via, nil)
+		if err != nil {
+			return err
+		}
+		release()
 	}
-	release()
 	h.Kick(context.WithoutCancel(ctx), a.Live())
 	// The agents it made go to its maker: they stay in its project, and
 	// what reaches the maker's agents still reaches them.
