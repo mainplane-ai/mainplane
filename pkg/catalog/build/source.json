@@ -99,7 +99,7 @@
     {"provider": "openrouter", "model": "anthropic/claude-opus-5.5", "effort": "medium"},
     {"provider": "openrouter", "model": "anthropic/claude-sonnet-5.5", "effort": "high"},
     {"provider": "openrouter", "model": "anthropic/claude-haiku-5.5", "effort": "medium"},
-    {"provider": "openrouter", "model": "openai/gpt-6.2-astra", "effort": "medium", "tools": "patch"},
+    {"provider": "openrouter", "model": "openai/gpt-6.3-astra", "effort": "medium", "tools": "patch"},
     {"provider": "openrouter", "model": "openai/gpt-6.2-sol", "effort": "medium", "tools": "patch"},
     {"provider": "openrouter", "model": "openai/gpt-6.1-terra", "effort": "medium", "tools": "patch"},
     {"provider": "openrouter", "model": "openai/gpt-6-luna", "effort": "medium", "tools": "patch"},
