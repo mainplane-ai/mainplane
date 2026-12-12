@@ -301,7 +301,8 @@ proxy that refuses WebSocket upgrades.
 ## Updating
 
 Update from Settings > Update in the web interface, or with
-`sudo mainplane-server update` on the harness machine. Workers follow at
+`mainplane-server update` on the harness machine (with `sudo` on Linux and
+macOS). Workers follow at
 their next hello. A harness or worker on v0.6.8 or older stops a download
 after 5 minutes, so on a link slower than about 110 kB/s it cannot update
 itself. Update a Linux harness machine by hand (`arm64` for ARM), then the
@@ -310,10 +311,10 @@ other workers follow:
 ```shell
 v=v0.6.9 a=amd64
 for f in SHA256SUMS mainplane-server-linux-$a mainplane-linux-$a; do curl -fLO -C - https://dl.mainplane.ai/$v/$f; done
-sha256sum -c --ignore-missing SHA256SUMS
-sudo install mainplane-server-linux-$a /usr/local/bin/mainplane-server
-sudo install mainplane-linux-$a /usr/local/bin/mainplane
-sudo systemctl restart mainplane-server mainplaned
+sha256sum -c --ignore-missing SHA256SUMS &&
+  sudo install mainplane-server-linux-$a /usr/local/bin/mainplane-server &&
+  sudo install mainplane-linux-$a /usr/local/bin/mainplane &&
+  sudo systemctl restart mainplane-server mainplaned
 ```
 
 ## Air-gapped

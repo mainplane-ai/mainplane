@@ -763,7 +763,8 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
       }
     }
     now.onclick = attempt(() => follow(true))
-    if (st.version.update && !st.version.update.error) follow(false).catch(alert)
+    if (st.version.update?.error) line.textContent = "The last update failed: " + st.version.update.error
+    else if (st.version.update) follow(false).catch(alert)
     // The notes show their start; Learn more shows them whole, in place.
     const more = h("button", { className: "btn plain sm", onclick: () => { body.classList.add("open"); more.remove() } }, "Learn more...")
     update.append(h("div", { className: "form release" },

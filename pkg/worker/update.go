@@ -41,7 +41,9 @@ func update(v string) (string, error) {
 	if err == nil {
 		exe, err = Upgrade(exe, v)
 	}
-	if err != nil {
+	if err == nil {
+		log.Printf("update to %s: done", v)
+	} else {
 		log.Printf("update to %s: %v", v, err)
 		wait := retryMin
 		if failed.v == v {

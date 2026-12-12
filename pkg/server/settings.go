@@ -184,6 +184,9 @@ func (a *machine) update(v string) error {
 	if !ok {
 		return errors.New("the admin worker is not connected: update on the harness's machine with mainplane-server update")
 	}
+	if v == version.V {
+		return fmt.Errorf("the harness is %s", v) // which the update leaves running, so it never ends
+	}
 	u := a.upd.Load()
 	if u != nil && u.Error == "" || !a.upd.CompareAndSwap(u, &updating{Version: v}) {
 		return errors.New("an update is running")
