@@ -73,6 +73,7 @@ type machine struct {
 	reached   atomic.Value  // the URL a worker last found the harness at
 	coord     *coordinator.Coordinator
 	pool      *harness.Pool
+	upd       atomic.Pointer[updating] // see settings
 }
 
 func (a *machine) handle(mux *http.ServeMux) {
