@@ -74,6 +74,9 @@ Drives:
 - Use names Windows can open: none of : * ? " < > | \, no trailing dot or space, no CON, PRN, AUX, NUL, COM1-9, LPT1-9, no two names that differ only in case
 - Build outputs, node_modules, venvs, caches, and the like should go in scratch. Thousands of small files are slow on a drive
 - On Windows, drives do not cache reads or writes: each small read or write is a network round trip. Have tools like ffmpeg or Blender read and write in scratch, then copy whole files to or from the drive
+- A macOS worker remembers a drive's file details for 1 s. A folder it lists within 1 s costs about one network round trip; a longer listing asks about each file again, one round trip each. Names only (rg --files, fd, os.listdir) stay fast
+- The Finder app loads fast when folders hold few loose files. A recommended pattern is to keep only subfolders in the root of shared drives that will be mounted on macOS
+- On macOS, details of many drive files come back in seconds when asked for in parallel (e.g. a thread pool of os.stat, or fd --size/--changed-within)
 - git works on a drive
 - Junk ._ files on a drive, which macOS writes with only quarantine or last-used metadata, are removed by the drive's server about a minute after they last change
 - While a drive's server is unreachable, operations on the drive wait for it
