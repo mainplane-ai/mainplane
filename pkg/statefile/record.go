@@ -43,14 +43,16 @@ type Usage struct {
 	CacheRead  int             `json:"cache_read,omitempty"`
 	CacheWrite int             `json:"cache_write,omitempty"`
 	Vendor     json.RawMessage `json:"vendor,omitempty"`
+	Samples    int             `json:"samples,omitempty"` // the model's runs over the prompt in the step, when more than one: OpenAI runs it again after each hosted clock call and bills the prompt each time
 }
 
-// Prompt is the size of the prompt the step was built from.
+// Prompt is the size of the prompt the step was built from: with Samples, the
+// mean of the prompts billed, which grow only by the step's own output.
 func (u *Usage) Prompt() int {
 	if u == nil {
 		return 0
 	}
-	return u.Input + u.CacheRead + u.CacheWrite
+	return (u.Input + u.CacheRead + u.CacheWrite) / max(u.Samples, 1)
 }
 
 // Header is the JSON line before every body. Fields beyond the first six

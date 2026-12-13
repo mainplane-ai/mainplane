@@ -335,6 +335,7 @@ type respStream struct {
 	usage    statefile.Usage
 	stop, id string // id is the response's, which a WebSocket step chains from
 	done     bool
+	clocks   int // hosted clock calls: the model ran once more after each
 }
 
 func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
@@ -353,6 +354,10 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 		if ok {
 			emit(r)
 		}
+		var item struct{ Type string }
+		if json.Unmarshal(e.Item, &item) == nil && item.Type == "clock_call" {
+			s.clocks++
+		}
 	case "response.completed", "response.incomplete":
 		if e.Response == nil || e.Response.Usage == nil {
 			return fmt.Errorf("openai: %s without usage: %.200s", e.Type, data)
@@ -368,6 +373,9 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 			CacheRead:  u.InputTokensDetails.CachedTokens,
 			CacheWrite: u.InputTokensDetails.CacheWriteTokens,
 			Vendor:     u.InputTokensDetails.WritesByTTL, // not the whole usage: ChatGPT's grows with every input item
+		}
+		if s.clocks > 0 {
+			s.usage.Samples = s.clocks + 1
 		}
 	}
 	return nil
