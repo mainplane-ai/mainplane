@@ -160,8 +160,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // "prompt" even when Settings deny it, so there it hides after the first refusal.
   let denied = false
   navigator.permissions?.query({ name: "microphone" as PermissionName }).then(p => {
-    const set = () => ((denied = p.state === "denied"), (refused &&= p.state !== "granted"), update())
-    p.onchange = set
+    const set = () => ((denied = p.state === "denied"), update())
+    p.onchange = () => ((refused = false), set()) // a change of the site's permission is a new try
     set()
   }, () => {})
   // The one button at the end of the line is stop while dictation listens, else send when there is something to send, else the mic.
