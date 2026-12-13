@@ -183,7 +183,9 @@ func Find(ctx context.Context, key, cached string) (string, error) {
 		return cached, nil
 	}
 	var r record
-	if err := get(ctx, api+key, &r); err != nil {
+	if err := get(ctx, api+key, &r); errors.Is(err, errNotFound) {
+		return "", errors.New("the pointer has no URL for this harness: it is gone, or has been down for 30 days")
+	} else if err != nil {
 		return "", err
 	}
 	if err := verify(key, recordMsg(key, r.URL, r.Seq), r.Sig); err != nil {
