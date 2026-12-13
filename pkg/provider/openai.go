@@ -88,15 +88,15 @@ func (openai) Owns(field string) bool {
 }
 
 type respReq struct {
-	Model        string     `json:"model"`
-	Store        bool       `json:"store"`
-	CacheKey     string     `json:"prompt_cache_key,omitempty"`
-	CacheOptions any        `json:"prompt_cache_options,omitempty"`
-	Stream       bool       `json:"stream"`
-	Include      []string   `json:"include"`
-	Instructions string     `json:"instructions,omitempty"`
-	Tools        []respTool `json:"tools,omitempty"`
-	Input        []any      `json:"input"`
+	Model        string   `json:"model"`
+	Store        bool     `json:"store"`
+	CacheKey     string   `json:"prompt_cache_key,omitempty"`
+	CacheOptions any      `json:"prompt_cache_options,omitempty"`
+	Stream       bool     `json:"stream"`
+	Include      []string `json:"include"`
+	Instructions string   `json:"instructions,omitempty"`
+	Tools        []any    `json:"tools,omitempty"`
+	Input        []any    `json:"input"`
 }
 
 type respTool struct {
@@ -152,6 +152,9 @@ func (e openai) Compile(req Request) ([]byte, Cache, error) {
 	for _, t := range req.Tools {
 		body.Tools = append(body.Tools, respTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: t.Schema})
 	}
+	if persistent(req.Params) {
+		body.Tools = append(body.Tools, map[string]string{"type": "clock"})
+	}
 	for _, t := range Turns(rest) {
 		if !t.Assistant {
 			body.Input = append(body.Input, respUser(t.Records)...)
@@ -169,6 +172,16 @@ func (e openai) Compile(req Request) ([]byte, Cache, error) {
 		ttl = grok47TTL
 	}
 	return b, Cache{TTL: ttl, Anchor: e.anchor, Likely: e.likely, Marks: []string{req.Context[len(req.Context)-1].ID}}, err
+}
+
+// persistent is whether params turn on GPT-6.3 Astra's persistent reasoning
+// (reasoning.experimental.persistent), which OpenAI takes only with its
+// hosted clock in tools. Params cannot add it: a merge patch replaces tools.
+func persistent(params map[string]json.RawMessage) bool {
+	var r struct {
+		Experimental struct{ Persistent json.RawMessage }
+	}
+	return json.Unmarshal(params["reasoning"], &r) == nil && len(r.Experimental.Persistent) > 0 && string(r.Experimental.Persistent) != "null"
 }
 
 func imageURL(r statefile.Record) string {
@@ -289,7 +302,9 @@ func respRecord(raw json.RawMessage) (statefile.Record, bool, error) {
 			return r, false, nil
 		}
 		r.Kind, r.Type = statefile.Text, "text/plain"
-	case "reasoning":
+	// Persistent reasoning's timing items: OpenAI refuses a request that
+	// does not replay them, so they go back raw with the reasoning.
+	case "reasoning", "reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output":
 		r.Kind, r.Type, r.Body = statefile.Thinking, "application/json", raw
 	case "function_call":
 		r, err := callRecord(item.CallID, item.Name, item.Arguments)
@@ -320,6 +335,7 @@ type respStream struct {
 	usage    statefile.Usage
 	stop, id string // id is the response's, which a WebSocket step chains from
 	done     bool
+	clocks   int // hosted clock calls: the model ran once more after each
 }
 
 func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
@@ -338,6 +354,10 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 		if ok {
 			emit(r)
 		}
+		var item struct{ Type string }
+		if json.Unmarshal(e.Item, &item) == nil && item.Type == "clock_call" {
+			s.clocks++
+		}
 	case "response.completed", "response.incomplete":
 		if e.Response == nil || e.Response.Usage == nil {
 			return fmt.Errorf("openai: %s without usage: %.200s", e.Type, data)
@@ -353,6 +373,9 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 			CacheRead:  u.InputTokensDetails.CachedTokens,
 			CacheWrite: u.InputTokensDetails.CacheWriteTokens,
 			Vendor:     u.InputTokensDetails.WritesByTTL, // not the whole usage: ChatGPT's grows with every input item
+		}
+		if s.clocks > 0 {
+			s.usage.Samples = s.clocks + 1
 		}
 	}
 	return nil
