@@ -11,6 +11,9 @@ declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
 type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean }
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
+// Where the microphone is turned on: iOS has it per browser app in Settings, other browsers per site.
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+const micOff = "The microphone is off for this site. " + (ios ? `Reload to be asked again, or allow it in Settings > Apps > ${/CriOS/.test(navigator.userAgent) ? "Chrome" : "Safari"} > Microphone. The keyboard's mic works too` : "Allow it in the site settings next to the address, then reload")
 
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
 // limit is the harness's bound on one post (harness.MaxPost).
@@ -124,11 +127,11 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // A note says for a few seconds why dictation stopped.
   const note = h("div", { className: "note", role: "status", hidden: true })
   let noting = 0
-  const say = (text: string) => {
+  const say = (text: string, ms = 5000) => {
     note.textContent = text
     note.hidden = false
     clearTimeout(noting)
-    noting = setTimeout(() => (note.hidden = true), 5000)
+    noting = setTimeout(() => (note.hidden = true), ms)
   }
   const field = h("div", { className: "field glass" }, quote, chips, note, h("div", { className: "line" }, box, act))
   const pick = (accept: string, capture = false) => () => {
@@ -150,12 +153,20 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   const form = h("form", { className: "composer" }, plus, field, menu)
 
   let listening: Recognition | null = null
+  // The mic hides while the site may not use the microphone, and after dictation was not allowed. iOS says
+  // "prompt" even when Settings deny it, so there it hides after the first refusal.
+  let denied = false
+  navigator.permissions?.query({ name: "microphone" as PermissionName }).then(p => {
+    const set = () => ((denied = p.state === "denied"), update())
+    p.onchange = set
+    set()
+  }, () => {})
   // The one button at the end of the line is stop while dictation listens, else send when there is something to send, else the mic.
   const update = () => {
     if (box.value) sessionStorage.setItem(draft, box.value)
     else sessionStorage.removeItem(draft)
     const ready = !listening && (!!box.value.trim() || files.length > 0)
-    if (!ready && !Speech) {
+    if (!ready && (!Speech || denied)) {
       act.hidden = true
       return
     }
@@ -187,8 +198,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     box.focus()
   }
   const why: Record<string, string> = {
-    "not-allowed": "Dictation needs the microphone: allow it for this site",
-    "service-not-allowed": "Dictation is not allowed: allow Speech Recognition for the browser, and turn on Dictation, in the device's settings",
+    "not-allowed": micOff,
+    "service-not-allowed": ios ? "Dictation is off: turn it on in Settings > General > Keyboard > Enable Dictation" : "Dictation is not allowed: allow Speech Recognition for the browser, and turn on Dictation, in the device's settings",
     "audio-capture": "Dictation found no microphone",
     "network": "Dictation needs the network",
     "language-not-supported": `Dictation does not know ${navigator.language}`,
@@ -245,7 +256,9 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       update()
     }
     r.onerror = e => {
-      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`)
+      const off = e.error === "not-allowed" || e.error === "service-not-allowed"
+      if (off) denied = true
+      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off ? 10000 : 5000)
       r.onend?.()
     }
     listening = r
