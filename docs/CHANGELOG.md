@@ -2,6 +2,18 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.10
+
+- Catalog: GPT-6.3 Astra replaces GPT-6.2 Astra on openai, chatgpt and openrouter. openai `gpt-6.2-astra:ultrafast` stays, since 6.3 has no Ultrafast tier
+- Providers: the openai envelope (openai and chatgpt) sends MP3 and WAV audio as `input_audio`. The catalog does not list audio yet, so a session takes it only by setting `input` in its config
+- Providers: a text tool result with bytes that are not UTF-8 goes as text, with those bytes shown as U+FFFD, instead of a "file not sent" stub
+- Harness: agent stop and delete halt every session of the agent, not only the live one, so a job left by a rollover cannot step an old session
+- Harness: a run, write or edit call with no worker argument says the argument is missing, instead of `unknown worker`
+- Project app: a custom provider that does not list its models in time keeps its last list, so the models list no longer goes empty
+- Install: `install.sh` and `install.ps1` run straight from the repo install the latest release, instead of failing with a 404
+- Command line: `mainplane login` with a key whose harness the pointer does not know says so plainly, instead of a raw 404
+- Agent prompt: facts about drive listings on macOS workers
+
 ## v0.6.9
 
 - Harness: a start reads only the session files that changed since the last start, from a restart cache (`sessions.cache` next to `sessions/`). Before, a start read every session file twice, which took minutes on a large harness
