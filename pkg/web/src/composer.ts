@@ -13,7 +13,10 @@ type Recognition = { lang: string; interimResults: boolean; continuous: boolean;
 const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
 // Where the microphone is turned on: iOS has it per browser app in Settings, other browsers per site.
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-const micOff = "The microphone is off for this site. " + (ios ? `Reload to be asked again, or allow it in Settings > Apps > ${/CriOS/.test(navigator.userAgent) ? "Chrome" : "Safari"} > Microphone. The keyboard's mic works too` : "Allow it in the site settings next to the address, then reload")
+const app = ([["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"]].find(([k]) => navigator.userAgent.includes(k)) ?? ["", "Safari"])[1]
+// refused is dictation not allowed since the page loaded: every composer hides its mic.
+let refused = false
+const micOff = "The microphone is off for this site. " + (ios ? `Reload to be asked again, or allow it in Settings > Apps > ${app} > Microphone. The keyboard's mic works too` : "Allow it in the site settings next to the address, then reload")
 
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
 // limit is the harness's bound on one post (harness.MaxPost).
@@ -153,11 +156,11 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   const form = h("form", { className: "composer" }, plus, field, menu)
 
   let listening: Recognition | null = null
-  // The mic hides while the site may not use the microphone, and after dictation was not allowed. iOS says
+  // The mic hides while the site may not use the microphone, and once dictation was refused. iOS says
   // "prompt" even when Settings deny it, so there it hides after the first refusal.
   let denied = false
   navigator.permissions?.query({ name: "microphone" as PermissionName }).then(p => {
-    const set = () => ((denied = p.state === "denied"), update())
+    const set = () => ((denied = p.state === "denied"), (refused &&= p.state !== "granted"), update())
     p.onchange = set
     set()
   }, () => {})
@@ -166,7 +169,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (box.value) sessionStorage.setItem(draft, box.value)
     else sessionStorage.removeItem(draft)
     const ready = !listening && (!!box.value.trim() || files.length > 0)
-    if (!ready && (!Speech || denied)) {
+    if (!ready && (!Speech || denied || refused)) {
       act.hidden = true
       return
     }
@@ -256,9 +259,9 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       update()
     }
     r.onerror = e => {
-      const off = e.error === "not-allowed" || e.error === "service-not-allowed"
-      if (off) denied = true
-      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off ? 10000 : 5000)
+      const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
+      if (off) refused = true
+      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off || e.error === "service-not-allowed" ? 10000 : 5000)
       r.onend?.()
     }
     listening = r
