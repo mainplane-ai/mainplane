@@ -1,7 +1,7 @@
 // The composer is where the user writes to an agent (the design system's
-// composer): + adds files, the mic dictates until there is text or a file,
-// then it is send; while it listens it is stop. Enter sends, Shift+Enter is
-// a new line. On a touch screen Return is a new line and only the send button
+// composer): + adds files, the mic dictates and is stop while it listens,
+// send is next to it when there is text or a file (Messages). Enter sends,
+// Shift+Enter is a new line. On a touch screen Return is a new line and only the send button
 // sends.
 
 import { acted, api, h, icon } from "./api"
@@ -112,7 +112,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // What is written and not sent is kept for its chat: it is there after a visit elsewhere and after a reload.
   const draft = "draft:" + agent
   const box = h("textarea", { rows: 1, placeholder, ariaLabel: placeholder, value: sessionStorage.getItem(draft) ?? "" })
-  const act = h("button", { className: "btn icon" })
+  const mic = h("button", { type: "button", className: "btn icon ghost" })
+  const act = h("button", { type: "submit", className: "btn icon send", ariaLabel: "Send" }, icon("arrow-up"))
   const chips = h("div", { className: "attachments", hidden: true })
   // A reply to a dashboard's question shows what it replies to over the box, and goes with the message.
   let to = ""
@@ -136,7 +137,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     clearTimeout(noting)
     noting = setTimeout(() => (note.hidden = true), ms)
   }
-  const field = h("div", { className: "field glass" }, quote, chips, note, h("div", { className: "line" }, box, act))
+  const field = h("div", { className: "field glass" }, quote, chips, note, h("div", { className: "line" }, box, mic, act))
   const pick = (accept: string, capture = false) => () => {
     const i = h("input", { type: "file", multiple: !capture, accept })
     if (capture) i.setAttribute("capture", "environment")
@@ -164,21 +165,15 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     p.onchange = () => ((refused = false), set()) // a change of the site's permission is a new try
     set()
   }, () => {})
-  // The one button at the end of the line is stop while dictation listens, else send when there is something to send, else the mic.
+  // At the end of the line: the mic, stop while dictation listens, and send when there is something to send.
   const update = () => {
     if (box.value) sessionStorage.setItem(draft, box.value)
     else sessionStorage.removeItem(draft)
-    const ready = !listening && (!!box.value.trim() || files.length > 0)
-    if (!ready && (!Speech || denied || refused)) {
-      act.hidden = true
-      return
-    }
-    act.hidden = false
-    act.type = ready ? "submit" : "button"
-    act.className = ready ? "btn icon send" : "btn icon ghost"
-    act.ariaLabel = ready ? "Send" : listening ? "Stop dictation" : "Dictate"
-    act.ariaPressed = ready ? null : String(!!listening)
-    act.replaceChildren(icon(ready ? "arrow-up" : listening ? "stop" : "mic"))
+    act.hidden = !box.value.trim() && !files.length
+    mic.hidden = !listening && (!Speech || denied || refused)
+    mic.ariaLabel = listening ? "Stop dictation" : "Dictate"
+    mic.ariaPressed = String(!!listening)
+    mic.replaceChildren(icon(listening ? "stop" : "mic"))
   }
   const add = (more: File[]) => {
     for (const f of more) {
@@ -206,12 +201,24 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     "audio-capture": "Dictation found no microphone",
     "network": "Dictation needs the network",
     "language-not-supported": `Dictation does not know ${navigator.language}`,
-    "no-speech": "Dictation heard nothing",
   }
+  // Dictation listens until a tap on stop, a send, or 2 minutes with no words. A browser ends recognition after
+  // a pause or a while (iOS, Android): a new one starts at once, and what it hears goes on at the caret. It ends
+  // on a hard error, with its chat not shown or the page in the background, and when 3 in a row end in under a
+  // second with no words (a loop).
+  let on = false, quick = 0, idle = 0, last = ""
+  const wait = () => (clearTimeout(idle), (idle = setTimeout(() => (say("Dictation stopped after 2 minutes with no words"), end()), 120e3)))
+  const end = (now = false) => ((on = false), clearTimeout(idle), now ? listening?.abort() : listening?.stop())
+  document.addEventListener("visibilitychange", () => document.hidden && end(true))
   const dictate = () => {
-    if (listening) return listening.stop()
+    if (listening) return end()
     if (!isSecureContext) return say("Dictation works only on an https page")
-    const r = new Speech!()
+    ;(on = true), (quick = 0), (note.hidden = true), wait()
+    listen()
+  }
+  const listen = () => {
+    const r = new Speech!(), began = Date.now()
+    let heard = false
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
@@ -236,7 +243,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       size = box.value.length
     }
     r.onresult = e => {
-      if (form.hidden || !form.isConnected) return r.abort() // its chat is no longer shown
+      if (form.hidden || !form.isConnected) return end(true) // its chat is no longer shown
+      ;(heard = true), wait()
       results = e.results
       if (hold >= 0 && results[hold].isFinal) {
         put(hold + 1)
@@ -252,16 +260,23 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       size = box.value.length
     }
     box.addEventListener("input", typed)
-    // Safari ends with an error and no end event when it is not allowed.
+    // Safari ends with an error and no end event when it is not allowed; Chrome sends both.
     r.onend = () => {
       box.removeEventListener("input", typed)
-      if (listening === r) listening = null
+      if (listening !== r) return
+      quick = !heard && Date.now() - began < 1000 ? quick + 1 : 0
+      if (on && quick < 3 && !document.hidden && !form.hidden && form.isConnected) return listen()
+      if (on && quick >= 3) say(why[last] ?? "Dictation keeps stopping")
+      ;(on = false), clearTimeout(idle), (listening = null)
       update()
     }
     r.onerror = e => {
       const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
       if (off) refused = true
-      if (e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off || e.error === "service-not-allowed" ? 10000 : 5000)
+      last = e.error
+      if (e.error === "no-speech" || e.error === "network") return r.onend?.() // a pause or a lost network: a new one starts
+      if (on && e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off || e.error === "service-not-allowed" ? 10000 : 5000)
+      on = false
       r.onend?.()
     }
     listening = r
@@ -275,14 +290,11 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     keep = act.type === "submit" && e.pointerType !== "mouse" && document.activeElement === box
     if (keep) e.preventDefault()
   }
-  act.onclick = e => {
+  act.onclick = () => {
     if (keep) box.focus()
     keep = false
-    if (act.type === "button") {
-      e.preventDefault()
-      dictate()
-    }
   }
+  mic.onclick = dictate
 
   // One message's posts end before the next one's begin: its last post wakes the agent to all of its parts.
   let queue: Promise<unknown> = Promise.resolve()
@@ -292,7 +304,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (!box.value.trim() && !files.length) return
     const typed = box.value, was = to, sending = files.splice(0)
     const text = was && typed.trim() ? `Replying to: "${was}"\n\n${typed}` : typed
-    listening?.abort() // what it would still hear would go in the emptied box
+    end(true) // what it would still hear would go in the emptied box
     // Each part is one post and one message record: the text, then each file with its type, photos shrunk.
     // A post at a time stays far under the bound of one; all but the last say more follow, so the agent
     // wakes once, to all of them. left is what has not reached the harness.
@@ -353,7 +365,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   }
   // A composer kept in the page while another one of its chat was written in shows what that one left.
   form.addEventListener("show", () => {
-    listening?.abort()
+    end(true)
     box.value = sessionStorage.getItem(draft) ?? ""
     update()
   })
@@ -361,7 +373,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // The composer floats (iOS glass): what is above goes on under it, padded by its height.
   // A kept project's composer hidden behind another view says nothing: its 0 would unpad the one shown.
   new ResizeObserver(() => {
-    if (form.hidden || !form.isConnected) return listening?.abort() // nothing listens for a chat not shown
+    if (form.hidden || !form.isConnected) return end(true) // nothing listens for a chat not shown
     form.parentElement?.style.setProperty("--composer-h", form.offsetHeight + "px")
   }).observe(form)
   return form
