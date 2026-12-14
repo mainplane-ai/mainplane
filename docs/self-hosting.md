@@ -111,9 +111,9 @@ by its ids: `anthropic`, `openai`, `google`, `bedrock`, `openrouter`, `chatgpt`,
 `claude-code`.
 `MAINPLANE_CATALOG`, an https url or a file path in the environment of the harness
 or a connector, makes it read that catalog instead.
-OpenCode Go's one key serves four, one per API its models speak:
-`opencode-go` (Chat Completions), `opencode-go-openai`, `opencode-go-anthropic`
-and `opencode-go-google`; `mainplane key opencode-go <key>` sets all four. Install
+OpenCode Go's one key serves three, one per API its models speak:
+`opencode-go` (Chat Completions), `opencode-go-openai` and `opencode-go-anthropic`;
+`mainplane key opencode-go <key>` sets all three. Install
 takes keys from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `AWS_BEARER_TOKEN_BEDROCK` with `AWS_REGION`, and `OPENROUTER_API_KEY`.
 
