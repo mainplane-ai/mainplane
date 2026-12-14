@@ -255,7 +255,8 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 //	POST   /projects                  {"name","note","config","apps"}; ?via= who makes it.   -> Project
 //	                                  makes the orchestrator agent from config with apps
 //	                                  and the ones every orchestrator has, saves the project
-//	                                  open, and posts the orchestrator its first message
+//	                                  open, and posts the orchestrator its first message.
+//	                                  What config leaves out comes from its model's preset
 //	GET    /projects                  -> [Project and "working": an agent of it is stepping]
 //	GET    /projects/{id}/agents      -> [AgentInfo]: the orchestrator, then the agents under it
 //	PUT    /projects/{id}/status      {"status","line"}; ?via= required. the orchestrator    -> Project
@@ -432,6 +433,23 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) error {
 	}
 	if strings.TrimSpace(in.Name) == "" || in.Config == nil {
 		return errors.New(`the body is {"name","note","config","apps"}: a project has a name, and a config for its orchestrator`)
+	}
+	// What the config leaves out comes from its model's preset, as an
+	// orchestrate create fills it: a config may name only its model.
+	if c := in.Config; c.ContextLimit == 0 || c.Tools == "" || c.Input == nil || c.Params == nil {
+		p, ok, err := a.Preset(r.Context(), c.Model)
+		if err != nil {
+			return err
+		}
+		if ok {
+			c.ContextLimit, c.Tools, c.Preset = cmp.Or(c.ContextLimit, p.ContextLimit), cmp.Or(c.Tools, p.Tools), cmp.Or(c.Preset, p.Preset)
+			if c.Input == nil {
+				c.Input = p.Input
+			}
+			if c.Params == nil {
+				c.Params = p.Params
+			}
+		}
 	}
 	by := r.URL.Query().Get("via")
 	var text bytes.Buffer

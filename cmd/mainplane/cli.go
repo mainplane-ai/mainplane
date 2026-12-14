@@ -38,6 +38,7 @@ var arity = map[string][2]int{
 	"new": {0, 0}, "message": {2, -1}, "tail": {1, 2}, "chat": {0, 1}, "retry": {1, 1}, "stop": {1, 1}, "delete": {1, 1},
 	"info": {1, 1}, "name": {1, -1}, "sessions": {0, 1}, "workers": {0, 0}, "workers set": {2, -1}, "worker remove": {1, 1}, "worker rename": {2, 2}, "worker token": {1, 1}, "worker token revoke": {1, 1}, "providers": {0, 0}, "provider": {3, 4}, "key": {2, 2}, "signin": {1, 1}, "web": {0, 0},
 	"agents": {0, 1}, "agent new": {0, 0}, "agent info": {1, 1}, "agent message": {2, -1}, "agent retry": {1, 1}, "agent stop": {1, 1}, "agent delete": {1, 1}, "agent name": {1, -1}, "agent config": {1, 1}, "agent apps": {1, -1}, "agent instructions": {1, 1},
+	"projects": {0, 0}, "project new": {0, 0},
 	"apps": {0, 0}, "app start": {1, 1}, "app stop": {1, 1}, "secrets": {0, 0}, "secret set": {1, 2}, "secret delete": {1, 1}, "skill": {0, 1}, "app": {3, 4},
 }
 
@@ -207,6 +208,22 @@ func (c client) agent(verb string, args []string) {
 		var text []byte
 		if text, err = io.ReadAll(os.Stdin); err == nil {
 			err = c.SetAgentInstructions(ctx, args[0], via, string(text))
+		}
+	case "projects":
+		c.raw("/projects")
+	case "project new":
+		var in struct {
+			Name   string           `json:"name"`
+			Note   string           `json:"note"`
+			Config *api.AgentConfig `json:"config"`
+			Apps   []string         `json:"apps"`
+		}
+		if err = json.NewDecoder(os.Stdin).Decode(&in); err == nil {
+			var p struct{ ID, Orchestrator string }
+			b, _ := json.Marshal(in)
+			if err = c.Call(ctx, "POST", "/projects?via="+via, "application/json", bytes.NewReader(b), &p); err == nil {
+				fmt.Println(p.ID, p.Orchestrator)
+			}
 		}
 	case "apps":
 		infos, err := c.Apps(ctx)

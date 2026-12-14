@@ -52,7 +52,7 @@ func main() {
 		cli(workerVerb(os.Args[2:]))
 		return
 	}
-	if len(os.Args) > 2 && (os.Args[1] == "agent" || os.Args[1] == "secret" || (os.Args[1] == "app" && len(os.Args) == 4 && (os.Args[2] == "start" || os.Args[2] == "stop"))) {
+	if len(os.Args) > 2 && (os.Args[1] == "agent" || os.Args[1] == "project" || os.Args[1] == "secret" || (os.Args[1] == "app" && len(os.Args) == 4 && (os.Args[2] == "start" || os.Args[2] == "stop"))) {
 		cli(os.Args[1]+" "+os.Args[2], os.Args[3:])
 		return
 	}
@@ -461,6 +461,10 @@ func usage() {
   agent      apps <id> [app...]      PUT  /agents/{id}/apps: the apps the agent may call are these
   agent      instructions <id>       PUT  /agents/{id}/instructions, text from stdin: every session of the agent starts
                                      with it; empty removes it
+  projects                           GET  /projects
+  project    new                     POST /projects, body from stdin: {"name","note","config","apps"}, config as an agent's,
+                                     the rest of it from the model's preset; prints the project's id and its orchestrator's.
+                                     A project is made here, with a full key, as on the harness's machine: no app makes one
   apps                               GET  /apps: every app, its kind and status
   app        start <name>            POST /apps/{name}/start: run a daemon app
   app        stop <name>             POST /apps/{name}/stop: end it until a start
