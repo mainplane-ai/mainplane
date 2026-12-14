@@ -241,21 +241,15 @@ func (c client) agent(verb string, args []string) {
 	}
 }
 
-// newProject makes a project from stdin's body and prints its id and its
-// orchestrator's.
+// newProject makes a project from stdin's body, sent as it is, and prints
+// its id and its orchestrator's. The harness checks the body's fields.
 func (c client) newProject() error {
-	var in struct {
-		Name   string           `json:"name"`
-		Note   string           `json:"note"`
-		Config *api.AgentConfig `json:"config"`
-		Apps   []string         `json:"apps"`
-	}
-	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
-		return err
-	}
-	b, err := json.Marshal(in)
+	b, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return err
+	}
+	if !json.Valid(b) {
+		return errors.New("stdin is not one JSON value")
 	}
 	var p struct{ ID, Orchestrator string }
 	if err := c.Call(context.Background(), "POST", "/projects?via="+via, "application/json", bytes.NewReader(b), &p); err != nil {

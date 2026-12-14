@@ -597,7 +597,8 @@ POST /projects?via=<who>   {"name","note","config","apps"}
 The web interface makes this call, and so does `mainplane project new`
 (body from stdin) with the CLI's full key, as on the harness's machine. No
 app makes a project: an agent needs that key to make one. A `config` needs
-only `model`; what it leaves out comes from the model's preset.
+only `model`; omitted `context_limit`, `tools`, `input` and `params` come
+from the model's preset.
 
 It creates the orchestrator from `config` with `apps` plus `continue`,
 `message`, `orchestrate`, `project` and `schedule`, saves the project as `open`, copies a
