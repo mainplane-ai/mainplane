@@ -212,19 +212,7 @@ func (c client) agent(verb string, args []string) {
 	case "projects":
 		c.raw("/projects")
 	case "project new":
-		var in struct {
-			Name   string           `json:"name"`
-			Note   string           `json:"note"`
-			Config *api.AgentConfig `json:"config"`
-			Apps   []string         `json:"apps"`
-		}
-		if err = json.NewDecoder(os.Stdin).Decode(&in); err == nil {
-			var p struct{ ID, Orchestrator string }
-			b, _ := json.Marshal(in)
-			if err = c.Call(ctx, "POST", "/projects?via="+via, "application/json", bytes.NewReader(b), &p); err == nil {
-				fmt.Println(p.ID, p.Orchestrator)
-			}
-		}
+		err = c.newProject()
 	case "apps":
 		infos, err := c.Apps(ctx)
 		if err != nil {
@@ -251,6 +239,30 @@ func (c client) agent(verb string, args []string) {
 	if err != nil {
 		die(err)
 	}
+}
+
+// newProject makes a project from stdin's body and prints its id and its
+// orchestrator's.
+func (c client) newProject() error {
+	var in struct {
+		Name   string           `json:"name"`
+		Note   string           `json:"note"`
+		Config *api.AgentConfig `json:"config"`
+		Apps   []string         `json:"apps"`
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+		return err
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	var p struct{ ID, Orchestrator string }
+	if err := c.Call(context.Background(), "POST", "/projects?via="+via, "application/json", bytes.NewReader(b), &p); err != nil {
+		return err
+	}
+	fmt.Println(p.ID, p.Orchestrator)
+	return nil
 }
 
 // secretValue is the value secret set was given: its arguments, or with none
