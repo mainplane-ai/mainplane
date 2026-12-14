@@ -37,7 +37,7 @@ jobs:
           curl -fsS https://dl.mainplane.ai/catalog/v1.json > live.json
           jq -r --slurpfile live live.json '
             def takes: . as $c | [.presets[] | "\($c.providers[.provider].shape) \(.input[])"];
-            ($live[0] | takes) + ["openai audio/mpeg", "openai audio/wav", "openai audio/wave"] as $in | [$live[0].presets[].tools] as $tools | .providers as $shapes
+            (($live[0] | takes) + ["openai audio/mpeg", "openai audio/wav", "openai audio/wave"]) as $in | [$live[0].presets[].tools] as $tools | .providers as $shapes
             | .presets | to_entries[] | .key as $id | .value | $shapes[.provider].shape as $s
             | (.input[] | select("\($s) \(.)" | IN($in[]) | not) | "\($id): input \(.), which no published \($s) preset lists"),
               (select(.context_limit <= 0) | "\($id): context_limit \(.context_limit)"),
