@@ -8,17 +8,23 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
-// ran, then a file the child removes as it starts, lead the elevated child's
-// args. sudo exits 1 both when it refuses and when the child does, and the
-// file left behind tells a sudo that never ran the child.
-const ran = "--ran"
+// ran, then a file the child removes as it starts, end the elevated child's
+// args, so a sudoers rule on the leading args still matches. sudo exits 1
+// both when it refuses and when the child does, and the file left behind
+// tells a sudo that never ran the child.
+const (
+	ran    = "--ran"
+	marker = "mainplane-elevate-"
+)
 
 func init() {
-	if len(os.Args) > 2 && os.Args[1] == ran {
-		_ = os.Remove(os.Args[2])
-		os.Args = append(os.Args[:1], os.Args[3:]...)
+	if n := len(os.Args); n > 2 && os.Args[n-2] == ran && strings.HasPrefix(filepath.Base(os.Args[n-1]), marker) {
+		_ = os.Remove(os.Args[n-1])
+		os.Args = os.Args[:n-2]
 	}
 }
 
@@ -33,13 +39,14 @@ func Run(args ...string) int {
 	if err != nil {
 		log.Fatal(err)
 	}
-	f, err := os.CreateTemp("", "mainplane-elevate-*")
+	f, err := os.CreateTemp("", marker+"*")
 	if err != nil {
-		log.Fatal(err)
+		fmt.Fprintf(os.Stderr, "%s needs root: %v\n", name(args), err)
+		return 1
 	}
 	_ = f.Close()
 	defer func() { _ = os.Remove(f.Name()) }()
-	cmd := exec.Command("sudo", append([]string{exe, ran, f.Name()}, args...)...)
+	cmd := exec.Command("sudo", append(append([]string{exe}, args...), ran, f.Name())...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err = cmd.Run()
 	var exit *exec.ExitError
