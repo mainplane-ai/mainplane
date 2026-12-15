@@ -18,7 +18,7 @@
 #    VPS, Mac mini, $200 refurbished OptiPlex Micro with Ubuntu Server.  Many Mainplane workers:
 #    agents run terminal commands on them. Any machine where a coding agent already runs, or that an
 #    agent can ssh to, is already trusted with agents, so it makes sense as a worker. The server is
-#    also a worker by default (unless --no-admin is used in install), so a Mainplane agent with the
+#    also a worker by default (unless -NoAdmin is used in install), so a Mainplane agent with the
 #    admin worker can manage the server machine. This step is complete when you know which machine
 #    should be the server and which should be the workers.
 #
