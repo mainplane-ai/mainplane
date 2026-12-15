@@ -36,7 +36,7 @@ const resultLines = 20
 // number.
 var arity = map[string][2]int{
 	"new": {0, 0}, "message": {2, -1}, "tail": {1, 2}, "chat": {0, 1}, "retry": {1, 1}, "stop": {1, 1}, "delete": {1, 1},
-	"info": {1, 1}, "name": {1, -1}, "sessions": {0, 1}, "workers": {0, 0}, "workers set": {2, -1}, "worker remove": {1, 1}, "worker rename": {2, 2}, "worker token": {1, 1}, "worker token revoke": {1, 1}, "providers": {0, 0}, "provider": {3, 4}, "key": {2, 2}, "signin": {1, 1}, "web": {0, 0},
+	"info": {1, 1}, "name": {1, -1}, "sessions": {0, 1}, "workers": {0, 0}, "workers set": {2, -1}, "worker remove": {1, 1}, "worker rename": {2, 2}, "worker token": {1, 1}, "worker token revoke": {1, 1}, "providers": {0, 0}, "provider": {3, 4}, "key": {2, 2}, "keys": {0, 0}, "signin": {1, 1}, "web": {0, 0},
 	"agents": {0, 1}, "agent new": {0, 0}, "agent info": {1, 1}, "agent message": {2, -1}, "agent retry": {1, 1}, "agent stop": {1, 1}, "agent delete": {1, 1}, "agent name": {1, -1}, "agent config": {1, 1}, "agent apps": {1, -1}, "agent instructions": {1, 1},
 	"apps": {0, 0}, "app start": {1, 1}, "app stop": {1, 1}, "secrets": {0, 0}, "secret set": {1, 2}, "secret delete": {1, 1}, "skill": {0, 1}, "app": {3, 4},
 }
@@ -142,6 +142,8 @@ func cli(verb string, args []string) {
 		must(0, c.SetProvider(ctx, args[0], args[1], args[2], "", "", strings.Join(args[3:], "")))
 	case "key":
 		c.key(args[0], args[1])
+	case "keys":
+		c.raw(api.KeysPath)
 	case "signin":
 		c.signin(args[0])
 	case "web":
