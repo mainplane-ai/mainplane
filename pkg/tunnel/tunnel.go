@@ -34,6 +34,10 @@ const (
 	// cloudflared rides out network loss on its own and exits only when it
 	// cannot go on. Starting again at once would spin.
 	restartWait = 5 * time.Second
+	// A quick tunnel that fails to start waits twice as long as the one
+	// before, up to this: trycloudflare.com refuses new tunnels to an address
+	// that asks too often (429), and a name may not resolve for a while.
+	maxWait = 10 * time.Minute
 	// cloudflared does not exit when Cloudflare drops a quick tunnel, as it
 	// does after about 10 minutes without a connection: it retries "Tunnel
 	// not found" forever. Its name, gone then too, is checked this often.
@@ -69,31 +73,35 @@ type credentials struct {
 // Quick runs a quick tunnel to origin until ctx ends, and calls up with its
 // URL each time cloudflared starts. dir keeps cloudflared and the tunnel's
 // credentials, so a restart comes back at the same URL while Cloudflare keeps
-// the tunnel, about 10 minutes after its last connection.
-func Quick(ctx context.Context, dir, origin string, up func(url string)) error {
+// the tunnel, about 10 minutes after its last connection. It calls failed
+// with why Cloudflare gave no tunnel or its name could not be looked up, and
+// tries again later.
+func Quick(ctx context.Context, dir, origin string, up func(url string), failed func(error)) error {
 	bin, conf, err := prepare(dir)
 	if err != nil {
 		return err
 	}
 	file := filepath.Join(dir, "tunnel.json")
-	for {
+	for wait := restartWait; ; wait = min(2*wait, maxWait) {
 		c, fresh, err := quick(file)
-		if err != nil {
-			return err
+		ok := false
+		if err == nil {
+			ok, err = named(ctx, c.Hostname, fresh)
 		}
-		ok, err := named(ctx, c.Hostname, fresh)
-		if err != nil {
-			return err
-		}
-		if ok {
+		switch {
+		case ctx.Err() != nil:
+		case err != nil:
+			failed(err)
+		case ok:
 			up("https://" + c.Hostname)
+			wait = restartWait
 			err = watched(ctx, c.Hostname, func(ctx context.Context) error {
 				return run(ctx, bin, conf, origin, nil, "--credentials-file", file, c.TunnelID)
 			})
-		} else {
+		default:
 			err = errors.Join(fmt.Errorf("%s does not resolve: Cloudflare dropped the tunnel", c.Hostname), os.Remove(file))
 		}
-		if err := pause(ctx, err); err != nil {
+		if err := pause(ctx, err, wait); err != nil {
 			return err
 		}
 	}
@@ -110,7 +118,7 @@ func Own(ctx context.Context, dir, url, token, origin string, up func(url string
 	for {
 		up(url)
 		// in the environment, since any local user can read a command line
-		if err := pause(ctx, run(ctx, bin, conf, origin, []string{"TUNNEL_TOKEN=" + token})); err != nil {
+		if err := pause(ctx, run(ctx, bin, conf, origin, []string{"TUNNEL_TOKEN=" + token}), restartWait); err != nil {
 			return err
 		}
 	}
@@ -165,17 +173,17 @@ func watched(ctx context.Context, host string, run func(context.Context) error) 
 	return err
 }
 
-// pause logs why cloudflared stopped and waits restartWait, unless ctx ends
-// first; then it is ctx's error.
-func pause(ctx context.Context, err error) error {
+// pause logs why the tunnel stopped and waits, unless ctx ends first; then it
+// is ctx's error.
+func pause(ctx context.Context, err error, wait time.Duration) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	log.Printf("tunnel: %v; again in %s", err, restartWait)
+	log.Printf("tunnel: %v; again in %s", err, wait)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(restartWait):
+	case <-time.After(wait):
 		return nil
 	}
 }

@@ -345,7 +345,7 @@ func Harness(ctx context.Context, path string) error {
 	}()
 	up := func(url string) {
 		log.Printf("harness: reached at %s", url)
-		_ = os.Remove(filepath.Join(dir, tunnelFailed)) // from a run before; GET / shows it only until this one is up
+		_ = os.Remove(filepath.Join(dir, tunnelFailed)) // GET / shows it only until the tunnel is up
 		at.Store(url)
 		go a.prove(ctx, url)
 		coord.Relay(url)
@@ -355,11 +355,12 @@ func Harness(ctx context.Context, path string) error {
 		}
 		urls <- url
 	}
+	// for Reached, which a service's log does not reach
+	failed := func(err error) { _ = os.WriteFile(filepath.Join(dir, tunnelFailed), []byte(err.Error()), 0o600) }
 	go func() {
-		err := reached(ctx, c, dir, up)
-		// for Reached, which a service's log does not reach
+		err := reached(ctx, c, dir, up, failed)
 		if ctx.Err() == nil {
-			_ = os.WriteFile(filepath.Join(dir, tunnelFailed), []byte(err.Error()), 0o600)
+			failed(err)
 		}
 		errs <- err
 	}()
@@ -382,8 +383,8 @@ func (c Config) way() error {
 
 // reached carries the harness URL to the harness until ctx ends, and calls up
 // with the URL each time it is: the user's own proxy does at once, a tunnel
-// each time cloudflared starts.
-func reached(ctx context.Context, c Config, dir string, up func(url string)) error {
+// each time cloudflared starts, and failed with why a quick tunnel did not.
+func reached(ctx context.Context, c Config, dir string, up func(url string), failed func(error)) error {
 	switch {
 	case c.URL != "":
 		up(c.URL)
@@ -392,7 +393,7 @@ func reached(ctx context.Context, c Config, dir string, up func(url string)) err
 	case c.Tunnel != nil:
 		return tunnel.Own(ctx, dir, c.Tunnel.URL, c.Tunnel.Token, "http://"+c.HTTP, up)
 	}
-	return tunnel.Quick(ctx, dir, "http://"+c.HTTP, up)
+	return tunnel.Quick(ctx, dir, "http://"+c.HTTP, up, failed)
 }
 
 // proxied is h behind the user's own proxy, not cloudflared, so a client may

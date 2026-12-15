@@ -33,9 +33,9 @@ const (
 	urlWait = 20 * time.Second
 )
 
-// tunnelFailed, in Dir, is why the harness's tunnel last stopped it. Install
-// and Move remove it before they start the harness, and Reached fails
-// with it at once.
+// tunnelFailed, in Dir, is why the harness's tunnel last stopped it or did not
+// start while it tries again. Install and Move remove it before they start the
+// harness, and Reached fails with it at once.
 const tunnelFailed = "tunnel-failed.txt"
 
 // Dir is the installed harness's, and Conf the config it runs from. Admin
@@ -315,7 +315,7 @@ func Reached(key, url string, noPointer bool) (string, error) {
 	}
 	for end := time.Now().Add(wait); ; time.Sleep(time.Second) {
 		if b, err := os.ReadFile(filepath.Join(Dir, tunnelFailed)); err == nil {
-			return "", fmt.Errorf("the harness could not start its tunnel: %s", b)
+			return "", fmt.Errorf("the harness could not start its tunnel, and tries again: %s", b)
 		}
 		u, err := url, error(nil)
 		if noPointer {
