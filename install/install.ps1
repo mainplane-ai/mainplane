@@ -25,10 +25,10 @@
 # 2. Run the install command on the server machine. Understand whether you have sudo to know if this
 #    step requires user assistance. It asks for sudo on Linux/macOS, UAC on Windows. Run as normal
 #    user, not with sudo. As root (common on a fresh VPS), it needs no sudo. On success it prints a
-#    web UI link (with the key) and worker install commands with join tokens for each OS. This step
+#    web UI link (with the key) and worker install commands for each OS. This step
 #    is complete when you see these.
 #
-# 3. Run the printed worker install command with the join token on each worker machine. The worker
+# 3. Run the printed worker install command on each worker machine. The worker
 #    install also asks for sudo or UAC. On success it prints the installed version. The machine will
 #    join in under one minute, and will appear when `mainplane workers` is run on the server
 #    machine.

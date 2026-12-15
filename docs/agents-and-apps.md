@@ -73,7 +73,7 @@ Code: `pkg/apps/apps.go`.
 | `continue` | an agent hands off to its next session when it chooses |
 | `project` | the agent's project: status, dashboard files, and the user's conversation |
 
-An agent made with `orchestrate` gets no worker and no app that its maker
+An agent made with `orchestrate` gets no worker or app that its maker
 lacks.
 
 Code: `pkg/apps/<name>/`.
@@ -81,7 +81,8 @@ Code: `pkg/apps/<name>/`.
 ### Custom apps
 
 An app is a folder in `apps/` beside the config. `skill.md` is what the agent
-reads. Its first line is `# <name>: <what it does>`. `app.json` is optional:
+reads. Its first line is `# <name>: <what it does>`.
+`app.json` is optional, here with notes:
 
 ```
 {
@@ -95,8 +96,8 @@ reads. Its first line is `# <name>: <what it does>`. `app.json` is optional:
 ```
 
 - With neither `url` nor `run`, the app is only its `skill.md`.
-- The server sets `X-Mainplane-Agent` and `X-Mainplane-Session` on each call.
-  The app can trust them.
+- The server sets `X-Mainplane-Agent` and `X-Mainplane-Session` on each call
+  from agents. The app can trust them.
 - A `run` app starts with the server and restarts when it exits. It keeps its
   state in `$DATA_DIR`. It gets no provider key and no other app's secret.
 - With `post`, an app can message the agents that have it. With `list`, it can

@@ -61,7 +61,7 @@ What connects out:
 | Machine | Connects to |
 |---|---|
 | Server | model providers, Cloudflare (tunnel), `pointer.mainplane.ai`, `dl.mainplane.ai`, `data.mainplane.ai` (only when you allow sharing), STUN, GitHub and npm (pinned downloads) |
-| Worker | the server URL, `pointer.mainplane.ai`, its peers, STUN, `dl.mainplane.ai`, GitHub (Bun), wintun.net (Windows) |
+| Worker | the server URL, `pointer.mainplane.ai`, its peers, STUN, `dl.mainplane.ai`, GitHub (Bun), wintun.net (Windows), the LAN router (UPnP) |
 | Agents | whatever their commands reach |
 
 Code: `pkg/coordinator/coordinator.go`, `pkg/mesh/mesh.go`. The Tailscale fork
@@ -98,7 +98,7 @@ curl -fsSL https://mainplane.ai/install | sh -s -- server --no-admin
 Then no agent can reach the config, the keys or the server logs. Without
 `admin`, you lose:
 
-- Updates from the web UI. Run `sudo mainplane-server update` instead.
+- Updates from the web UI. Run `mainplane-server update` instead.
 - The `sessions` drive.
 - An agent that manages Mainplane for you.
 - Drives on the server machine. Another Linux worker can serve them.

@@ -89,8 +89,8 @@ The config is the configuration of the Mainplane server. It is one file:
 It holds the providers, the links between workers, the drives, the server URL
 and the settings. Sessions are in `sessions/` in the same directory.
 
-- Providers, links and drives apply when you save it. Other changes apply at
-  restart.
+- Providers, links and drives apply when you save it. Most other changes
+  apply at restart.
 - An install again keeps the config.
 - `mainplane-server install <config.json>` replaces it.
 
@@ -141,7 +141,7 @@ curl -fsSL https://mainplane.ai/install | sh -s -- sketchy-armadillo-431 K7QM-4Z
 The network name and device code join a machine as a worker. One line works
 for every worker. The values stay the same across installs.
 
-A worker can be controlled by agents. It cannot control anything. So the
+A worker can be controlled by agents. It cannot control Mainplane. So the
 device code is lower risk than an API key.
 
 - `mainplane-server join` prints the line.
@@ -348,7 +348,7 @@ The read-only `sessions` drive holds the server's session files. Only a Linux
 - Use fcntl locks (`fcntl.lockf`), not `flock`.
 - On Windows, each small read or write is a round trip. Work in a local
   folder and copy whole files.
-- On macOS, file watchers do not see changes from other workers. Poll.
+- On macOS, FSEvents watchers do not see changes from other workers. Poll.
 
 Code: `pkg/coordinator/drives.go`, `pkg/worker/drives_linux.go`.
 
