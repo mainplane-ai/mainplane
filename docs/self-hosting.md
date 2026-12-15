@@ -109,8 +109,8 @@ prompt cache by one, such as `x-opencode-session` for OpenCode Go. Connectors of
 models of the providers in the [catalog](https://dl.mainplane.ai/catalog/v1.json)
 by its ids: `anthropic`, `openai`, `google`, `bedrock`, `openrouter`, `chatgpt`,
 `claude-code`.
-`MAINPLANE_CATALOG`, a url or a file path in the environment of the harness or a
-connector, makes it read that catalog instead.
+`MAINPLANE_CATALOG`, an https url or a file path in the environment of the harness
+or a connector, makes it read that catalog instead.
 OpenCode Go's one key serves four, one per API its models speak:
 `opencode-go` (Chat Completions), `opencode-go-openai`, `opencode-go-anthropic`
 and `opencode-go-google`; `mainplane key opencode-go <key>` sets all four. Install

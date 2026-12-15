@@ -23,7 +23,7 @@ import (
 // readers.
 const URL = "https://dl.mainplane.ai/catalog/v1.json"
 
-// Env names a catalog to read instead: a url, or the path of a file, such as
+// Env names a catalog to read instead: an https url, or the path of a file, such as
 // one kept on a harness that should not reach dl.mainplane.ai.
 const Env = "MAINPLANE_CATALOG"
 
@@ -151,26 +151,35 @@ type Value struct {
 // Fetch reads the published catalog, or the one Env names.
 func Fetch(ctx context.Context) (Catalog, error) {
 	var c Catalog
-	src := cmp.Or(os.Getenv(Env), URL)
-	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
-		b, err := os.ReadFile(src)
-		if err != nil {
-			return c, err
-		}
-		return c, json.Unmarshal(b, &c)
+	body, err := open(ctx, cmp.Or(os.Getenv(Env), URL))
+	if err != nil {
+		return c, err
+	}
+	defer func() { _ = body.Close() }()
+	err = json.NewDecoder(io.LimitReader(body, maxSize)).Decode(&c)
+	return c, err
+}
+
+// open is an https url's body, or the file at any other src. A plain http
+// catalog could send a key, with mainplane key, to whoever is on the path.
+func open(ctx context.Context, src string) (io.ReadCloser, error) {
+	if strings.HasPrefix(src, "http://") {
+		return nil, fmt.Errorf("catalog: %s is http; it takes an https url or a file", Env)
+	}
+	if !strings.HasPrefix(src, "https://") {
+		return os.Open(src)
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", src, nil)
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	resp, err := (&http.Client{Timeout: fetchTime}).Do(req)
 	if err != nil {
-		return c, err
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return c, fmt.Errorf("catalog: %s", resp.Status)
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("catalog: %s", resp.Status)
 	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, maxSize)).Decode(&c)
-	return c, err
+	return resp.Body, nil
 }
