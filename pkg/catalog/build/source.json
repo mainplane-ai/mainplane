@@ -79,6 +79,7 @@
     {"provider": "zai", "model": "glm-5.3-flash", "effort": "max", "default": true},
     {"provider": "zai", "model": "glm-5.3-flashx", "effort": "max"},
     {"provider": "minimax", "model": "MiniMax-M4"},
+    {"provider": "minimax", "model": "MiniMax-M4-Highspeed"},
     {"provider": "minimax", "model": "MiniMax-M3"},
     {"provider": "minimax", "model": "MiniMax-M3.1-Flash", "default": true},
     {"provider": "xiaomi", "model": "mimo-v2.6-pro"},
