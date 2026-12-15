@@ -81,7 +81,7 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 		return err
 	}
 	file := filepath.Join(dir, "tunnel.json")
-	for wait := restartWait; ; wait = min(2*wait, maxWait) {
+	for wait := restartWait; ; {
 		c, fresh, err := quick(file)
 		ok := false
 		if err == nil {
@@ -105,6 +105,9 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 		}
 		if err := pause(ctx, err, wait); err != nil {
 			return err
+		}
+		if !ok {
+			wait = min(2*wait, maxWait)
 		}
 	}
 }
