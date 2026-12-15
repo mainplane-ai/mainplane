@@ -482,7 +482,7 @@ func run(v, prev, port string, targets []string) {
 			case urls <- url:
 			default:
 			}
-		})
+		}, func(error) {})
 	}()
 	stop := func() {
 		cancel()
