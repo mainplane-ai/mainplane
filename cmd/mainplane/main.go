@@ -441,6 +441,8 @@ func usage() {
                                      With no key, the provider has none
   key        <provider> <key>        PUT  /providers/{provider}: the harness saves the key, with the shape and url
                                      the catalog gives the provider, in its config, and serves it at once
+  keys                               GET  /keys: the api keys that log in connectors, each one's name and when it
+                                     was made and last used; never a secret
   signin     <provider>              POST /providers/{provider}/login: sign in where a provider takes no key, such as
                                      chatgpt; prints the URL to open, reads what to paste back, waits for the end
   web                                the link that logs a browser in to the harness's web interface, and in a
