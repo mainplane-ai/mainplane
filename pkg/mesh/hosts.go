@@ -64,6 +64,10 @@ func block(nm *netmap.NetworkMap) string {
 // so no reader sees it half written.
 func hosts(blk string) error {
 	f := hostsPath()
+	fi, err := os.Stat(f)
+	if err != nil {
+		return err
+	}
 	old, err := os.ReadFile(f)
 	if err != nil {
 		return err
@@ -75,7 +79,16 @@ func hosts(blk string) error {
 	if s += blk; s == string(old) {
 		return nil
 	}
+	// The new file takes the old one's mode and owner: the umask narrows
+	// WriteFile's mode, and a worker started under umask 077 made the hosts
+	// file 0600, which no user process could read.
 	if err := os.WriteFile(f+".mainplane", []byte(s), 0o644); err != nil {
+		return err
+	}
+	if err := chown(f+".mainplane", fi); err != nil {
+		return err
+	}
+	if err := os.Chmod(f+".mainplane", fi.Mode()); err != nil {
 		return err
 	}
 	// Windows refuses the rename while another process has the file open,
