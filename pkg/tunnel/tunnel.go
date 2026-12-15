@@ -74,8 +74,7 @@ type credentials struct {
 // URL each time cloudflared starts. dir keeps cloudflared and the tunnel's
 // credentials, so a restart comes back at the same URL while Cloudflare keeps
 // the tunnel, about 10 minutes after its last connection. It calls failed
-// with why Cloudflare gave no tunnel or its name could not be looked up, and
-// tries again later.
+// with why a tunnel did not start, and tries again later.
 func Quick(ctx context.Context, dir, origin string, up func(url string), failed func(error)) error {
 	bin, conf, err := prepare(dir)
 	if err != nil {
@@ -98,6 +97,9 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 			err = watched(ctx, c.Hostname, func(ctx context.Context) error {
 				return run(ctx, bin, conf, origin, nil, "--credentials-file", file, c.TunnelID)
 			})
+		case fresh:
+			err = errors.Join(fmt.Errorf("new tunnel %s does not resolve after %s", c.Hostname, nameWait), os.Remove(file))
+			failed(err)
 		default:
 			err = errors.Join(fmt.Errorf("%s does not resolve: Cloudflare dropped the tunnel", c.Hostname), os.Remove(file))
 		}
