@@ -2,6 +2,7 @@ package worker
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,11 +36,15 @@ func update(v string) (string, error) {
 	if failed.v == v && time.Since(failed.at) < failed.wait {
 		return "", fmt.Errorf("%w (retry in %s)", failed.err, time.Until(failed.at.Add(failed.wait)).Round(time.Second))
 	}
+	log.Printf("update to %s", v)
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = Upgrade(exe, v)
 	}
-	if err != nil {
+	if err == nil {
+		log.Printf("update to %s: done", v)
+	} else {
+		log.Printf("update to %s: %v", v, err)
 		wait := retryMin
 		if failed.v == v {
 			wait = min(2*failed.wait, retryMax)
@@ -52,13 +57,18 @@ func update(v string) (string, error) {
 // updateServer makes the harness installed beside this binary release v,
 // which restarts it.
 func updateServer(v string) error {
+	log.Printf("harness update to %s", v)
 	exe, err := os.Executable()
-	if err != nil {
-		return err
+	if err == nil {
+		var out []byte
+		if out, err = exec.Command(filepath.Join(filepath.Dir(exe), "mainplane-server"+filepath.Ext(exe)), "update", v).CombinedOutput(); err != nil {
+			err = fmt.Errorf("%w: %s", err, out)
+		}
 	}
-	out, err := exec.Command(filepath.Join(filepath.Dir(exe), "mainplane-server"+filepath.Ext(exe)), "update", v).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, out)
+		log.Printf("harness update to %s: %v", v, err)
+	} else {
+		log.Printf("harness update to %s: done", v)
 	}
-	return nil
+	return err
 }

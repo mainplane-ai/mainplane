@@ -723,7 +723,7 @@ function usageView(u: Usage): HTMLElement[] {
 
 // harnessSettings is what is about the harness, not one project: its network and the login, its version,
 // providers, the instructions every session gets, and data sharing. Each part saves on its own (iOS Settings).
-type Settings = { version: { current: string; latest?: string; notes?: string }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
+type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
 async function harnessSettings(tab: string): Promise<HTMLElement> {
   const [st, root] = await Promise.all([get<Settings>(paths.Settings), get<{ name: string; version: string }>(paths.Root)])
   const post = (body: object) => api(paths.Settings, { method: "POST", json: body })
@@ -743,21 +743,28 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
     const line = h("p", { className: "note" })
     const body = h("div", { className: "rt release-notes" })
     body.innerHTML = notes ? rich(notes).html : "" // markdown escapes any HTML in the text
-    now.onclick = attempt(async () => {
-      now.disabled = true
-      now.textContent = "Updating..."
-      line.textContent = "Mainplane restarts on " + latest + ". This page reloads when it is back."
-      // A success seldom answers: the harness restarts under the call. Only an error the harness wrote is one.
-      const r = await fetch(paths.Settings, { method: "POST", headers: { Authorization: "Bearer " + key() }, body: JSON.stringify({ version: latest }) }).catch(() => null)
-      if (r?.status === 500) {
+    // The update runs in the harness, which says how it goes until it restarts on latest, however slow the download.
+    const follow = async (start: boolean) => {
+      Object.assign(now, { disabled: true, textContent: "Updating..." })
+      line.textContent = "Mainplane downloads " + latest + " and restarts on it. This page reloads when it is back."
+      try {
+        if (start) await post({ version: latest })
+        for (;;) {
+          await new Promise(t => setTimeout(t, 2000))
+          const v = (await get<Settings>(paths.Settings)).version // waits out the restart
+          if (v.current === latest) return location.reload()
+          if (v.update?.error) throw new Error(v.update.error)
+          if (!v.update) throw new Error(`Mainplane restarted on ${v.current}, not ${latest}.`)
+        }
+      } catch (e) {
         Object.assign(now, { disabled: false, textContent: "Update Now" })
         line.textContent = ""
-        throw new Error((await r.text()).trim())
+        throw e
       }
-      for (const end = Date.now() + 180e3; Date.now() < end; await new Promise(t => setTimeout(t, 2000)))
-        if ((await get<{ version: string }>(paths.Root).catch(() => null))?.version === latest) return location.reload()
-      throw new Error("The update did not finish in 3 minutes.")
-    })
+    }
+    now.onclick = attempt(() => follow(true))
+    if (st.version.update?.error) line.textContent = "The last update failed: " + st.version.update.error
+    else if (st.version.update) follow(false).catch(alert)
     // The notes show their start; Learn more shows them whole, in place.
     const more = h("button", { className: "btn plain sm", onclick: () => { body.classList.add("open"); more.remove() } }, "Learn more...")
     update.append(h("div", { className: "form release" },

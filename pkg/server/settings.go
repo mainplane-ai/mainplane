@@ -41,13 +41,22 @@ type Prompt struct {
 }
 
 type versions struct {
-	Current string `json:"current"`
-	Latest  string `json:"latest,omitempty"`
-	Notes   string `json:"notes,omitempty"` // the changelog's sections above current, when latest is not current
+	Current string    `json:"current"`
+	Latest  string    `json:"latest,omitempty"`
+	Notes   string    `json:"notes,omitempty"` // the changelog's sections above current, when latest is not current
+	Update  *updating `json:"update,omitempty"`
 }
 
-// An update downloads one binary and restarts the harness.
-const updateTime = 5 * time.Minute
+// updating is the update this harness last started: running while Error is
+// empty. A success restarts the harness, which then has none.
+type updating struct {
+	Version string `json:"version"`
+	Error   string `json:"error,omitempty"`
+}
+
+// An update downloads one binary and restarts the harness. The download ends
+// itself when it stalls; this bounds a worker that never answers.
+const updateTime = time.Hour
 
 // The default prompt is about 3 KiB; a user's may be a few times that.
 const maxSettings = 64 << 10
@@ -64,9 +73,24 @@ func (a *machine) settings(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// latest and its notes are optional: wait for them no longer than a
-	// connector waits. latest comes first, so slow notes do not hide it.
-	vs, deadline := versions{Current: version.V}, time.After(5*time.Second)
+	vs := versions{Current: version.V, Update: a.upd.Load()}
+	if u := vs.Update; u != nil && u.Error == "" {
+		vs.Latest = u.Version // a page follows the update with this call: no fetches beside its download
+	} else {
+		vs.Latest, vs.Notes = latest()
+	}
+	u := c.DataSharing
+	if doNotTrack() {
+		u = &DataSharing{Via: "DO_NOT_TRACK"}
+	}
+	reply(w, settings{&vs, u, &Prompt{c.prompt(), c.Prompt == nil}})
+}
+
+// latest is the latest release and its notes, when it is not this one. They
+// are optional: wait for them no longer than a connector waits. latest comes
+// first, so slow notes do not hide it.
+func latest() (l, n string) {
+	deadline := time.After(5 * time.Second)
 	lc, nc := make(chan string, 1), make(chan string, 1)
 	go func() {
 		l, _ := release.Latest()
@@ -81,20 +105,16 @@ func (a *machine) settings(w http.ResponseWriter, r *http.Request) {
 		nc <- notes(string(changes), version.V)
 	}()
 	select {
-	case vs.Latest = <-lc:
+	case l = <-lc:
 	case <-deadline:
 	}
-	if vs.Latest != "" && vs.Latest != vs.Current {
+	if l != "" && l != version.V {
 		select {
-		case vs.Notes = <-nc:
+		case n = <-nc:
 		case <-deadline:
 		}
 	}
-	u := c.DataSharing
-	if doNotTrack() {
-		u = &DataSharing{Via: "DO_NOT_TRACK"}
-	}
-	reply(w, settings{&vs, u, &Prompt{c.prompt(), c.Prompt == nil}})
+	return l, n
 }
 
 func (a *machine) setSettings(w http.ResponseWriter, r *http.Request) {
@@ -132,10 +152,14 @@ func (a *machine) setSettings(w http.ResponseWriter, r *http.Request) {
 	if in.Version != "" {
 		// not 502, which a connector reads as the proxy losing the harness
 		// to its restart
-		if err := a.update(r.Context(), in.Version); err != nil {
+		if err := a.update(in.Version); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		// the update outlives this request, which a quick tunnel cuts at
+		// about 100 s: GET /settings has how it goes
+		w.WriteHeader(http.StatusAccepted)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -153,16 +177,30 @@ func checkPrompt(p Prompt) error {
 	return nil
 }
 
-// update has the admin worker, which runs as root on this machine, make the
-// harness release v.
-func (a *machine) update(ctx context.Context, v string) error {
+// update starts the admin worker, which runs as root on this machine, making
+// the harness release v.
+func (a *machine) update(v string) error {
 	r, ok := a.pool.Get(worker.Admin)
 	if !ok {
 		return errors.New("the admin worker is not connected: update on the harness's machine with mainplane-server update")
 	}
-	ctx, cancel := context.WithTimeout(ctx, updateTime)
-	defer cancel()
-	return r.Update(ctx, "mainplane-server", v)
+	if v == version.V {
+		return fmt.Errorf("the harness is %s", v) // which the update leaves running, so it never ends
+	}
+	u := a.upd.Load()
+	if u != nil && u.Error == "" || !a.upd.CompareAndSwap(u, &updating{Version: v}) {
+		return errors.New("an update is running")
+	}
+	log.Printf("harness: update to %s", v)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), updateTime)
+		defer cancel()
+		if err := r.Update(ctx, "mainplane-server", v); err != nil {
+			log.Printf("harness: update to %s: %v", v, err)
+			a.upd.Store(&updating{v, err.Error()})
+		}
+	}()
+	return nil
 }
 
 // save changes the config at path with fn.
