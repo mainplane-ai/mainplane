@@ -38,6 +38,7 @@ var arity = map[string][2]int{
 	"new": {0, 0}, "message": {2, -1}, "tail": {1, 2}, "chat": {0, 1}, "retry": {1, 1}, "stop": {1, 1}, "delete": {1, 1},
 	"info": {1, 1}, "name": {1, -1}, "sessions": {0, 1}, "workers": {0, 0}, "workers set": {2, -1}, "worker remove": {1, 1}, "worker rename": {2, 2}, "worker token": {1, 1}, "worker token revoke": {1, 1}, "providers": {0, 0}, "provider": {3, 4}, "key": {2, 2}, "keys": {0, 0}, "signin": {1, 1}, "web": {0, 0},
 	"agents": {0, 1}, "agent new": {0, 0}, "agent info": {1, 1}, "agent message": {2, -1}, "agent retry": {1, 1}, "agent stop": {1, 1}, "agent delete": {1, 1}, "agent name": {1, -1}, "agent config": {1, 1}, "agent apps": {1, -1}, "agent instructions": {1, 1},
+	"projects": {0, 0}, "project new": {0, 0},
 	"apps": {0, 0}, "app start": {1, 1}, "app stop": {1, 1}, "secrets": {0, 0}, "secret set": {1, 2}, "secret delete": {1, 1}, "skill": {0, 1}, "app": {3, 4},
 }
 
@@ -210,6 +211,10 @@ func (c client) agent(verb string, args []string) {
 		if text, err = io.ReadAll(os.Stdin); err == nil {
 			err = c.SetAgentInstructions(ctx, args[0], via, string(text))
 		}
+	case "projects":
+		c.raw("/projects")
+	case "project new":
+		err = c.newProject()
 	case "apps":
 		infos, err := c.Apps(ctx)
 		if err != nil {
@@ -236,6 +241,24 @@ func (c client) agent(verb string, args []string) {
 	if err != nil {
 		die(err)
 	}
+}
+
+// newProject makes a project from stdin's body, sent as it is, and prints
+// its id and its orchestrator's. The harness checks the body's fields.
+func (c client) newProject() error {
+	b, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	if !json.Valid(b) {
+		return errors.New("stdin is not one JSON value")
+	}
+	var p struct{ ID, Orchestrator string }
+	if err := c.Call(context.Background(), "POST", "/projects?via="+via, "application/json", bytes.NewReader(b), &p); err != nil {
+		return err
+	}
+	fmt.Println(p.ID, p.Orchestrator)
+	return nil
 }
 
 // secretValue is the value secret set was given: its arguments, or with none
