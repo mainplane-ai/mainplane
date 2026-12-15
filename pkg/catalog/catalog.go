@@ -6,12 +6,14 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +22,10 @@ import (
 // URL is the published catalog. v1 changes only with a change that breaks
 // readers.
 const URL = "https://dl.mainplane.ai/catalog/v1.json"
+
+// Env names a catalog to read instead: a url, or the path of a file, such as
+// one kept on a harness that should not reach dl.mainplane.ai.
+const Env = "MAINPLANE_CATALOG"
 
 const (
 	fetchTime = 30 * time.Second // the whole fetch; the file is tens of KiB
@@ -142,10 +148,18 @@ type Value struct {
 	Params map[string]json.RawMessage `json:"params"`
 }
 
-// Fetch reads the published catalog.
+// Fetch reads the published catalog, or the one Env names.
 func Fetch(ctx context.Context) (Catalog, error) {
 	var c Catalog
-	req, err := http.NewRequestWithContext(ctx, "GET", URL, nil)
+	src := cmp.Or(os.Getenv(Env), URL)
+	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return c, err
+		}
+		return c, json.Unmarshal(b, &c)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", src, nil)
 	if err != nil {
 		return c, err
 	}
