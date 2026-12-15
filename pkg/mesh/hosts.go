@@ -85,10 +85,10 @@ func hosts(blk string) error {
 	if err := os.WriteFile(f+".mainplane", []byte(s), 0o644); err != nil {
 		return err
 	}
-	if err := os.Chmod(f+".mainplane", fi.Mode()); err != nil {
+	if err := chown(f+".mainplane", fi); err != nil {
 		return err
 	}
-	if err := chown(f+".mainplane", fi); err != nil {
+	if err := os.Chmod(f+".mainplane", fi.Mode()); err != nil {
 		return err
 	}
 	// Windows refuses the rename while another process has the file open,
