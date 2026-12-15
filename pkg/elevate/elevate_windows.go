@@ -1,6 +1,7 @@
 package elevate
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -91,7 +92,8 @@ func Is() bool {
 
 // Run runs this binary with args elevated, which shows the UAC prompt, and
 // returns its exit code. Its output shows in this console. A prompt the user
-// declines is 1, and returns, so the caller's cleanup runs.
+// declines is 1, with a line that says so, and returns, so the caller's
+// cleanup runs.
 func Run(args ...string) int {
 	exe, err := os.Executable()
 	if err != nil {
@@ -110,7 +112,7 @@ func Run(args ...string) int {
 	}
 	info.size = uint32(unsafe.Sizeof(info))
 	if ok, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
-		log.Print(err)
+		fmt.Fprintf(os.Stderr, "%s needs administrator rights: %v\n", name(args), err)
 		return 1
 	}
 	defer func() { _ = windows.CloseHandle(info.process) }()

@@ -15,7 +15,7 @@ machine reaches, and a context window.
 1. Serve the model where the harness machine can reach it. On the harness's
    own machine, the default `http://localhost:11434/v1` is enough. On another
    machine, make that machine a worker and link it to the harness machine's
-   worker in the config ([the mesh](self-hosting.md#the-mesh)):
+   worker in the config ([the mesh](self-hosting.md#mesh-network)):
    `"links": [["admin", "gpu-box"]]`. The harness machine then reaches it by
    its worker name over the mesh, and no port opens to the internet. The mesh
    is IPv6, so the server must listen on every address, not on loopback alone.
