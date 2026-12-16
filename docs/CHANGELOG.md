@@ -11,7 +11,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 - Command line: `mainplane project new` makes a project, and `mainplane projects` lists them. `POST /projects` fills what the config leaves out from the model's preset
 - Command line: `mainplane keys` lists the API keys with when each was made and last used
 - Catalog: `MAINPLANE_CATALOG` (an https url or a file) replaces dl.mainplane.ai as the catalog source
-- Catalog: adds MiniMax-M4-Highspeed. Drops OpenCode Go's Google provider (Gemini 4 Argon) and the deprecated Muse Spark 1.3 Contributor on meta and OpenCode Go
+- Catalog: adds MiniMax-M4-Highspeed. Drops OpenCode Go's Google provider (Gemini 4 Argon) and the deprecated Muse Spark 1.3 Contributor variant on meta and OpenCode Go (Muse Spark 1.3 itself stays)
 - Providers: the openai envelope can run GPT-6.3 Astra's persistent reasoning mode. No preset lists it yet
 - Mesh: a worker that rewrites the hosts file keeps its mode and owner, so a worker started under umask 077 no longer makes `/etc/hosts` unreadable
 - Docs: the README, install scripts and docs are clearer for AI agents that set up Mainplane, with new docs for providers and for agents and apps
