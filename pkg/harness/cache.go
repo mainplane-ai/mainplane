@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,9 +33,7 @@ type entry struct {
 	Info    api.Info           // with the file's status, Derive's
 	Harness string             // the version of the harness that made the last step
 	Jobs    []statefile.Record // lost
-	// Restarted is whether the newest record is a restart note, which no
-	// step has seen yet: Resume adds no other.
-	Restarted bool
+	Restart string             // restart's
 }
 
 // stamp is a file's size and change marks from one stat. The harness only
@@ -150,8 +147,7 @@ func (h *Harness) entry(id string, old entry) (entry, error) {
 		return entry{}, err
 	}
 	info, err := infoOf(id, statefile.Derive(chain), chain)
-	newest := chain[len(chain)-1]
-	e := entry{Stamp: st, Info: info, Jobs: lost(chain), Restarted: newest.Kind == statefile.System && newest.Source == "harness" && bytes.HasPrefix(newest.Body, []byte(restarted))}
+	e := entry{Stamp: st, Info: info, Jobs: lost(chain), Restart: restart(chain)}
 	if last := statefile.LastStep(chain); last != nil {
 		e.Harness = last.Harness
 	}

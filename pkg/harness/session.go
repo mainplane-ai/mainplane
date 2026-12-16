@@ -486,13 +486,24 @@ func (h *Harness) killAll(ctx context.Context, id string, chain []statefile.Reco
 // restarted begins the note of a restart.
 const restarted = "The harness restarted at "
 
+// restart is the newest restart note after the last step, which no step has
+// seen, or "".
+func restart(chain []statefile.Record) string {
+	for i := len(chain) - 1; i >= 0 && chain[i].Kind != statefile.Step; i-- {
+		if r := chain[i]; r.Kind == statefile.System && r.Source == "harness" && strings.HasPrefix(string(r.Body), restarted) {
+			return string(r.Body)
+		}
+	}
+	return ""
+}
+
 // Resume kicks every session that needs a step, and tells each session of
 // its lost jobs. The index of sessions is rebuilt on start from one read
 // of every file the restart cache does not prove unchanged. A failed session
 // waits for a run or a message. A file that does not read is logged and left
 // out, not a reason to stay down. Each session it kicks gets a note of the
 // restart, and of the update when its last step was by another version,
-// unless its newest record is already such a note: a restart loop adds one
+// unless a note since its last step already says so: a restart loop adds one
 // note, not one per start. Its steps wait a while for its workers to dial
 // back in.
 func (h *Harness) Resume(ctx context.Context) error {
@@ -518,16 +529,15 @@ func (h *Harness) Resume(ctx context.Context) error {
 		if !ok || e.Info.Status != statefile.StatusOpen && e.Info.Status != statefile.StatusInterrupted {
 			continue
 		}
-		if e.Restarted {
-			h.Kick(ctx, id)
-			continue
-		}
 		update := ""
 		if e.Harness != "" && e.Harness != version.V {
 			update = fmt.Sprintf(" for the update %s -> %s", e.Harness, version.V)
 		}
-		if err := h.note(h.session(id), id, system("harness", fmt.Sprintf(restarted+"%s%s. Steps and calls in flight were cut. Workers reconnect by themselves.", now.UTC().Format(time.RFC3339), update))); err != nil {
-			log.Printf("session %s: %v", id, err)
+		tail := update + ". Steps and calls in flight were cut. Workers reconnect by themselves."
+		if !strings.HasSuffix(e.Restart, tail) {
+			if err := h.note(h.session(id), id, system("harness", restarted+now.UTC().Format(time.RFC3339)+tail)); err != nil {
+				log.Printf("session %s: %v", id, err)
+			}
 		}
 		h.Kick(ctx, id)
 	}

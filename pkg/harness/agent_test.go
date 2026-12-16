@@ -774,8 +774,8 @@ func TestResumeAfterUpdate(t *testing.T) {
 	}
 }
 
-// A restart loop gives a session that needs a step one note, and a restart
-// after a step that saw it one more.
+// A restart loop gives a session that needs a step one note, even with a
+// message after it, and a restart after a step that saw it one more.
 func TestResumeLoop(t *testing.T) {
 	r := newRig(t)
 	a := r.create(api.AgentCreate{Config: r.conf(100000, 0, "w1")}, "web")
@@ -807,6 +807,9 @@ func TestResumeLoop(t *testing.T) {
 	resume()
 	<-in // the step holds in the provider: it wrote nothing, as if the harness died there
 	resume()
+	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("meanwhile")}); err != nil {
+		t.Fatal(err)
+	}
 	resume()
 	if n := notes(); n != 1 {
 		t.Fatalf("%d restart notes after a restart loop", n)
