@@ -142,7 +142,6 @@
     {"provider": "opencode-go", "model": "step-5"},
     {"provider": "opencode-go-openai", "model": "gpt-6-luna", "effort": "medium", "tools": "patch", "default": true},
     {"provider": "opencode-go-openai", "model": "grok-4.7", "effort": "high"},
-    {"provider": "opencode-go-openai", "model": "muse-spark-1.3-contributor", "effort": "medium"},
     {"provider": "opencode-go-anthropic", "model": "claude-haiku-5-5", "effort": "medium", "default": true},
     {"provider": "opencode-go-anthropic", "model": "minimax-m4", "effort": "high"},
     {"provider": "opencode-go-anthropic", "model": "minimax-m3"},
