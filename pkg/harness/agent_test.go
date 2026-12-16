@@ -774,6 +774,61 @@ func TestResumeAfterUpdate(t *testing.T) {
 	}
 }
 
+// A restart loop gives a session that needs a step one note, even with a
+// message after it, and a restart after a step that saw it one more.
+func TestResumeLoop(t *testing.T) {
+	r := newRig(t)
+	a := r.create(api.AgentCreate{Config: r.conf(100000, 0, "w1")}, "web")
+	s := r.post(a.ID, "hi")
+	in, hold := make(chan struct{}), make(chan struct{})
+	r.mu.Lock()
+	r.step = func(string) turn {
+		in <- struct{}{}
+		<-hold
+		return turn{input: 10}
+	}
+	r.mu.Unlock()
+	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("again")}); err != nil {
+		t.Fatal(err)
+	}
+	notes := func() (n int) {
+		for _, b := range r.bodies(s, statefile.System, "harness") {
+			if strings.HasPrefix(b, restarted) {
+				n++
+			}
+		}
+		return n
+	}
+	resume := func() {
+		if err := r.h.Resume(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resume()
+	<-in // the step holds in the provider: it wrote nothing, as if the harness died there
+	resume()
+	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("meanwhile")}); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if n := notes(); n != 1 {
+		t.Fatalf("%d restart notes after a restart loop", n)
+	}
+	r.mu.Lock()
+	r.step = func(string) turn { return turn{input: 10} }
+	r.mu.Unlock()
+	close(hold)
+	r.settled(a.ID)
+	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("more")}); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	r.settled(a.ID)
+	if n := notes(); n != 2 {
+		t.Fatalf("%d restart notes after a step and a restart", n)
+	}
+}
+
 // An agent is stepping all through a handoff: the next session is live
 // before it is kicked, while the one before is still in the step that hands
 // the task off.
