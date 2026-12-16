@@ -778,8 +778,16 @@ func TestResumeAfterUpdate(t *testing.T) {
 // after a step that saw it one more.
 func TestResumeLoop(t *testing.T) {
 	r := newRig(t)
-	a := r.create(api.AgentCreate{Config: r.conf(100000, 0, "w1", "late")}, "web")
+	a := r.create(api.AgentCreate{Config: r.conf(100000, 0, "w1")}, "web")
 	s := r.post(a.ID, "hi")
+	in, hold := make(chan struct{}), make(chan struct{})
+	r.mu.Lock()
+	r.step = func(string) turn {
+		in <- struct{}{}
+		<-hold
+		return turn{input: 10}
+	}
+	r.mu.Unlock()
 	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("again")}); err != nil {
 		t.Fatal(err)
 	}
@@ -791,29 +799,27 @@ func TestResumeLoop(t *testing.T) {
 		}
 		return n
 	}
-	for range 3 {
+	resume := func() {
 		if err := r.h.Resume(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
+	resume()
+	<-in // the step holds in the provider: it wrote nothing, as if the harness died there
+	resume()
+	resume()
 	if n := notes(); n != 1 {
 		t.Fatalf("%d restart notes after a restart loop", n)
 	}
-	near, far := net.Pipe()
-	t.Cleanup(func() { _ = near.Close() })
-	r.writes.Go(func() { r.serve(far) })
-	rem, err := Connect(near, func() (string, error) { return "late", nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.h.Workers.Add(rem)
+	r.mu.Lock()
+	r.step = func(string) turn { return turn{input: 10} }
+	r.mu.Unlock()
+	close(hold)
 	r.settled(a.ID)
 	if err := r.h.note(r.h.session(s), s, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain", Via: "test"}, Body: []byte("more")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.h.Resume(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	resume()
 	r.settled(a.ID)
 	if n := notes(); n != 2 {
 		t.Fatalf("%d restart notes after a step and a restart", n)
