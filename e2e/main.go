@@ -762,12 +762,16 @@ func hostsLines(s string) (rest, block []string) {
 	return rest, block
 }
 
-// names is each node's long name in a hosts block, by name.
+// names is each node's long name in a hosts block, by name. The name is
+// taken from the long name, since the block leaves out a short name that the
+// machine already uses (#475).
 func names(block []string) map[string]string {
 	m := map[string]string{}
 	for _, l := range block {
-		if f := strings.Fields(l); len(f) == 3 {
-			m[f[2]] = f[1]
+		if f := strings.Fields(l); len(f) >= 2 {
+			if n, _, ok := strings.Cut(f[1], "--"); ok {
+				m[n] = f[1]
+			}
 		}
 	}
 	return m
