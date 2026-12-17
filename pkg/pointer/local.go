@@ -42,7 +42,7 @@ func Local(ctx context.Context, key string) string {
 func Self(ctx context.Context, key string) (string, error) {
 	u := local()
 	if u == "" {
-		return "", errors.New("no harness installed on this machine, or this user may not read its config")
+		return "", errors.New("no server installed on this machine, or this user may not read its config")
 	}
 	r, err := prove(ctx, key, u)
 	return r.URL, err

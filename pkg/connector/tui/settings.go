@@ -174,7 +174,7 @@ func waitFor(c *connector.Client, v string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("the harness did not come back on %s within %s", v, updateWait)
+	return fmt.Errorf("the server did not come back on %s within %s", v, updateWait)
 }
 
 // onEnter runs on Enter.

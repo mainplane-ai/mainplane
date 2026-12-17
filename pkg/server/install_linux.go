@@ -13,7 +13,7 @@ const (
 )
 
 const unit = `[Unit]
-Description=mainplane harness
+Description=mainplane server
 After=network-online.target
 Wants=network-online.target
 

@@ -20,7 +20,7 @@ func leave(m *mesh.Mesh) {
 	if _, err := os.Stat(filepath.Join(stateDir, "join")); !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	log.Print("uninstall: logging out of the harness")
+	log.Print("uninstall: logging out of the server")
 	if err := m.Logout(); err != nil {
 		log.Printf("logout: %v", err)
 	}

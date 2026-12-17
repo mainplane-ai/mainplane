@@ -204,12 +204,12 @@ func (s Spec) check() error {
 	}
 	for _, n := range s.Secrets {
 		if reserved(n) {
-			return fmt.Errorf("secret %s: the harness sets that variable for a daemon", n)
+			return fmt.Errorf("secret %s: the server sets that variable for a daemon", n)
 		}
 	}
 	for k := range s.Headers {
 		if strings.HasPrefix(http.CanonicalHeaderKey(k), prefix) {
-			return fmt.Errorf("header %s: the harness sets the %s headers", k, prefix)
+			return fmt.Errorf("header %s: the server sets the %s headers", k, prefix)
 		}
 	}
 	return nil
@@ -286,7 +286,7 @@ func (m *Manager) setSecret(name string, value *string) error {
 		return fmt.Errorf("bad secret name %q: letters, digits and _", name)
 	}
 	if value != nil && reserved(name) { // one that is there from before can still be removed
-		return fmt.Errorf("secret %s: the harness sets that variable for a daemon", name)
+		return fmt.Errorf("secret %s: the server sets that variable for a daemon", name)
 	}
 	m.mu.Lock()
 	s, err := m.readSecrets()

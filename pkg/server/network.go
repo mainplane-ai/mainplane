@@ -109,7 +109,7 @@ func Rename(name string) (Network, error) {
 		return Network{}, err
 	}
 	if c.NoPointer {
-		return Network{}, errors.New("this harness has no pointer, so it has no network name: its join lines carry its URL")
+		return Network{}, errors.New("this server has no pointer, so it has no network name: its join lines carry its URL")
 	}
 	n, err := LoadNetwork(Dir)
 	if err != nil {

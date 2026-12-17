@@ -275,7 +275,7 @@ sends nothing until the server proves its key.
 hostname to `localhost:8080`, then:
 
 ```
-mainplane-server tunnel https://harness.example.com <token>
+mainplane-server tunnel https://server.example.com <token>
 ```
 
 **Your own URL.** Your own reverse proxy can carry the URL instead. Then no

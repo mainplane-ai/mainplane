@@ -157,7 +157,7 @@ func (a *machine) key(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.noPointer && a.at() == "" {
-		http.Error(w, "the harness has no URL yet for the key to carry: its tunnel is starting", http.StatusServiceUnavailable)
+		http.Error(w, "the server has no URL yet for the key to carry: its tunnel is starting", http.StatusServiceUnavailable)
 		return
 	}
 	secret, err := Auth(a.dir).Issue(auth.Key, in.Name)
@@ -187,7 +187,7 @@ func (a *machine) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.noPointer && a.at() == "" {
-		http.Error(w, "the harness has no URL yet for the token to carry: its tunnel is starting", http.StatusServiceUnavailable)
+		http.Error(w, "the server has no URL yet for the token to carry: its tunnel is starting", http.StatusServiceUnavailable)
 		return
 	}
 	secret, err := Auth(a.dir).Issue(auth.Join, in.Name)
@@ -250,7 +250,7 @@ func (a *machine) revoke(w http.ResponseWriter, r *http.Request) {
 	case len(es) == 0:
 		http.Error(w, fmt.Sprintf("no key %q", name), http.StatusNotFound)
 	case name == DefaultKey:
-		http.Error(w, "the default key is the harness machine's own: revoke it there, with mainplane-server key revoke "+DefaultKey, http.StatusConflict)
+		http.Error(w, "the default key is the server machine's own: revoke it there, with mainplane-server key revoke "+DefaultKey, http.StatusConflict)
 	case slices.ContainsFunc(es, func(e auth.Entry) bool { return e.Hash == caller(r) }):
 		http.Error(w, "this device is logged in with that key: log out instead", http.StatusConflict)
 	default:

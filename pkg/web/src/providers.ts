@@ -102,7 +102,7 @@ export function providersPanel(host?: Host): HTMLElement {
     const bedrock = Object.values(o.keyed).some(p => p.shape === "bedrock")
     const page = keyPages[o.id]
     const form = h("form", null, h("div", { className: "form" }, field("API Key", k), ...(bedrock ? [field("Region", region)] : [])),
-      h("p", { className: "note" }, "The key is kept on your harness only. ", ...(page ? ["Get one at ", h("a", { href: page, target: "_blank", rel: "noopener" }, hostOf(page)), "."] : [])))
+      h("p", { className: "note" }, "The key is kept on your server only. ", ...(page ? ["Get one at ", h("a", { href: page, target: "_blank", rel: "noopener" }, hostOf(page)), "."] : [])))
     const go = connect(form, () => !!k.value.trim())
     form.onsubmit = e => {
       e.preventDefault()
@@ -181,7 +181,7 @@ export function providersPanel(host?: Host): HTMLElement {
     const k = input({ type: "password", placeholder: "Optional", ariaLabel: "API key", autocomplete: "new-password" })
     const limit = input({ type: "number", placeholder: "30000", ariaLabel: "Context limit", min: "1000" })
     const form = h("form", null, h("div", { className: "form" }, field("Name", name), field("Address", url), field("API Key", k), field("Context Limit", limit)),
-      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, at an address the harness can reach. Its models show under Custom."))
+      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, at an address the Mainplane server can reach. Its models show under Custom."))
     const go = connect(form, () => !!name.value.trim() && !!url.value.trim())
     form.onsubmit = e => {
       e.preventDefault()
@@ -200,7 +200,7 @@ export function providersPanel(host?: Host): HTMLElement {
     const models = h("div")
     const out = h("button", { className: "btn danger delete", type: "button" }, "Disconnect")
     out.onclick = () => {
-      if (!confirm(`Disconnect ${c.name}? ${c.offer?.sign_in ? "Its sign-in is deleted from the harness, and sessions" : "Sessions"} on its models stop working.`)) return
+      if (!confirm(`Disconnect ${c.name}? ${c.offer?.sign_in ? "Its sign-in is deleted from the server, and sessions" : "Sessions"} on its models stop working.`)) return
       out.disabled = true
       Promise.all(c.names.map(n => api(path(paths.Provider, n), { method: "DELETE" }))).then(reload, e => { out.disabled = false; fail(e) })
     }

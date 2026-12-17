@@ -562,7 +562,7 @@ func run(v, prev, port string, targets []string) {
 	gone := oses[len(oses)-1]
 	harnessAt(v, nil, "remove", gone)
 	out, err := remote(gone, ssh[gone], meshGone[gone]+"\n"+status[gone == "windows"])
-	check(gone, "removed: interface, route, rule gone; status says so", err == nil && strings.HasSuffix(strings.TrimSpace(out), "removed from the mesh by its harness"), out)
+	check(gone, "removed: interface, route, rule gone; status says so", err == nil && strings.HasSuffix(strings.TrimSpace(out), "removed from the mesh by its server"), out)
 	hostsCheck(gone, ssh[gone], "removed: hosts block gone, other lines kept", hosts[gone], 0)
 	// Every machine but the last becomes a harness at once, and the last runs
 	// the quickstart against each in turn: one machine is one worker. Then
@@ -994,7 +994,7 @@ func mesh(p *harness.Pool, got map[string]api.Listed, oses []string) {
 		}
 		out := sh(status[win])
 		listed, paths := parseStatus(out)
-		ok = strings.Contains(out, "this machine") && !strings.Contains(out, "harness unresponsive")
+		ok = strings.Contains(out, "this machine") && !strings.Contains(out, "server unresponsive")
 		for _, n := range want {
 			ok = ok && listed[n]
 		}

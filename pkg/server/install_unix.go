@@ -65,7 +65,7 @@ func prepare() error {
 	}
 	return filepath.WalkDir(Dir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a link, which the harness never makes; remove it", p)
+			return fmt.Errorf("%s is a link, which the server never makes; remove it", p)
 		}
 		return err
 	})

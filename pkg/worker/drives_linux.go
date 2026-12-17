@@ -397,7 +397,7 @@ func exportLine(path string, e Export, op *user.User) string {
 func makeDir(path, name string, op *user.User) error {
 	if name == Sessions {
 		if _, err := os.Stat(path); err != nil {
-			return fmt.Errorf("sessions is served by the harness's own machine, from %s: %w", path, err)
+			return fmt.Errorf("sessions is served by the server's own machine, from %s: %w", path, err)
 		}
 		return nil
 	}

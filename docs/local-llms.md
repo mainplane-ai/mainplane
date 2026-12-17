@@ -1,22 +1,22 @@
 # Local LLMs
 
 ```
- harness --mesh--> http://gpu-box:11434/v1 --> model server --> GPU
+ server --mesh--> http://gpu-box:11434/v1 --> model server --> GPU
 ```
 
 A model you run yourself is a provider like any other. Any server that speaks
 OpenAI Chat Completions works: Ollama, LM Studio, the llama.cpp server, vLLM.
-The harness needs its base url and nothing else. The steps below use Ollama.
-Another server needs the same two things in step 1: an address the harness
-machine reaches, and a context window.
+The Mainplane server needs its base url and nothing else. The steps below use Ollama.
+Another server needs the same two things in step 1: an address the Mainplane
+server reaches, and a context window.
 
 ## Setup
 
-1. Serve the model where the harness machine can reach it. On the harness's
+1. Serve the model where the Mainplane server can reach it. On the server's
    own machine, the default `http://localhost:11434/v1` is enough. On another
-   machine, make that machine a worker and link it to the harness machine's
+   machine, make that machine a worker and link it to the server machine's
    worker in the config ([the mesh](self-hosting.md#mesh-network)):
-   `"links": [["admin", "gpu-box"]]`. The harness machine then reaches it by
+   `"links": [["admin", "gpu-box"]]`. The server machine then reaches it by
    its worker name over the mesh, and no port opens to the internet. The mesh
    is IPv6, so the server must listen on every address, not on loopback alone.
    With `0.0.0.0`, Ollama listens on IPv4 and IPv6. Set both in the
@@ -39,7 +39,7 @@ machine reaches, and a context window.
    mainplane provider ollama openai-chat http://gpu-box:11434/v1
    ```
 
-   or in the harness config, where `context_limit` is the context limit of a
+   or in the server config, where `context_limit` is the context limit of a
    session on its models (30,000 if unset):
 
    ```

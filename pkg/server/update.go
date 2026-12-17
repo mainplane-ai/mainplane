@@ -15,7 +15,7 @@ import (
 func Update(v string) error {
 	out, err := exec.Command(bin, "version").Output()
 	if err != nil {
-		return fmt.Errorf("no installed harness at %s: %w", bin, err)
+		return fmt.Errorf("no installed server at %s: %w", bin, err)
 	}
 	cur := string(bytes.TrimSpace(out))
 	if v == "" {

@@ -77,7 +77,7 @@ func Joined() (harness, name string, err error) {
 	}
 	harness, name, ok := strings.Cut(strings.TrimSpace(s), " ")
 	if !ok {
-		return "", "", errors.New("the worker on this machine is not joined to its harness")
+		return "", "", errors.New("the worker on this machine is not joined to its server")
 	}
 	return harness, name, nil
 }
@@ -129,16 +129,16 @@ func (m *Mesh) answer(c net.Conn) {
 func (m *Mesh) status() string {
 	select {
 	case <-m.removed:
-		return "removed from the mesh by its harness\n"
+		return "removed from the mesh by its server\n"
 	default:
 	}
 	self := "this machine"
 	if !m.health.GetInPollNetMap() {
-		self += ", harness unresponsive"
+		self += ", server unresponsive"
 	}
 	nm := m.lb.NetMapWithPeers()
 	if nm == nil {
-		return "no map yet from the harness\n"
+		return "no map yet from the server\n"
 	}
 	var b strings.Builder
 	st := m.lb.Status()
