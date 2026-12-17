@@ -29,13 +29,15 @@ jobs:
       # Released harnesses refuse a preset input type their envelope does not
       # take, a context_limit of 0, and tools they do not know. Every session
       # on such a preset then fails for its users, so what the published
-      # catalog already lists is all a new one may list.
+      # catalog already lists is all a new one may list. Openai audio is a
+      # deliberate exception: v0.6.10 and later take it, older harnesses refuse
+      # the presets that list it.
       - name: check released harnesses take it
         run: |
           curl -fsS https://dl.mainplane.ai/catalog/v1.json > live.json
           jq -r --slurpfile live live.json '
             def takes: . as $c | [.presets[] | "\($c.providers[.provider].shape) \(.input[])"];
-            ($live[0] | takes) as $in | [$live[0].presets[].tools] as $tools | .providers as $shapes
+            (($live[0] | takes) + ["openai audio/mpeg", "openai audio/wav", "openai audio/wave"]) as $in | [$live[0].presets[].tools] as $tools | .providers as $shapes
             | .presets | to_entries[] | .key as $id | .value | $shapes[.provider].shape as $s
             | (.input[] | select("\($s) \(.)" | IN($in[]) | not) | "\($id): input \(.), which no published \($s) preset lists"),
               (select(.context_limit <= 0) | "\($id): context_limit \(.context_limit)"),

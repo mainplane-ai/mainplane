@@ -39,7 +39,7 @@ const contextLimit = 250_000
 var media = map[string][]string{
 	"image": {"image/jpeg", "image/png", "image/gif", "image/webp"},
 	"pdf":   {"application/pdf"},
-	"audio": {"audio/mpeg", "audio/aiff"},
+	"audio": {"audio/mpeg", "audio/wav", "audio/wave", "audio/aiff"}, // WAV has two names: audio/wave from content sniffing (read), audio/wav from a file extension
 	"video": {"video/mp4", "video/webm"},
 }
 
@@ -67,6 +67,7 @@ type sourcePreset struct {
 	Params   map[string]any `json:"params"`       // this preset's own, merged over the provider's and the effort's
 	Price    float64        `json:"price"`        // a variant's price as a multiple of the model's
 	Source   string         `json:"price_source"` // where a variant's price is published
+	Audio    bool           `json:"audio"`        // lists the audio its envelope takes, on a shape other than google: harnesses before v0.6.10 refuse it there
 	Default  bool           `json:"default"`      // the provider's model for a new session when none is chosen: its smallest one that every plan of it can use: most people never change it
 }
 
@@ -216,7 +217,7 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
-			if listed(envelope, p.Shape, t) {
+			if listed(envelope, p.Shape, t, s.Audio) {
 				pr.Input = append(pr.Input, t)
 			}
 		}
@@ -301,7 +302,8 @@ func raw(m map[string]any) map[string]json.RawMessage {
 // listed is whether a preset of shape lists input type t: its envelope takes t,
 // and so did released harnesses, which refuse a preset input their envelope
 // does not take. Only google took PDFs (v0.6.4 and older) and audio (v0.6.9 and
-// older) there.
-func listed(e provider.Envelope, shape, t string) bool {
-	return e.Accepts(t) && (t != "application/pdf" && !strings.HasPrefix(t, "audio/") || shape == "google")
+// older) there; audio lists a preset's audio anyway.
+func listed(e provider.Envelope, shape, t string, audio bool) bool {
+	isAudio := strings.HasPrefix(t, "audio/")
+	return e.Accepts(t) && (t != "application/pdf" && !isAudio || shape == "google" || audio && isAudio)
 }
