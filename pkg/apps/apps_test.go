@@ -124,6 +124,7 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(m.Close)
 	routes := http.NewServeMux()
 	routes.Handle("/", harness.Handler(ctx, h))
+	routes.HandleFunc("GET /web/ds/", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ds "+r.URL.Path) }) // as the server mounts web's
 	m.Routes(routes)
 	front = m.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer full" {
@@ -279,6 +280,13 @@ func TestSessionKeyRevokes(t *testing.T) {
 	r.want(403, k1, "GET", "/sessions", "")
 	r.want(403, k1, "GET", "/agents/"+a.ID, "")
 	r.want(403, k1, "PUT", "/secrets/K", "v")
+	if got := r.want(200, k1, "GET", "/web/ds/1/mainplane.css", ""); got != "ds /web/ds/1/mainplane.css" {
+		t.Fatalf("ds: %s", got)
+	}
+	r.want(200, "full", "GET", "/web/ds/1/mainplane.css", "")
+	r.want(403, k1, "POST", "/web/ds/1/x", "")
+	r.want(403, k1, "GET", "/web/abc/app.js", "")
+	r.want(403, k1, "GET", "/web/ds/../../sessions", "") // the mux redirects to /sessions, which the key does not reach
 	r.want(401, k1+"x", "GET", "/skills", "")
 	r.want(401, "", "GET", "/skills", "")
 	plain, err := r.h.Create(context.Background(), api.Create{Model: "fake/m1", ContextLimit: 1000}, "tui")

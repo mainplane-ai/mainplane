@@ -48,6 +48,7 @@ export const paths = {
   ProviderLoginCode: "/providers/{name}/login/code",
   Skills: "/skills",
   Skill: "/skills/{app}",
+  DS: "/web/ds/",
   Apps: "/apps",
   App: "/apps/{name}",
   AppStart: "/apps/{name}/start",
