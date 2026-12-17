@@ -500,6 +500,26 @@ func errorRecord(via, text string) statefile.Record {
 	return statefile.Record{Header: statefile.Header{Kind: statefile.Error, Type: "text/plain", Via: via}, Body: []byte(text)}
 }
 
+// Ending says in a few words why a run ended in its error record: a
+// refusal, a stop and by whom, or the error cut to about 100 characters,
+// with no full stop at the end. A run that ended without one is empty.
+func Ending(chain []statefile.Record) string {
+	if len(chain) == 0 || chain[len(chain)-1].Kind != statefile.Error {
+		return ""
+	}
+	r := chain[len(chain)-1]
+	why := strings.TrimRight(strings.Join(strings.Fields(string(r.Body)), " "), ".")
+	switch {
+	case r.Via != "":
+		return "a stop by " + r.Via
+	case strings.HasPrefix(why, strings.SplitN(refusal, " (", 2)[0]):
+		return "a refusal"
+	case len([]rune(why)) > 100:
+		why = string([]rune(why)[:100]) + "..."
+	}
+	return "an error: " + why
+}
+
 // step is one provider call: blocks as they stream, the step record, then a
 // result for every call. A stop cancels ctx: the stream ends without a step
 // record, every call not yet answered gets a stopped result, and the last
