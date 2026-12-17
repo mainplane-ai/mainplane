@@ -217,7 +217,9 @@ not need them.
 - Each worker gets an interface (`mainplane0`, `Mainplane` on Windows, `utunN`
   on macOS) and one IPv6 address in `fd7c:9a2e:4b10::/48`.
 - Each worker gets names for its peers in its hosts file: `linuxbox` and
-  `linuxbox--home.mainplane.net`.
+  `linuxbox--home.mainplane.net`. The short name is left out when it is
+  the machine's own host name or the hosts file already has it, so existing
+  names keep their address.
 - A program another worker should reach must listen on `::`. Use names, not
   addresses.
 - If you also run Tailscale, the mesh does not interfere with it. It has its
