@@ -69,28 +69,28 @@ func (h *Harness) lockAgents() {
 }
 
 // LoadAgents reads every agent's file into memory, and with them which agent
-// each live session is of. Memory is a cache of the files; a file that does
-// not read is logged and left out.
+// each live session is of. It loads the restart cache, and reads only the
+// agent files that changed since it was written; Resume, after it, does the
+// same for the session files. Memory is a cache of the files; a file that
+// does not read is logged and left out.
 func (h *Harness) LoadAgents() error {
 	if err := os.MkdirAll(h.Agents, 0o755); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(h.Agents)
+	h.cmu.Lock()
+	c := h.loadCache()
+	h.entries = c.Entries
+	err := h.readAgents(c.Agents)
+	files := h.agentFiles
+	h.cmu.Unlock()
 	if err != nil {
 		return err
 	}
 	h.lockAgents()
 	defer h.amu.Unlock()
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok {
-			continue
-		}
+	for _, id := range slices.Sorted(maps.Keys(files)) {
 		var a api.Agent
-		b, err := os.ReadFile(filepath.Join(h.Agents, e.Name()))
-		if err == nil {
-			err = json.Unmarshal(b, &a)
-		}
+		err := json.Unmarshal(files[id].File, &a)
 		if err != nil || a.ID != id || len(a.Sessions) == 0 {
 			log.Printf("agent %s: not read: %v", id, err)
 			continue

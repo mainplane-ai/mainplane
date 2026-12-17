@@ -68,8 +68,9 @@ type Harness struct {
 	dirty map[string]bool
 	gone  map[string]bool // deleted; ids are never reused
 
-	cmu     sync.Mutex       // held by the one writer of the restart cache
-	entries map[string]entry // what the restart cache holds, under cmu
+	cmu        sync.Mutex           // held by the one writer of the restart cache
+	entries    map[string]entry     // what the restart cache holds, under cmu
+	agentFiles map[string]agentFile // and of agents/
 
 	amu    sync.Mutex
 	agents map[string]api.Agent   // a cache of the agents' files
