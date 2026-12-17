@@ -736,7 +736,8 @@ func hostsCheck(o, target, what string, before []string, n int) {
 	rest, block := hostsLines(out)
 	ok := err == nil && slices.Equal(rest, before) && len(block) == n
 	for _, l := range block {
-		ok = ok && strings.HasPrefix(l, "fd7c:") && len(strings.Fields(l)) == 3
+		f := strings.Fields(l) // the short name is left out when the machine uses it (#475)
+		ok = ok && strings.HasPrefix(l, "fd7c:") && (len(f) == 2 || len(f) == 3)
 	}
 	check(o, what, ok, fmt.Sprintf("block %q; %d other lines, %d before %v", block, len(rest), len(before), err))
 }
