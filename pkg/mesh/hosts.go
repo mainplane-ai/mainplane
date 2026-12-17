@@ -97,11 +97,15 @@ func hosts(nm *netmap.NetworkMap) error {
 		return err
 	}
 	s := blockLines.ReplaceAllString(string(old), "")
-	host, err := os.Hostname()
-	if err != nil {
-		return err
+	// Leaving needs no host name: a failed lookup must not keep the block.
+	blk := ""
+	if nm != nil {
+		host, err := os.Hostname()
+		if err != nil {
+			return err
+		}
+		blk = block(nm, used(s, host))
 	}
-	blk := block(nm, used(s, host))
 	if blk != "" && s != "" && !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
