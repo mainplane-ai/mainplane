@@ -499,7 +499,8 @@ func restart(chain []statefile.Record) string {
 
 // Resume kicks every session that needs a step, and tells each session of
 // its lost jobs. The index of sessions is rebuilt on start from one read
-// of every file the restart cache does not prove unchanged. A failed session
+// of every file the restart cache does not prove unchanged: LoadAgents, which
+// comes first, loads the cache. A failed session
 // waits for a run or a message. A file that does not read is logged and left
 // out, not a reason to stay down. Each session it kicks gets a note of the
 // restart, and of the update when its last step was by another version,
@@ -509,11 +510,8 @@ func restart(chain []statefile.Record) string {
 func (h *Harness) Resume(ctx context.Context) error {
 	now := time.Now()
 	h.rejoined = now.Add(rejoin)
-	if err := h.LoadAgents(); err != nil {
-		return err
-	}
 	h.cmu.Lock()
-	ids, err := h.refresh(h.loadCache())
+	ids, err := h.refresh(h.entries)
 	entries := h.entries
 	h.cmu.Unlock()
 	if err != nil {
