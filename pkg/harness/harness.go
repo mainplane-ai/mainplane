@@ -331,9 +331,9 @@ func (h *Harness) workers(workers []statefile.Worker) string {
 	return b.String()
 }
 
-// goneWorker says a worker of the session left the harness for good, not
+// goneWorker says a worker of the session left the server for good, not
 // just for now.
-const goneWorker = "gone, it left this harness or was removed"
+const goneWorker = "gone, it left this server or was removed"
 
 // left is whether the worker named name left the mesh or was removed, so no
 // step waits for it and the model is told. A worker that is only offline is
