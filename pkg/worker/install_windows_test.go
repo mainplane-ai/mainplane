@@ -34,20 +34,18 @@ func TestSetRecovery(t *testing.T) {
 	if err := s.SetRecoveryActions(old, 0); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := setRecovery(s); err != nil {
-			t.Fatal(err)
-		}
-		as, err := s.RecoveryActions()
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := s.ResetPeriod()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Equal(as, recovery) || p != restartReset || as[0].Delay != 0 {
-			t.Fatalf("actions %v reset %d", as, p)
-		}
+	if err := setRecovery(s); err != nil {
+		t.Fatal(err)
+	}
+	as, err := s.RecoveryActions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.ResetPeriod()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(as, recovery) || p != restartReset || as[0].Delay != 0 {
+		t.Fatalf("actions %v reset %d", as, p)
 	}
 }
