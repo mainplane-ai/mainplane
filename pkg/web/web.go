@@ -187,9 +187,10 @@ func serveDS(w http.ResponseWriter, r *http.Request, name, etag string) {
 
 // asset is the file at /web/<name> of this build. A page left open over an update
 // imports its lazy modules from its old build's path: it gets this build's copy
-// of the vendored library, which does the same.
+// of the vendored library, which does the same. Its icons too: a phone adding it
+// to the home screen asks for them there, and shows a letter for a 404.
 func asset(assets map[string][]byte, root, name string) ([]byte, bool) {
-	if lazy := path.Base(name); slices.Contains([]string{"math.js", "qr.js", "qrcode.js"}, lazy) {
+	if lazy := path.Base(name); slices.Contains([]string{"math.js", "qr.js", "qrcode.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "maskable-512.png"}, lazy) {
 		name = root[len("/web/"):] + lazy
 	}
 	b, ok := assets[strings.TrimPrefix("/web/"+name, root)]

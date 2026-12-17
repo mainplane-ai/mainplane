@@ -49,4 +49,7 @@ func TestHandler(t *testing.T) {
 	if w := get("GET", "/web/0000000000000000/frame.html"); w.Code != 404 {
 		t.Errorf("a file of another build: %d", w.Code)
 	}
+	if w := get("GET", "/web/0000000000000000/icon-180.png"); w.Code != 200 {
+		t.Errorf("the icon of a page left open over an update: %d", w.Code)
+	}
 }
