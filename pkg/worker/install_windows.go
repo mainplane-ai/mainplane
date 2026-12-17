@@ -40,9 +40,11 @@ const (
 	// stateDir and all under it: SYSTEM and Administrators full control,
 	// nothing inherited and no one else, since the join token is in it.
 	sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
-	// A worker that ends starts again after 2 s, as systemd's does. An update
-	// ends it on purpose, so every restart waits the same.
+	// A worker that ends starts again at once, since an update ends it on
+	// purpose, and after 2 s each time it ends again within restartReset
+	// seconds, as systemd's does, so a crash loop never spins.
 	restartDelay = 2 * time.Second
+	restartReset = 60
 	stopWait     = 30 * time.Second
 	// The service manager never kills a service that does not stop, as
 	// systemd and launchd do. A leave that has not ended in this long, short
@@ -81,6 +83,9 @@ var (
 	cliDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "mainplane")
 
 	sendMessageTimeout = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
+
+	// The service manager takes action N for the Nth end and repeats the last.
+	recovery = []mgr.RecoveryAction{{Type: mgr.ServiceRestart}, {Type: mgr.ServiceRestart, Delay: restartDelay}}
 )
 
 // Installed is what install left for the service: the join token and the
@@ -139,6 +144,10 @@ type service struct {
 // mesh that fails to come up ends the process, and the service manager
 // starts it again.
 func (s service) Execute(_ []string, reqs <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
+	// A worker installed before recovery was what it is gets it here.
+	if err := ensureRecovery(); err != nil {
+		log.Printf("recovery actions: %v", err)
+	}
 	m, err := mesh.Up(filepath.Join(stateDir, "mesh"), s.key, s.l.URL, s.l.Secret, s.l.Name)
 	if err != nil {
 		log.Fatalf("mesh: %v", err)
@@ -371,11 +380,39 @@ func register() error {
 		return err
 	}
 	defer func() { _ = s.Close() }()
-	// one action, which repeats, so the failure count never matters
-	if err := s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: restartDelay}}, 0); err != nil {
+	if err := setRecovery(s); err != nil {
 		return err
 	}
 	return s.Start()
+}
+
+// ensureRecovery gives the installed service its recovery actions.
+func ensureRecovery() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = m.Disconnect() }()
+	s, err := m.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.Close() }()
+	return setRecovery(s)
+}
+
+// setRecovery gives s the recovery actions unless it has them, since a set
+// may zero the count of ends, and a crash loop would restart at once each time.
+func setRecovery(s *mgr.Service) error {
+	as, err := s.RecoveryActions()
+	if err != nil {
+		return err
+	}
+	p, err := s.ResetPeriod()
+	if err != nil || slices.Equal(as, recovery) && p == restartReset {
+		return err
+	}
+	return s.SetRecoveryActions(recovery, restartReset)
 }
 
 // stop stops the service and waits until its process has ended, which can be
