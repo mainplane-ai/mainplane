@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -213,6 +214,9 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 		return errors.New("chatgpt: the callback has no client_id: the registration did not complete")
 	}
 	t, err := postToken(ctx, neturl.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {r.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {callback}, "resource": {resource}})
+	if e := (*httpError)(nil); errors.As(err, &e) && e.code == http.StatusBadRequest && bytes.Contains(e.body, []byte("invalid_grant")) {
+		return errors.New("ChatGPT refused the sign-in: Free ChatGPT plans are not supported (invalid_grant)")
+	}
 	if err != nil {
 		return err
 	}

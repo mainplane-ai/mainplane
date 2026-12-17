@@ -70,6 +70,7 @@ Code: `pkg/provider/claudecode.go`.
 
 This uses OpenAI's Sign in with ChatGPT for open-source apps. The server keeps
 the tokens and refreshes them.
+Free ChatGPT plans are not supported.
 
 Code: `pkg/provider/chatgpt.go`.
 
