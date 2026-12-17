@@ -730,13 +730,14 @@ func joined(o, target string, before []string, n int) {
 }
 
 // hostsCheck checks the hosts file on o: every line outside the block as
-// before, and n lines in the block, each an fd7c address and two names.
+// before, and n lines in the block, each an fd7c address, the long name and the short name if the machine does not use it.
 func hostsCheck(o, target, what string, before []string, n int) {
 	out, err := remote(o, target, hostsFile[o == "windows"])
 	rest, block := hostsLines(out)
 	ok := err == nil && slices.Equal(rest, before) && len(block) == n
 	for _, l := range block {
-		ok = ok && strings.HasPrefix(l, "fd7c:") && len(strings.Fields(l)) == 3
+		f := strings.Fields(l) // the short name is left out when the machine uses it (#475)
+		ok = ok && strings.HasPrefix(l, "fd7c:") && (len(f) == 2 || len(f) == 3)
 	}
 	check(o, what, ok, fmt.Sprintf("block %q; %d other lines, %d before %v", block, len(rest), len(before), err))
 }
@@ -762,12 +763,16 @@ func hostsLines(s string) (rest, block []string) {
 	return rest, block
 }
 
-// names is each node's long name in a hosts block, by name.
+// names is each node's long name in a hosts block, by name. The name is
+// taken from the long name, since the block leaves out a short name that the
+// machine already uses (#475).
 func names(block []string) map[string]string {
 	m := map[string]string{}
 	for _, l := range block {
-		if f := strings.Fields(l); len(f) == 3 {
-			m[f[2]] = f[1]
+		if f := strings.Fields(l); len(f) >= 2 {
+			if n, _, ok := strings.Cut(f[1], "--"); ok {
+				m[n] = f[1]
+			}
 		}
 	}
 	return m
