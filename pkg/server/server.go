@@ -310,7 +310,9 @@ func Harness(ctx context.Context, path string) error {
 	defer am.Close()
 	am.Routes(routes)
 	handler := am.Handler(store.Bearer(limit, routes), routes)
-	mux.Handle("/", web.Handler(handler))
+	ui := web.Handler(handler)
+	mux.Handle("/", ui)
+	routes.Handle("GET /web/ds/", ui) // for keys on the mesh listener, which has no ui in front
 	srv := &http.Server{Addr: c.HTTP, Handler: mux}
 	if c.URL != "" {
 		srv.Handler = proxied(mux)

@@ -386,7 +386,8 @@ func (m *Manager) Routes(mux *http.ServeMux) {
 }
 
 // Handler is the harness's front door. A session's key reaches the skills
-// and apps of the agent whose live session it is, and nothing else. An
+// and apps of the agent whose live session it is, and the design system at
+// /web/ds/ (public, read-only), and nothing else. An
 // app's key reaches what its entitlements name. A webhook needs no key.
 // Every other request goes to full, which checks for a full key; routes is
 // the same routes behind that check, for a call this door has let in.
@@ -397,7 +398,7 @@ func (m *Manager) Handler(full, routes http.Handler) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/webhooks/"):
 			m.webhook(w, r)
 		case strings.HasPrefix(token, "mp_"+auth.Session+"_"):
-			m.session(w, r, token)
+			m.session(w, r, token, routes)
 		case strings.HasPrefix(token, "mp_"+auth.App+"_"):
 			m.app(w, r, token, routes)
 		default:
@@ -409,7 +410,7 @@ func (m *Manager) Handler(full, routes http.Handler) http.Handler {
 // session serves a call made with a session's key. The key holds while the
 // session is its agent's live one and the agent has the app: a rollover, or
 // taking the app away, refuses the next call with no table to update.
-func (m *Manager) session(w http.ResponseWriter, r *http.Request, token string) {
+func (m *Manager) session(w http.ResponseWriter, r *http.Request, token string, routes http.Handler) {
 	sid, ok := auth.Signed(m.k, auth.Session, token)
 	if !ok {
 		http.Error(w, "session key refused", http.StatusUnauthorized)
@@ -424,10 +425,12 @@ func (m *Manager) session(w http.ResponseWriter, r *http.Request, token string) 
 	name, path, sub := strings.Cut(rest, "/")
 	skills := kind == "skills" && r.Method == http.MethodGet && !sub
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/web/ds/"):
+		routes.ServeHTTP(w, r) // the design system: dashboard agents study it
 	case skills && name == "":
 		m.skills(w, a.Apps)
 	case !skills && kind != "apps" || name == "":
-		http.Error(w, "a session key reaches GET /skills, GET /skills/<app> and /apps/<app>/ only", http.StatusForbidden)
+		http.Error(w, "a session key reaches GET /skills, GET /skills/<app>, GET /web/ds/ and /apps/<app>/ only", http.StatusForbidden)
 	case !slices.Contains(a.Apps, name):
 		http.Error(w, "agent "+a.ID+" does not have app "+name, http.StatusForbidden)
 	case skills:
