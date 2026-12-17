@@ -82,7 +82,8 @@ func Get(v, file string) ([]byte, error) {
 
 // sums holds each release's SHA256SUMS once its signature checks out. A
 // release's files never change, so an update fetches them once, not once for
-// its changelog and again for its binary.
+// its changelog and again for its binary. Those Gets come one after another;
+// two at once would each fetch and check, which costs time, not trust.
 var sums sync.Map
 
 // signed is release v's SHA256SUMS, signed by the release key.
