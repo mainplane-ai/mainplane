@@ -50,6 +50,7 @@ const (
 
 	SkillsPath   = "/skills"
 	SkillPath    = "/skills/{app}"
+	DSPath       = "/web/ds/" // the design system, which a session key may GET
 	AppsPath     = "/apps"
 	AppPath      = "/apps/{name}"
 	AppStartPath = "/apps/{name}/start"

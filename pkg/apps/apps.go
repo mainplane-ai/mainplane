@@ -425,7 +425,7 @@ func (m *Manager) session(w http.ResponseWriter, r *http.Request, token string, 
 	name, path, sub := strings.Cut(rest, "/")
 	skills := kind == "skills" && r.Method == http.MethodGet && !sub
 	switch {
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/web/ds/"):
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, api.DSPath):
 		routes.ServeHTTP(w, r) // the design system: dashboard agents study it
 	case skills && name == "":
 		m.skills(w, a.Apps)
