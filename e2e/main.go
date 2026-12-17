@@ -730,7 +730,7 @@ func joined(o, target string, before []string, n int) {
 }
 
 // hostsCheck checks the hosts file on o: every line outside the block as
-// before, and n lines in the block, each an fd7c address and two names.
+// before, and n lines in the block, each an fd7c address, the long name and the short name if the machine does not use it.
 func hostsCheck(o, target, what string, before []string, n int) {
 	out, err := remote(o, target, hostsFile[o == "windows"])
 	rest, block := hostsLines(out)
