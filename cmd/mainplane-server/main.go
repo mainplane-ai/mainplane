@@ -25,6 +25,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	neturl "net/url"
@@ -201,6 +202,9 @@ func network(h handover) string {
 	u, err := server.Reached(h.Harness, h.URL, h.NoPointer)
 	if err != nil {
 		stop("")
+		if errors.Is(err, server.ErrTunnel) && h.Tunnel == nil && !h.NoAdmin {
+			log.Fatalf("%v\nCloudflare's quick tunnel did not come up. Mainplane keeps trying; `mainplane web` prints the link once it is up.", err)
+		}
 		fatal(err)
 	}
 	stop(" done")

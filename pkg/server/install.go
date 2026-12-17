@@ -38,6 +38,9 @@ const (
 // harness, and Reached fails with it at once.
 const tunnelFailed = "tunnel-failed.txt"
 
+// ErrTunnel is Reached's error when the harness's tunnel did not start.
+var ErrTunnel = errors.New("the server could not start its tunnel")
+
 // Dir is the installed harness's, and Conf the config it runs from. Admin
 // serves the sessions drive from Dir on Linux.
 var (
@@ -315,7 +318,7 @@ func Reached(key, url string, noPointer bool) (string, error) {
 	}
 	for end := time.Now().Add(wait); ; time.Sleep(time.Second) {
 		if b, err := os.ReadFile(filepath.Join(Dir, tunnelFailed)); err == nil {
-			return "", fmt.Errorf("the server could not start its tunnel, and tries again: %s", b)
+			return "", fmt.Errorf("%w, and tries again: %s", ErrTunnel, b)
 		}
 		u, err := url, error(nil)
 		if noPointer {
