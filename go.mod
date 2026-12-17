@@ -64,4 +64,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20260224225140-573d5e7127a8 // indirect
 )
 
-replace tailscale.com => github.com/mainplane-ai/tailscale v1.102.4-mainplane.10
+replace tailscale.com => github.com/mainplane-ai/tailscale v1.102.5-0.20261217001604-865464cdd84f
