@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -59,5 +60,24 @@ func TestChatGPTRefreshOn401(t *testing.T) {
 		}
 		auth.Close()
 		api.Close()
+	}
+}
+
+// A code exchange refused with invalid_grant, as for a Free plan, says so.
+func TestChatGPTLoginInvalidGrant(t *testing.T) {
+	u := tokenURL
+	t.Cleanup(func() { tokenURL = u })
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+	}))
+	defer auth.Close()
+	tokenURL = auth.URL
+	paste := make(chan string, 1)
+	err := chatgptLogin(context.Background(), t.TempDir(), func(p Prompt) {
+		v, _ := neturl.Parse(p.URL)
+		paste <- callback + "?code=c&client_id=x&state=" + v.Query().Get("state")
+	}, paste)
+	if err == nil || !strings.Contains(err.Error(), "Free ChatGPT plans are not supported") {
+		t.Fatal(err)
 	}
 }
