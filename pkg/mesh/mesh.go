@@ -191,7 +191,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 			if removed = n.State != nil && *n.State == ipn.NeedsMachineAuth; removed {
 				return false
 			}
-			if err := hosts(block(lb.NetMapWithPeers())); err != nil {
+			if err := hosts(lb.NetMapWithPeers()); err != nil {
 				log.Printf("mesh: hosts: %v", err)
 			}
 			return true
@@ -280,7 +280,7 @@ func (m *Mesh) Logout() error {
 func (m *Mesh) leave() error {
 	m.left.Do(func() {
 		m.lb.Shutdown()
-		m.err = hosts("")
+		m.err = hosts(nil)
 	})
 	return m.err
 }
@@ -298,7 +298,7 @@ func Clean() error {
 			err = rerr
 		}
 	}
-	return errors.Join(err, hosts(""))
+	return errors.Join(err, hosts(nil))
 }
 
 // osRouter is the router tailscale's engine drives in place of its own,

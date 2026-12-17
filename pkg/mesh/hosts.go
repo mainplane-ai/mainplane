@@ -42,27 +42,51 @@ func hostsPath() string {
 func Long(name, project string) string { return name + "--" + project + "." + Domain }
 
 // block is a line for every node in nm, this one too: its address, its
-// long name, and its name. The long name comes first: the first name is the
-// canonical one, and macOS 26.6 resolves a name through its canonical one,
-// so a short name that DNS also knows, such as a Tailscale MagicDNS name,
-// would give the long name that address too.
-func block(nm *netmap.NetworkMap) string {
+// long name, and its name unless used has it. The long name comes first: the
+// first name is the canonical one, and macOS 26.6 resolves a name through its
+// canonical one, so a short name that DNS also knows, such as a Tailscale
+// MagicDNS name, would give the long name that address too.
+func block(nm *netmap.NetworkMap, used map[string]bool) string {
 	if nm == nil {
 		return ""
 	}
 	var b strings.Builder
 	for _, n := range append([]tailcfg.NodeView{nm.SelfNode}, nm.Peers...) {
 		if n.Valid() && n.Addresses().Len() > 0 {
-			fmt.Fprintf(&b, "%s %s %s\n", n.Addresses().At(0).Addr(), Long(n.Name(), nm.Domain), n.Name())
+			fmt.Fprintf(&b, "%s %s", n.Addresses().At(0).Addr(), Long(n.Name(), nm.Domain))
+			if !used[strings.ToLower(n.Name())] {
+				fmt.Fprintf(&b, " %s", n.Name())
+			}
+			b.WriteString("\n")
 		}
 	}
 	return begin + "\n" + b.String() + end + "\n"
 }
 
-// hosts puts blk in the hosts file in place of the block there, or removes
-// the block when blk is empty. The new file replaces the old in one rename,
-// so no reader sees it half written.
-func hosts(blk string) error {
+// used is, in lower case, the short form of host and every name in rest,
+// the hosts file outside the block. A short name in the block must not give
+// one of them a second address: a resolver can put the mesh address first,
+// and a service that resolves its own host name then uses it (#471).
+func used(rest, host string) map[string]bool {
+	t := map[string]bool{}
+	if h, _, _ := strings.Cut(host, "."); h != "" {
+		t[strings.ToLower(h)] = true
+	}
+	for _, l := range strings.Split(rest, "\n") {
+		l, _, _ = strings.Cut(l, "#")
+		if f := strings.Fields(l); len(f) > 1 {
+			for _, n := range f[1:] {
+				t[strings.ToLower(n)] = true
+			}
+		}
+	}
+	return t
+}
+
+// hosts puts the block of nm in the hosts file in place of the block there,
+// or removes the block when nm is nil. The new file replaces the old in one
+// rename, so no reader sees it half written.
+func hosts(nm *netmap.NetworkMap) error {
 	f := hostsPath()
 	fi, err := os.Stat(f)
 	if err != nil {
@@ -73,6 +97,15 @@ func hosts(blk string) error {
 		return err
 	}
 	s := blockLines.ReplaceAllString(string(old), "")
+	// Leaving needs no host name: a failed lookup must not keep the block.
+	blk := ""
+	if nm != nil {
+		host, err := os.Hostname()
+		if err != nil {
+			return err
+		}
+		blk = block(nm, used(s, host))
+	}
 	if blk != "" && s != "" && !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
