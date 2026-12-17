@@ -542,7 +542,7 @@ func (h *Harness) Resume(ctx context.Context) error {
 	go func() {
 		for _, id := range ids {
 			for _, r := range entries[id].Jobs {
-				n := system("job", fmt.Sprintf("[%s: the harness restarted, so it lost contact. It may or may not still be running: check the pid and the log, whose last line is [exit N] once it ended]", r.Body))
+				n := system("job", fmt.Sprintf("[%s: the server restarted, so it lost contact. It may or may not still be running: check the pid and the log, whose last line is [exit N] once it ended]", r.Body))
 				n.IdempotencyKey = r.For
 				if err := h.note(h.session(id), id, n); err != nil {
 					log.Printf("session %s: job %s: %v", id, r.For, err)

@@ -53,7 +53,7 @@ const (
 	asked        = "the agent asked to continue"
 	refusedWhy   = "the provider's safety filter refused the model's last reply"
 	refusedCarry = "Session %s ended because the provider's safety filter refused your last reply; any calls in it ran. Retrieve what you were doing from <scratch>/logs/%s.log and continue. Do not repeat the refused reply: find another way to the goal that does not trigger the filter."
-	appsHead     = "You are agent %s. Apps are services on the harness that this agent may call from any worker:\n  curl -H \"Authorization: Bearer $MAINPLANE_KEY\" $MAINPLANE_URL/apps/<app>/...\nEvery app has a skill file meant to be read before its first use: GET $MAINPLANE_URL/skills/<app>, or mainplane skill <app>. The key works only while this is the agent's live session.\nApps:\n"
+	appsHead     = "You are agent %s. Apps are services on the server that this agent may call from any worker:\n  curl -H \"Authorization: Bearer $MAINPLANE_KEY\" $MAINPLANE_URL/apps/<app>/...\nEvery app has a skill file meant to be read before its first use: GET $MAINPLANE_URL/skills/<app>, or mainplane skill <app>. The key works only while this is the agent's live session.\nApps:\n"
 )
 
 // instructionsHead begins the instructions record: the model reads a system
