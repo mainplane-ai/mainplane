@@ -39,7 +39,7 @@ Here are the steps for setting up Mainplane:
 
 4. Connect a provider. Mainplane is not set up without a provider connected. Fastest method: API keys in the server's environment during install are used automatically like other harnesses. Best value: a coding subscription, see mainplane.ai/docs/providers.
 
-5. Optional: If user wishes to use Mainplane directly: Display web UI via the link from step 2 in the user's browser, or the TUI via running `mainplane` in a terminal. Or return the full link (with key) to the user to open in their own browser or phone.
+5. Optional: If user wishes to use Mainplane directly: Display web UI via the link from step 2 in the user's browser, or the TUI via running `mainplane` in a terminal. Or return the full link (with key) to the user to open in their own browser or phone. The user needs this link to use Mainplane.
 
 6. Optional: drive Mainplane agents yourself from the CLI and delegate whole projects to them; see `mainplane --help`.
 ```

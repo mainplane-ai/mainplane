@@ -348,7 +348,7 @@ The harness install also makes its machine a worker, `admin`, and the harness's 
 
 ## v0.4.0
 
-Workers no longer see each other by default: each sees only the harness. To let two reach each other, name them in the harness config: `"links": [["alexanders-mac-mini", "linuxbox"]]`.
+Workers no longer see each other by default: each sees only the harness. To let two reach each other, name them in the harness config: `"links": [["mac-mini", "linuxbox"]]`.
 
 - Links and provider keys in the harness config apply within seconds of a save; the rest of the config at the next start
 - The harness installs with no provider key set; it says where to add one
@@ -375,7 +375,7 @@ Workers join a WireGuard mesh that the harness coordinates, and reach the harnes
 - Every worker gets an interface of its own (`mainplane0`, `Mainplane` on Windows, `utunN` on macOS), an address in `fd7c:9a2e:4b10::/48`, UDP port 41642, and a hosts block with `<name>` and `<name>--home.mainplane.net` for each peer. It runs beside Tailscale. The harness runs the coordinator and the relay behind its tunnel, and joins the mesh itself, in userspace, as `harness`
 - The worker's control connection goes to `harness` port 7000 inside the mesh. The `/worker` WebSocket is gone. Workers need root (they did already as a service)
 - Workers talk direct when their NATs allow, else through the relay in the harness, over the tunnel. `mainplane status` on a worker shows its name and address, its harness, and each peer's address and path: direct or relay
-- Worker names are mesh names now: the hostname's first label in lower case, made unique (`alexanders-mac-mini`, `box-2`). Session configs must use them
+- Worker names are mesh names now: the hostname's first label in lower case, made unique (`mac-mini`, `box-2`). Session configs must use them
 - Your own workers see each other and the harness. `mainplane-server join new <name> ephemeral` makes a join secret whose workers see only the harness and leave the mesh 3 minutes after they go quiet
 - `mainplane worker remove <name>` takes a worker off the mesh in seconds; it takes down its interface and hosts block. `join revoke` still only refuses new joins
 - On Windows, `mainplane install` downloads `wintun.dll` 0.14.1 from wintun.net, checked against its sha256
