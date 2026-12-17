@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -230,6 +231,39 @@ func (r *rig) vias(id string) []string {
 		}
 	}
 	return out
+}
+
+// told is the body of each message via app:orchestrate in the agent's live
+// session.
+func (r *rig) told(id string) []string {
+	r.t.Helper()
+	a, err := r.h.Agent(id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	chain, err := r.h.Sessions.Load(a.Live())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, rec := range chain {
+		if rec.Via == "app:orchestrate" {
+			out = append(out, string(rec.Body))
+		}
+	}
+	return out
+}
+
+// failOn is p, but a step whose request has word fails.
+func failOn(p provider.Provider, word string) provider.Provider {
+	run := p.Run
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+		if !strings.Contains(string(body), word) {
+			return run(ctx, body, cache, emit)
+		}
+		return statefile.Header{}, errors.New("overloaded " + strings.Repeat("x", 200))
+	}
+	return p
 }
 
 // settled waits for the agent's live session to end its run.
@@ -514,7 +548,7 @@ func TestOrchestrateAndMessage(t *testing.T) {
 	r.until(func() bool { return len(r.vias(n)) == 2 })
 	r.settled(n)
 	r.settled(a.ID)
-	if got := r.vias(a.ID); !slices.Equal(got, []string{"app:orchestrate"}) { // once, and nothing for the silent child
+	if got := r.vias(a.ID); !slices.Equal(got, []string{"app:orchestrate", "app:orchestrate"}) { // at each stop, and nothing for the silent child
 		t.Fatalf("parent vias: %v", got)
 	}
 
@@ -597,17 +631,38 @@ func TestOrchestrateRoutes(t *testing.T) {
 	r.want(400, key, "PUT", c+"/apps", `{"apps":[]}`)
 	r.want(400, key, "PUT", c+"/notify_on_stop", `"yes"`)
 
-	// notify_on_stop: on, the next stop tells the caller once; off, none does
+	// notify_on_stop: on, every stop tells the caller, and how a run that
+	// failed ended; off, none does
 	r.want(204, key, "PUT", c+"/notify_on_stop", `true`)
 	r.want(204, key, "PUT", c+"/notify_on_stop", `false`)
 	r.want(204, key, "POST", c+"/stop", "")
 	r.want(204, key, "PUT", c+"/notify_on_stop", `true`)
-	if _, _, err := r.h.PostAgent(context.Background(), made.ID, "test", "", []harness.Part{{Type: "text/plain", Body: []byte("more")}}); err != nil {
+	post := func(text string, want int) {
+		t.Helper()
+		if _, _, err := r.h.PostAgent(context.Background(), made.ID, "test", "", []harness.Part{{Type: "text/plain", Body: []byte(text)}}); err != nil {
+			t.Fatal(err)
+		}
+		r.until(func() bool { return len(r.told(a.ID)) == want })
+		r.settled(a.ID)
+	}
+	post("more", 1)
+	ok := r.h.Providers
+	r.h.SetProviders(map[string]provider.Provider{"fake": failOn(ok["fake"], "fails here")})
+	post("fails here", 2)
+	r.h.SetProviders(ok)
+	got := r.told(a.ID)
+	live, _ := r.h.Agent(made.ID)
+	head := "Agent " + made.ID + " (renamed), which you created, stopped: its session " + live.Live()
+	if got[0] != head+" is closed." || got[1] != head+" is failed, after an error: overloaded "+strings.Repeat("x", 89)+"..." {
+		t.Fatalf("notices: %q", got)
+	}
+	r.want(204, key, "PUT", c+"/notify_on_stop", `false`)
+	if _, _, err := r.h.PostAgent(context.Background(), made.ID, "test", "", []harness.Part{{Type: "text/plain", Body: []byte("quiet")}}); err != nil {
 		t.Fatal(err)
 	}
-	r.until(func() bool { return slices.Contains(r.vias(a.ID), "app:orchestrate") })
+	r.settled(made.ID)
 	r.settled(a.ID)
-	if got := r.vias(a.ID); !slices.Equal(got, []string{"app:orchestrate"}) {
+	if got := r.vias(a.ID); !slices.Equal(got, []string{"app:orchestrate", "app:orchestrate"}) {
 		t.Fatalf("parent vias: %v", got)
 	}
 

@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/mainplane-ai/mainplane/pkg/api"
@@ -36,8 +37,9 @@ var Skill string
 // costs less than the old one sent again in full.
 const coldLimit = 100_000
 
-// stopped is what a watching agent is told, once.
-const stopped = "Agent %s%s, which you created, stopped: its session %s is %s."
+// stopped is what a watching agent is told at each stop, with how the run
+// ended when it did not end well.
+const stopped = "Agent %s%s, which you created, stopped: its session %s is %s%s"
 
 // App is the handler and the watches: which agent to tell when one it
 // created stops.
@@ -85,7 +87,7 @@ var errEscalate = errors.New("an agent you create may use only workers and apps 
 //	PUT    /agents/{id}/config          AgentConfig, filled in as a create's       -> 204
 //	PUT    /agents/{id}/apps            ["app"]                                    -> 204
 //	PUT    /agents/{id}/instructions    the text; {id} may be the caller itself    -> 204
-//	PUT    /agents/{id}/notify_on_stop  true or false                              -> 204
+//	PUT    /agents/{id}/notify_on_stop  true: told at every stop; false: not       -> 204
 //	POST   /agents/{id}/stop            -> 204
 //	DELETE /agents/{id}                 -> 204
 func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
@@ -200,7 +202,7 @@ func (o *App) own(r *http.Request, caller api.Agent) (api.Agent, error) {
 	return a, err
 }
 
-// notify sets whether the caller is told when the agent next stops.
+// notify sets whether the caller is told each time the agent stops.
 func (o *App) notify(w http.ResponseWriter, r *http.Request, caller api.Agent) error {
 	a, err := o.own(r, caller)
 	if err != nil {
@@ -333,7 +335,7 @@ func within(caller api.Agent, c *api.AgentConfig, apps []string) error {
 	return nil
 }
 
-// watch records that parent is told when agent next stops, or with no
+// watch records that parent is told each time agent stops, or with no
 // parent that nobody is.
 func (o *App) watch(agent, parent string) error {
 	o.mu.Lock()
@@ -364,8 +366,8 @@ func (o *App) watch(agent, parent string) error {
 func (o *App) Unwatch(agent string) error { return o.watch(agent, "") }
 
 // Stopped is the harness's word that an agent's live session ended a run
-// closed or failed. The agent that asked is told once; a rollover never
-// gets here.
+// closed or failed. The agent that asked is told, at every stop until it
+// turns that off; a rollover never gets here.
 func (o *App) Stopped(a api.Agent, st statefile.Status) {
 	o.mu.Lock()
 	parent, ok := o.watches[a.ID]
@@ -373,14 +375,21 @@ func (o *App) Stopped(a api.Agent, st statefile.Status) {
 	if !ok {
 		return
 	}
-	if err := o.watch(a.ID, ""); err != nil {
-		log.Printf("orchestrate: %v", err)
-	}
-	name := ""
+	name, how := "", ""
 	if a.Name != "" {
 		name = " (" + a.Name + ")"
 	}
-	text := fmt.Sprintf(stopped, a.ID, name, a.Live(), st)
+	if st == statefile.StatusFailed {
+		if chain, err := o.h.Sessions.Load(a.Live()); err != nil {
+			log.Printf("orchestrate: %v", err)
+		} else if e := harness.Ending(chain); e != "" {
+			how = ", after " + e
+		}
+	}
+	text := fmt.Sprintf(stopped, a.ID, name, a.Live(), st, how)
+	if !strings.HasSuffix(text, "...") {
+		text += "."
+	}
 	if _, _, err := o.h.PostAgent(o.ctx, parent, "app:orchestrate", "", []harness.Part{{Type: "text/plain", Body: []byte(text)}}); err != nil {
 		log.Printf("orchestrate: telling agent %s that %s stopped: %v", parent, a.ID, err)
 	}

@@ -12,7 +12,7 @@ curl -H "$A" -X PUT -d 'Review PR 88 again' $U/<id>/name              # the name
 curl -H "$A" -X PUT -d '{"model":"...","workers":[{"name":"..."}]}' $U/<id>/config   # the whole config; left-out fields as in a create
 curl -H "$A" -X PUT -d '["message"]' $U/<id>/apps               # the whole list of apps
 curl -H "$A" -X PUT --data-binary @file $U/<id>/instructions    # the instructions as text; empty removes them
-curl -H "$A" -X PUT -d 'true' $U/<id>/notify_on_stop            # true or false
+curl -H "$A" -X PUT -d 'true' $U/<id>/notify_on_stop            # true: a message at every stop; false: none
 curl -H "$A" -X POST $U/<id>/stop                 # stop what it is doing
 curl -H "$A" -X DELETE $U/<id>                    # stop it and remove the agent; its session files stay
 ```
@@ -23,7 +23,7 @@ curl -H "$A" -X DELETE $U/<id>                    # stop it and remove the agent
 - An agent you create gets the recommended `cold_limit` 100000 unless its `config`, or yours when it has none, sets another.
 - Workers or apps you do not have are refused with 403. An agent that is not yours is 404. An agent created without `orchestrate` cannot create agents.
 - It starts on its first message; without one it waits. Send it more with the `message` app.
-- Nothing tells you when an agent you created finishes. Either give it the `message` app and your agent id and ask it to report, or pass `"notify_on_stop": true` to get one message `via app:orchestrate` when it next stops.
+- Nothing tells you when an agent you created finishes unless you ask. Pass `"notify_on_stop": true` at create, or PUT it later: from then on you get a message `via app:orchestrate` every time the agent stops, until you PUT false or delete the agent.
 
 ## Orchestrating
 
