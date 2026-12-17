@@ -100,7 +100,7 @@ func latest() (l, n string) {
 		}
 		changes, err := release.Get(l, "CHANGELOG.md") // signed, as for the update itself
 		if err != nil {
-			log.Printf("harness: release notes of %s: %v", l, err)
+			log.Printf("server: release notes of %s: %v", l, err)
 		}
 		nc <- notes(string(changes), version.V)
 	}()
@@ -182,21 +182,21 @@ func checkPrompt(p Prompt) error {
 func (a *machine) update(v string) error {
 	r, ok := a.pool.Get(worker.Admin)
 	if !ok {
-		return errors.New("the admin worker is not connected: update on the harness's machine with mainplane-server update")
+		return errors.New("the admin worker is not connected: update on the server's machine with mainplane-server update")
 	}
 	if v == version.V {
-		return fmt.Errorf("the harness is %s", v) // which the update leaves running, so it never ends
+		return fmt.Errorf("the server is %s", v) // which the update leaves running, so it never ends
 	}
 	u := a.upd.Load()
 	if u != nil && u.Error == "" || !a.upd.CompareAndSwap(u, &updating{Version: v}) {
 		return errors.New("an update is running")
 	}
-	log.Printf("harness: update to %s", v)
+	log.Printf("server: update to %s", v)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), updateTime)
 		defer cancel()
 		if err := r.Update(ctx, "mainplane-server", v); err != nil {
-			log.Printf("harness: update to %s: %v", v, err)
+			log.Printf("server: update to %s: %v", v, err)
 			a.upd.Store(&updating{v, err.Error()})
 		}
 	}()

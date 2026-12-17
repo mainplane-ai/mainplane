@@ -91,7 +91,7 @@ func (s service) Execute(_ []string, reqs <-chan svc.ChangeRequest, status chan<
 	for {
 		select {
 		case err := <-done:
-			log.Printf("harness: %v", err)
+			log.Printf("server: %v", err)
 			cancel()
 			return false, 1
 		case r := <-reqs:
@@ -128,7 +128,7 @@ func prepare() error {
 		return err
 	}
 	if fi, err := os.Lstat(Dir); err == nil && fi.Mode().Type() != fs.ModeDir {
-		return fmt.Errorf("%s is a link or junction, which the harness never makes; remove it", Dir)
+		return fmt.Errorf("%s is a link or junction, which the server never makes; remove it", Dir)
 	}
 	if err := os.MkdirAll(Dir, 0o700); err != nil {
 		return err
@@ -160,7 +160,7 @@ func prepare() error {
 			return err
 		}
 		if d.Type()&^fs.ModeDir != 0 {
-			return fmt.Errorf("%s is a link or junction, which the harness never makes; remove it", p)
+			return fmt.Errorf("%s is a link or junction, which the server never makes; remove it", p)
 		}
 		return windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, owner, nil, empty, nil)
 	})
@@ -191,7 +191,7 @@ func start() error {
 		ErrorControl:   mgr.ErrorNormal,
 		BinaryPathName: syscall.EscapeArg(bin) + " up " + syscall.EscapeArg(Conf),
 		DisplayName:    "Mainplane Server",
-		Description:    "The Mainplane harness: sessions, workers and the API. Config in " + Conf + ", logs in " + logPath,
+		Description:    "The Mainplane server: sessions, workers and the API. Config in " + Conf + ", logs in " + logPath,
 	}
 	s, err := m.OpenService(name)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
@@ -212,7 +212,7 @@ func start() error {
 	if err := s.Start(); err != nil {
 		return err
 	}
-	fmt.Println("\rnote: the harness stops while this machine sleeps; powercfg /change standby-timeout-ac 0 keeps it awake on power")
+	fmt.Println("\rnote: the server stops while this machine sleeps; powercfg /change standby-timeout-ac 0 keeps it awake on power")
 	return path(true)
 }
 

@@ -137,7 +137,7 @@ func (c *Client) find(ctx context.Context) (bool, error) {
 	at := c.At()
 	if c.Pinned {
 		if err := pointer.Prove(ctx, c.Harness, at); err != nil {
-			return false, fmt.Errorf("the harness of this login does not answer at %s, the URL its api key came with: %w; if its URL changed, log in again with a new key from mainplane-server key new", at, unreachable(err))
+			return false, fmt.Errorf("the server of this login does not answer at %s, the URL its api key came with: %w; if its URL changed, log in again with a new key from mainplane-server key new", at, unreachable(err))
 		}
 		return false, nil
 	}
@@ -146,7 +146,7 @@ func (c *Client) find(ctx context.Context) (bool, error) {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return false, err // slow, not gone
 		}
-		return false, fmt.Errorf("the harness of this login does not answer at %s, where it last was: %w; to log in to another: mainplane login <api key>", u, err)
+		return false, fmt.Errorf("the server of this login does not answer at %s, where it last was: %w; to log in to another: mainplane login <api key>", u, err)
 	}
 	if err != nil || u == at {
 		return false, unreachable(err)
@@ -187,7 +187,7 @@ func unreachable(err error) error {
 	if p, perr := url.Parse(u.URL); perr == nil {
 		host = p.Host
 		if net.ParseIP(p.Hostname()).IsLoopback() {
-			return fmt.Errorf("the harness on this machine does not answer at %s: is mainplane-server running? (%w)", host, op)
+			return fmt.Errorf("the server on this machine does not answer at %s: is mainplane-server running? (%w)", host, op)
 		}
 	}
 	return fmt.Errorf("cannot reach %s: is this machine offline? (%w)", host, op)
@@ -303,7 +303,7 @@ func (c *Client) Web(ctx context.Context) (string, error) {
 	}
 	u := cmp.Or(out.URL, c.Local)
 	if u == "" {
-		return "", errors.New("the harness has no public URL now: try again when it has one, or open the link on the harness's own machine")
+		return "", errors.New("the server has no public URL now: try again when it has one, or open the link on the server's own machine")
 	}
 	return u + "/#k=" + c.Key, nil
 }

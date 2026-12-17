@@ -450,7 +450,7 @@ func (c client) web() {
 		die(err)
 	}
 	fmt.Print(code)
-	fmt.Println("The link holds the API key: whoever has it controls the harness.")
+	fmt.Println("The link holds the API key: whoever has it controls the server.")
 }
 
 // version refuses a harness from another release, and returns the one it runs.
@@ -460,7 +460,7 @@ func (c client) version() string {
 		die(err)
 	}
 	if !version.Match(v) {
-		die(fmt.Errorf("harness is version %s, this mainplane is %s: run mainplane login <api key> to become its release", v, version.V))
+		die(fmt.Errorf("server is version %s, this mainplane is %s: run mainplane login <api key> to become its release", v, version.V))
 	}
 	return v
 }

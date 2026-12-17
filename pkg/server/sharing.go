@@ -71,7 +71,7 @@ func ship(ctx context.Context, dir, path string) {
 		}
 		err := shipAll(ctx, dir, path, c)
 		if err != nil && err.Error() != last {
-			log.Printf("harness: data sharing: %v", err)
+			log.Printf("server: data sharing: %v", err)
 		}
 		last = fmt.Sprint(err)
 	}

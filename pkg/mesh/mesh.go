@@ -197,7 +197,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 			return true
 		})
 		if removed {
-			log.Printf("mesh: the harness removed this worker; leaving the mesh. To join again: install with the network name and device code")
+			log.Printf("mesh: the server removed this worker; leaving the mesh. To join again: install with the network name and device code")
 			if err := os.WriteFile(filepath.Join(dir, Removed), nil, 0o600); err != nil {
 				log.Printf("mesh: %v", err)
 			}

@@ -95,7 +95,7 @@ func Connect(conn net.Conn, admit func() (string, error)) (*Remote, error) {
 	r := &Remote{Header: hello.Header, conn: conn, calls: map[string]chan worker.Frame{}, left: map[string]chan struct{}{}, done: make(chan struct{})}
 	r.Name, r.Header.Drives = name, nil
 	if !version.Match(hello.Version) {
-		return r, fmt.Errorf("worker is version %s, harness is %s: %w", hello.Version, version.V, update(conn, br))
+		return r, fmt.Errorf("worker is version %s, server is %s: %w", hello.Version, version.V, update(conn, br))
 	}
 	r.status(hello.Drives)
 	go r.recv(br)

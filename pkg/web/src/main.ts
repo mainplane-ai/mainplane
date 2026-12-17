@@ -462,7 +462,7 @@ const line = (p: Project) => [p.working ? "Working" : said[p.status], p.line].fi
 // its own camera app would open the link in the browser, not in a home screen app.
 function loginForm(done: () => void = () => void render()): HTMLElement {
   const k = h("input", { className: "input lg", type: "password", required: true, placeholder: "API key or login link", autocomplete: "current-password", ariaLabel: "API key or login link" })
-  const note = h("p", null, sessionStorage.getItem("refused") ? "The harness refused that key." : "Log in to this harness.")
+  const note = h("p", null, sessionStorage.getItem("refused") ? "The server refused that key." : "Log in to this server.")
   const enter = (v: string) => {
     sessionStorage.removeItem("refused")
     login(decodeURIComponent(v.split("#k=").pop()!))
@@ -514,7 +514,7 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
   }
   const form = h("form", { className: "login" }, mark(), note, box,
     k, h("button", { className: "btn filled lg" }, "Log In"), scan,
-    h("small", null, "Run ", h("code", null, "mainplane web"), " on the harness for a login link and its QR code."))
+    h("small", null, "Run ", h("code", null, "mainplane web"), " on the server for a login link and its QR code."))
   form.onsubmit = e => {
     e.preventDefault()
     stop()
@@ -583,7 +583,7 @@ async function options(cur?: AgentInfo): Promise<{ el: HTMLElement[]; over: HTML
     value: async () => {
       await listed
       const config = pk.value()
-      if (!config) throw new Error("No model is connected: add a provider to the harness first.")
+      if (!config) throw new Error("No model is connected: add a provider to the server first.")
       if (config.preset) localStorage.setItem(lastModel, config.preset)
       return { config: { ...config, workers: ticked(ws[1]).map(name => ({ name })) }, apps: [...fixed, ...ticked(as[1])] }
     },
@@ -795,7 +795,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
   const blocked = u?.via === "DO_NOT_TRACK"
   const sw = h("input", { type: "checkbox", className: "switch", role: "switch", checked: !!u?.share && !blocked, disabled: blocked, ariaLabel: "Help improve Mainplane" })
   const since = h("p", { className: "note" })
-  const when = (at?: string) => (since.textContent = blocked ? "Off: DO_NOT_TRACK is set on the harness." : sw.checked && at ? "On since " + new Date(at).toLocaleDateString() + "." : "")
+  const when = (at?: string) => (since.textContent = blocked ? "Off: DO_NOT_TRACK is set on the server." : sw.checked && at ? "On since " + new Date(at).toLocaleDateString() + "." : "")
   when(u?.at)
   sw.onchange = attempt(async () => {
     try { await post({ data_sharing: { share: sw.checked, via: "web", text: "b1" } }) } catch (e) { sw.checked = !sw.checked; throw e }
@@ -831,7 +831,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
     const n = ++draws, ks = await get<Key[]>(paths.Keys)
     if (n === draws) keys.replaceChildren(h("div", { className: "form" }, ...ks.map(k =>
       h("div", { className: "form-row" }, icon(k.name.startsWith("web-") ? "globe" : k.name.startsWith("tui-") || k.harness ? "terminal" : "computer"),
-        h("span", { className: "row-main" }, h("b", null, k.name), h("small", null, [k.harness && "The harness machine", k.created && "Added " + day(k.created), k.used && "Used " + day(k.used)].filter(Boolean).join(" \u00b7 "))),
+        h("span", { className: "row-main" }, h("b", null, k.name), h("small", null, [k.harness && "The server machine", k.created && "Added " + day(k.created), k.used && "Used " + day(k.used)].filter(Boolean).join(" \u00b7 "))),
         k.self ? h("span", { className: "row-trail" }, "This device") : k.harness ? "" : h("button", { className: "btn plain sm danger", onclick: attempt(() => revoke(k.name)) }, "Revoke")))))
   }
   const revoke = async (name: string) => {
@@ -849,7 +849,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
     await drawKeys()
   })
   const devices = h("div", null, h("p", { className: "section-l" }, "Logged In"), keys, h("p", { className: "section-l" }, "Log In Another Device"), link,
-    h("p", { className: "note" }, "Your projects and chats are on every device logged in to this harness. Show the code and scan it with a phone's camera, or open the link in another browser."),
+    h("p", { className: "note" }, "Your projects and chats are on every device logged in to this server. Show the code and scan it with a phone's camera, or open the link in another browser."),
     h("div", { className: "actions" }, make))
 
   const head = toolbar("Settings", "", null)

@@ -326,7 +326,7 @@ func Harness(ctx context.Context, path string) error {
 		return err
 	}
 	defer h.SaveCache() // so the next start reads only what changes from here
-	log.Printf("harness: http on %s, sessions in %s, %d api keys", c.HTTP, sessions, len(t[auth.Key]))
+	log.Printf("server: http on %s, sessions in %s, %d api keys", c.HTTP, sessions, len(t[auth.Key]))
 	errs := make(chan error, 4)
 	go func() { errs <- srv.Serve(ln) }()
 	go func() {
@@ -346,7 +346,7 @@ func Harness(ctx context.Context, path string) error {
 		errs <- pool.Serve(ls[0], coord.Node)
 	}()
 	up := func(url string) {
-		log.Printf("harness: reached at %s", url)
+		log.Printf("server: reached at %s", url)
 		_ = os.Remove(filepath.Join(dir, tunnelFailed)) // GET / shows it only until the tunnel is up
 		at.Store(url)
 		go a.prove(ctx, url)
@@ -375,7 +375,7 @@ func Harness(ctx context.Context, path string) error {
 // way is why c gives the harness no one way in, if it does not.
 func (c Config) way() error {
 	if host, _, _ := net.SplitHostPort(c.HTTP); !net.ParseIP(host).IsLoopback() {
-		return fmt.Errorf("http %q: the harness listens on loopback only, such as 127.0.0.1:8080; the tunnel or your proxy is the one way in", c.HTTP)
+		return fmt.Errorf("http %q: the server listens on loopback only, such as 127.0.0.1:8080; the tunnel or your proxy is the one way in", c.HTTP)
 	}
 	if u, err := url.Parse(c.URL); c.URL != "" && (c.Tunnel != nil || err != nil || u.Hostname() == "" || c.URL != "https://"+u.Hostname()) {
 		return fmt.Errorf("url %q: https://<host>, with no port or path, that your proxy carries to http, and no tunnel beside it", c.URL)
@@ -548,7 +548,7 @@ func startConfig(path string) (Config, error) {
 	if len(l) == 0 {
 		return c, nil
 	}
-	log.Printf("harness: config: the drives need links; added %v", l)
+	log.Printf("server: config: the drives need links; added %v", l)
 	c.Links = append(c.Links, l...)
 	keyMu.Lock()
 	defer keyMu.Unlock()
@@ -559,7 +559,7 @@ func startConfig(path string) (Config, error) {
 // cannot be served is a config error in the log; the others are served.
 func setDrives(coord *coordinator.Coordinator, pool *harness.Pool, ds map[string]coordinator.Drive) {
 	for _, err := range coord.SetDrives(ds) {
-		log.Printf("harness: config: %v", err)
+		log.Printf("server: config: %v", err)
 	}
 	pool.Resend()
 }
@@ -584,7 +584,7 @@ func publish(ctx context.Context, dir string, k ed25519.PrivateKey, urls <-chan 
 			err = pointer.Publish(ctx, k, url)
 		}
 		if err != nil {
-			log.Printf("harness: %v; again in %s", err, publishRetry)
+			log.Printf("server: %v; again in %s", err, publishRetry)
 			wait = publishRetry
 		}
 	}
@@ -616,9 +616,9 @@ func watch(ctx context.Context, path string, apply func(Config) error) {
 			err = apply(c)
 		}
 		if err != nil {
-			log.Printf("harness: %s: %v; the config before it holds", path, err)
+			log.Printf("server: %s: %v; the config before it holds", path, err)
 			continue
 		}
-		log.Printf("harness: %s applied: %d providers, %d links, %d drives; any other change applies at the next start", path, len(c.Providers), len(c.Links), len(c.Drives))
+		log.Printf("server: %s applied: %d providers, %d links, %d drives; any other change applies at the next start", path, len(c.Providers), len(c.Links), len(c.Drives))
 	}
 }

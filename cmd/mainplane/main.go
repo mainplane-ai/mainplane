@@ -273,7 +273,7 @@ func joined(key string) {
 			return
 		}
 	}
-	fmt.Println("This machine joins once the harness answers: mainplane status shows it.")
+	fmt.Println("This machine joins once the server answers: mainplane status shows it.")
 }
 
 // redeem trades device code for the join token of the harness that holds
@@ -400,15 +400,15 @@ func usage() {
 	fmt.Fprint(os.Stderr, `usage: mainplane [<session id> | <verb> ...]
 
                                      no verb opens the TUI: login, then the session given or a new one; on the
-                                     harness's machine with no provider yet, the quickstart
+                                     server's machine with no provider yet, the quickstart
   quickstart                         the TUI on the quickstart: a provider, workers, a connector, a drive
   worker     [<network> <code>]      make this machine a worker, named by its hostname, with the network name and
                                      device code mainplane-server join prints; none is the installed worker's
   install    <network> <code>        and again at every boot, as a service; asks for sudo or UAC, code still runs as you
-  login      <api key>               remember the harness and the key, which every verb below uses, and become the
-                                     harness's release
+  login      <api key>               remember the server and the key, which every verb below uses, and become the
+                                     server's release
   uninstall                          remove the worker service and the CLI; asks for sudo or UAC; ~/.mainplane stays
-  status                             the harness logged in to, then this worker on the mesh: its name and address,
+  status                             the server logged in to, then this worker on the mesh: its name and address,
                                      and each peer's address and path, direct or through the relay
   version                            the release this binary was built from
 
@@ -439,13 +439,13 @@ func usage() {
                                      PUT  /providers/{name}: a provider the catalog does not have, such as a local
                                      model server: its shape is the API it speaks, its url the server's base url.
                                      With no key, the provider has none
-  key        <provider> <key>        PUT  /providers/{provider}: the harness saves the key, with the shape and url
+  key        <provider> <key>        PUT  /providers/{provider}: the server saves the key, with the shape and url
                                      the catalog gives the provider, in its config, and serves it at once
   keys                               GET  /keys: the api keys that log in connectors, each one's name and when it
                                      was made and last used; never a secret
   signin     <provider>              POST /providers/{provider}/login: sign in where a provider takes no key, such as
                                      chatgpt; prints the URL to open, reads what to paste back, waits for the end
-  web                                the link that logs a browser in to the harness's web interface, and in a
+  web                                the link that logs a browser in to the server's web interface, and in a
                                      terminal its QR code for a phone. The link holds the API key
 
   agents     [status]                GET  /agents
@@ -466,7 +466,7 @@ func usage() {
   projects                           GET  /projects
   project    new                     POST /projects, body from stdin: {"name","note","config","apps"}, config as an agent's,
                                      the rest of it from the model's preset; prints the project's id and its orchestrator's.
-                                     A project is made here, with a full key, as on the harness's machine: no app makes one
+                                     A project is made here, with a full key, as on the server's machine: no app makes one
   apps                               GET  /apps: every app, its kind and status
   app        start <name>            POST /apps/{name}/start: run a daemon app
   app        stop <name>             POST /apps/{name}/stop: end it until a start

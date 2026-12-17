@@ -281,7 +281,7 @@ func run(name string, args ...string) error {
 func Move(url string, t *Tunnel) (string, error) {
 	c, err := Load(Conf)
 	if err != nil {
-		return "", fmt.Errorf("no installed harness: %w", err)
+		return "", fmt.Errorf("no installed server: %w", err)
 	}
 	c.URL, c.Tunnel = url, t
 	b, err := json.MarshalIndent(c, "", "  ")
@@ -315,7 +315,7 @@ func Reached(key, url string, noPointer bool) (string, error) {
 	}
 	for end := time.Now().Add(wait); ; time.Sleep(time.Second) {
 		if b, err := os.ReadFile(filepath.Join(Dir, tunnelFailed)); err == nil {
-			return "", fmt.Errorf("the harness could not start its tunnel, and tries again: %s", b)
+			return "", fmt.Errorf("the server could not start its tunnel, and tries again: %s", b)
 		}
 		u, err := url, error(nil)
 		if noPointer {
@@ -334,7 +334,7 @@ func Reached(key, url string, noPointer bool) (string, error) {
 			return u, nil
 		}
 		if time.Now().After(end) {
-			return "", fmt.Errorf("workers cannot reach the harness after %s: %w", wait, err)
+			return "", fmt.Errorf("workers cannot reach the server after %s: %w", wait, err)
 		}
 	}
 }
@@ -393,7 +393,7 @@ func answers(addr string) error {
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode != http.StatusUnauthorized {
-				return fmt.Errorf("%s answered %s, which the harness never does: another program has port %s", url, resp.Status, port)
+				return fmt.Errorf("%s answered %s, which the server never does: another program has port %s", url, resp.Status, port)
 			}
 			return nil
 		}
@@ -401,7 +401,7 @@ func answers(addr string) error {
 			if err := taken(addr); err != nil {
 				return err
 			}
-			return fmt.Errorf("the harness service started but did not answer at %s in %s; its log says why", url, startWait)
+			return fmt.Errorf("the server service started but did not answer at %s in %s; its log says why", url, startWait)
 		}
 	}
 }
@@ -419,7 +419,7 @@ func taken(addr string) error {
 	for _, a := range []string{addr, ":" + port} {
 		ln, err := net.Listen("tcp", a)
 		if err != nil {
-			return fmt.Errorf("the harness cannot listen on %s: %w%s; stop the program on port %s, or set \"http\" in %s to a free loopback port and install again", addr, err, holder(port), port, Conf)
+			return fmt.Errorf("the server cannot listen on %s: %w%s; stop the program on port %s, or set \"http\" in %s to a free loopback port and install again", addr, err, holder(port), port, Conf)
 		}
 		if err := ln.Close(); err != nil {
 			return err

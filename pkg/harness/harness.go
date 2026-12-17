@@ -728,7 +728,7 @@ func (h *Harness) execute(ctx context.Context, id string, conf statefile.Conf, c
 		return result(call.ID, "error: the worker argument is missing: name one of the session's workers")
 	}
 	if a.Worker == worker.Harness { // a model may take the mesh's name for the machine
-		return result(call.ID, "error: harness is the harness's address on the mesh, not a worker; the worker on the harness's machine is "+worker.Admin)
+		return result(call.ID, "error: harness is the server's address on the mesh, not a worker; the worker on the server's machine is "+worker.Admin)
 	}
 	if !slices.ContainsFunc(conf.Workers, func(w statefile.Worker) bool { return w.Name == a.Worker }) {
 		return result(call.ID, "error: unknown worker "+a.Worker)

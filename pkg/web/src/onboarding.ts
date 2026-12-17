@@ -164,7 +164,7 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
         const box = h("div", null, h("p", { className: "note" }, minted ? "" : "Making an API key..."))
         // The login link as a QR code for a phone's camera, and as text to copy, its key blurred until pointed at.
         const show = async () => box.replaceChildren(...await loginLink(minted))
-        page("Use Mainplane on Another Device", "Your projects and chats are on every device logged in to this harness. Show the code and scan it with a phone's camera, or open the link in another browser.",
+        page("Use Mainplane on Another Device", "Your projects and chats are on every device logged in to this server. Show the code and scan it with a phone's camera, or open the link in another browser.",
           [box], button("Continue", () => move(1)))
         if (minted) void show()
         else mint().then(show).catch(e => box.replaceChildren(h("p", { className: "note" }, "Could not make the login link: " + (e instanceof Error ? e.message : e))))

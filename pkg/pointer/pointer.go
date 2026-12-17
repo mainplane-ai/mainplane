@@ -184,7 +184,7 @@ func Find(ctx context.Context, key, cached string) (string, error) {
 	}
 	var r record
 	if err := get(ctx, api+key, &r); errors.Is(err, errNotFound) {
-		return "", errors.New("the pointer has no URL for this harness: it is gone, or has been down for 30 days")
+		return "", errors.New("the pointer has no URL for this server: it is gone, or has been down for 30 days")
 	} else if err != nil {
 		return "", err
 	}
@@ -206,15 +206,15 @@ func why(err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err // slow, which says nothing of the URL
 	case errors.As(err, &dns):
-		return fmt.Errorf("this machine cannot resolve the harness URL: its tunnel is gone, or this machine's DNS does not know the name, which every device needs: %w", err)
+		return fmt.Errorf("this machine cannot resolve the server URL: its tunnel is gone, or this machine's DNS does not know the name, which every device needs: %w", err)
 	case errors.As(err, &cert):
-		return fmt.Errorf("the harness URL's certificate is not trusted here; it needs one every device trusts, such as Let's Encrypt's: %w", err)
+		return fmt.Errorf("the server URL's certificate is not trusted here; it needs one every device trusts, such as Let's Encrypt's: %w", err)
 	case errors.As(err, &st) && st == 530:
-		return fmt.Errorf("the harness's Cloudflare tunnel is not connected: the harness is down, or its cloudflared cannot reach Cloudflare: %w", err)
+		return fmt.Errorf("the server's Cloudflare tunnel is not connected: the server is down, or its cloudflared cannot reach Cloudflare: %w", err)
 	case errors.As(err, &st) && st >= 500:
-		return fmt.Errorf("the proxy or tunnel at the harness URL cannot reach the harness on its loopback port: %w", err)
+		return fmt.Errorf("the proxy or tunnel at the server URL cannot reach the server on its loopback port: %w", err)
 	case errors.As(err, &op), errors.As(err, &ne) && ne.Timeout():
-		return fmt.Errorf("nothing answers at the harness URL; is the harness, or its proxy or tunnel, running? %w", err)
+		return fmt.Errorf("nothing answers at the server URL; is the server, or its proxy or tunnel, running? %w", err)
 	}
 	return err
 }

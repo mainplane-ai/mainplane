@@ -233,7 +233,7 @@ func (c *Coordinator) Listen(ctx context.Context, dir, control string, ports ...
 		}
 		ls = append(ls, l)
 	}
-	log.Printf("coordinator: the harness is %v on the mesh, ports %v", st.TailscaleIPs, ports)
+	log.Printf("coordinator: the server is %v on the mesh, ports %v", st.TailscaleIPs, ports)
 	return ls, nil
 }
 

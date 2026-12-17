@@ -98,7 +98,7 @@ func reconcile(want Desired, op *user.User) []Drive {
 func mount(m Mount, ours map[string]mapped, at map[string]string, op *user.User) Drive {
 	d := Drive{Name: m.Name, State: Failed}
 	if !ValidDrive(m.Name) || m.SMB == nil {
-		d.Error = "not a drive name, or no SMB user from the harness"
+		d.Error = "not a drive name, or no SMB user from the server"
 		return d
 	}
 	remote := `\\` + m.Host + `\` + m.Name

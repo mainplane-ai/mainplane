@@ -51,12 +51,12 @@ func Dial(m *mesh.Mesh, l Local) *drives {
 func dial(m *mesh.Mesh, l Local, ds *drives) {
 	wait, d := redialMin, net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlive}
 	for {
-		err := errors.New("no harness in the mesh map yet")
+		err := errors.New("no server in the mesh map yet")
 		if a, ok := m.Peer(Harness); ok {
 			var conn net.Conn
 			at := netip.AddrPortFrom(a, Port).String()
 			if conn, err = d.Dial("tcp", at); err == nil {
-				log.Printf("connected to the harness at %s as %s", at, l.Name)
+				log.Printf("connected to the server at %s as %s", at, l.Name)
 				start, done := time.Now(), make(chan struct{})
 				go hangUpOnMove(m, conn, done)
 				err = Serve(conn, l, ds)

@@ -57,7 +57,7 @@ func update(v string) (string, error) {
 // updateServer makes the harness installed beside this binary release v,
 // which restarts it.
 func updateServer(v string) error {
-	log.Printf("harness update to %s", v)
+	log.Printf("server update to %s", v)
 	exe, err := os.Executable()
 	if err == nil {
 		var out []byte
@@ -66,9 +66,9 @@ func updateServer(v string) error {
 		}
 	}
 	if err != nil {
-		log.Printf("harness update to %s: %v", v, err)
+		log.Printf("server update to %s: %v", v, err)
 	} else {
-		log.Printf("harness update to %s: done", v)
+		log.Printf("server update to %s: done", v)
 	}
 	return err
 }

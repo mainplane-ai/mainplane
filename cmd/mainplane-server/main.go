@@ -59,7 +59,7 @@ func main() {
 	case verb == "uninstall" && len(args) == 1:
 		elevate.Root(args...)
 		fatal(server.Uninstall())
-		fmt.Println("harness and its admin worker uninstalled")
+		fmt.Println("server and its admin worker uninstalled")
 	case verb == "up" && len(args) == 2:
 		fatal(server.Up(args[1]))
 	case verb == "install":
@@ -105,7 +105,7 @@ func main() {
 	case verb == auth.Key && (len(args) == 2 && args[1] == "list" || len(args) == 3 && (args[1] == "new" || args[1] == "revoke")):
 		elevate.Root(args...)
 		if _, err := server.Load(server.Conf); err != nil {
-			log.Fatalf("no installed harness: %v", err)
+			log.Fatalf("no installed server: %v", err)
 		}
 		table(args[1:])
 	case verb == auth.Join || verb == "rename":
@@ -245,7 +245,7 @@ func done(h handover, quick, fresh bool) {
 	}
 	code, err := termqr.Draw(link)
 	fatal(err)
-	fmt.Printf("\nOpen this link to finish setup:\n  %s\n\n%sOr scan the code with your phone.\nThe link holds the API key: whoever has it controls the harness.\n", link, code)
+	fmt.Printf("\nOpen this link to finish setup:\n  %s\n\n%sOr scan the code with your phone.\nThe link holds the API key: whoever has it controls the server.\n", link, code)
 	if !h.NoAdmin && login == nil {
 		fmt.Println("\nIn the terminal instead: mainplane")
 	}
@@ -258,7 +258,7 @@ func self(k ed25519.PrivateKey) string {
 	u, err := pointer.Self(context.Background(), pointer.Encode(k))
 	fatal(err)
 	if u == "" {
-		log.Fatal("the harness has no URL yet: its tunnel is starting; try again in a minute")
+		log.Fatal("the server has no URL yet: its tunnel is starting; try again in a minute")
 	}
 	return u
 }
@@ -334,10 +334,10 @@ func move(args []string) {
 	u, err := server.Move(url, t)
 	fatal(err)
 	if c, err := server.Load(server.Conf); err == nil && c.NoPointer {
-		fmt.Printf("harness reached at %s; with no pointer, workers and logins join again with new lines: mainplane-server join, mainplane-server key new\n", u)
+		fmt.Printf("server reached at %s; with no pointer, workers and logins join again with new lines: mainplane-server join, mainplane-server key new\n", u)
 		return
 	}
-	fmt.Printf("harness reached at %s; workers follow in about a minute\n", u)
+	fmt.Printf("server reached at %s; workers follow in about a minute\n", u)
 }
 
 // harnessURL is s, https://<host> with nothing more; what names the host.
@@ -361,7 +361,7 @@ func join(args []string) {
 	elevate.Root(args...)
 	n, err := server.LoadNetwork(server.Dir)
 	if err != nil {
-		log.Fatalf("no installed harness: %v", err)
+		log.Fatalf("no installed server: %v", err)
 	}
 	switch {
 	case args[0] == "rename":
@@ -419,7 +419,7 @@ func fatal(err error) {
 func usage() {
 	fmt.Fprint(os.Stderr, `usage: mainplane-server <verb> ...
 
-  up        <config.json>                 run the harness, with its keys, auth table and sessions beside the config
+  up        <config.json>                 run the server, with its keys, auth table and sessions beside the config
   install                                 run it at every boot, with the provider keys set in this shell, if any, behind a
                                           quick tunnel: a temporary URL, no domain needed. Makes this machine the worker
                                           admin and logs its CLI in. A config already installed stays as it is.
@@ -432,17 +432,17 @@ func usage() {
                                           new api key named default, and its QR code for a phone; with no terminal,
                                           the link and the line that makes a machine a worker. The default keys
                                           before it still work until key revoke default
-  tunnel    <url> <cloudflared token>     reach the installed harness at url, through a tunnel you made in Cloudflare
+  tunnel    <url> <cloudflared token>     reach the installed server at url, through a tunnel you made in Cloudflare
                                           that routes url to http://localhost:8080; workers follow
   tunnel    quick                         back to a quick tunnel
-  url       <url>                         reach the installed harness at url, which your own proxy carries to
+  url       <url>                         reach the installed server at url, which your own proxy carries to
                                           http://localhost:8080; workers follow
-  key       new <name> | revoke <name> | list   api keys of the installed harness: what a connector needs to call it
+  key       new <name> | revoke <name> | list   api keys of the installed server: what a connector needs to call it
   join                                    the line that makes a machine a worker: the network name and device code
   join      cycle                         a new device code; the one before joins no more. Workers stay until
                                           mainplane worker remove <worker>
   rename    <name>                        a new network name, a-z, 0-9 and single -, 3 to 40 characters; workers stay
-  update    [version]                     the installed harness becomes that release, the latest stable by default;
+  update    [version]                     the installed server becomes that release, the latest stable by default;
                                           prints the changelog between, restarts it, and workers follow
   uninstall                               remove the service, the binary and the admin worker; the config, sessions and
                                           auth table stay
