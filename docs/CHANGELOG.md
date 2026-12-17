@@ -7,7 +7,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 - Harness: a restart loop adds one restart note to a session, not one per start. The restart cache format changes, so the first start on this version reads every session file once
 - Harness: the restart cache also keeps the agent files, so a start reads only those that changed
 - Server: user-visible text and the journal log prefix say `server`, not `harness`, for the server (`harness:` log lines are now `server:`). "Harness" now means only the agent loop
-- Harness: a quick tunnel that cannot start (for example a 429 from trycloudflare) backs off from 5 s up to 10 min, instead of exiting the harness. The reason is written to `tunnel-failed.txt`
+- Server: a quick tunnel that cannot start (for example a 429 from trycloudflare) backs off from 5 s up to 10 min, instead of exiting the server. The reason is written to `tunnel-failed.txt`
 - Web interface: Update Now runs in the background and shows how it went, so a slow link or a tunnel cut no longer fails it
 - Web interface: dictation keeps listening until Stop, and the mic sits next to Send, as in Messages. When the microphone is denied, the mic hides and its note says where to turn it on
 - Command line: `mainplane project new` makes a project, and `mainplane projects` lists them. `POST /projects` fills what the config leaves out from the model's preset
