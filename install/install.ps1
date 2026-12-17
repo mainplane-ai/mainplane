@@ -24,9 +24,9 @@
 #
 # 2. Run the install command on the server machine. Understand whether you have sudo to know if this
 #    step requires user assistance. It asks for sudo on Linux/macOS, UAC on Windows. Run as normal
-#    user, not with sudo. As root (common on a fresh VPS), it needs no sudo. On success it prints a
-#    web UI link (with the key) and worker install commands for each OS. This step
-#    is complete when you see these.
+#    user, not with sudo. As root (common on a fresh VPS), it needs no sudo. Keep the default tunnel
+#    unless the user asks for local-only. On success it prints a web UI link (with the key) and
+#    worker install commands for each OS. This step is complete when you see these.
 #
 # 3. Run the printed worker install command on each worker machine. The worker
 #    install also asks for sudo or UAC. On success it prints the installed version. The machine will
@@ -39,8 +39,8 @@
 #
 # 5. Optional: If user wishes to use Mainplane directly: Display web UI via the link from step 2 in
 #    the user's browser, or the TUI via running `mainplane` in a terminal. Or return the full link
-#    (with key) to the user to open in their own browser or phone. The user needs this link to use
-#    Mainplane.
+#    (with key) to the user to open in their own browser or phone. Either way, put the full link in
+#    your final answer. The user needs it to use Mainplane.
 #
 # 6. Optional: drive Mainplane agents yourself from the CLI and delegate whole projects to them; see
 #    `mainplane --help`.

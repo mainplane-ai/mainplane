@@ -265,8 +265,7 @@ Cloudflare can read connector traffic. It cannot read the mesh.
 - The quick tunnel is free and needs no account or domain.
 - Its URL can change after an outage.
 - It carries about 95 workers at most.
-- Without the key, the URL grants nothing.
-- Phones and other machines reach the server through it. Without it, only this machine can.
+- Phones and other machines reach the server through it, or through your own URL below. Without a public URL, only this machine can.
 
 **The pointer.** `pointer.mainplane.ai` maps the network name to the server's
 key, and the key to its current URL. When the URL changes, every device finds
@@ -283,7 +282,8 @@ mainplane-server tunnel https://server.example.com <token>
 **Your own URL.** Your own reverse proxy can carry the URL instead. Then no
 connector traffic goes through Cloudflare. The proxy must serve HTTPS on 443 with a
 trusted certificate, pass every path to `http://127.0.0.1:8080` with WebSocket
-upgrades, and keep idle connections for 120 seconds.
+upgrades, and keep idle connections for 120 seconds. Without a public URL, only
+this machine reaches the server: no phones, no other workers.
 
 ```
 mp.example.com {
