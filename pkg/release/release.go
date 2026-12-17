@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,21 +57,9 @@ func Latest() (string, error) {
 
 // Get is file of release v, checked against v's signed SHA256SUMS.
 func Get(v, file string) ([]byte, error) {
-	sums, err := fetch(v + "/SHA256SUMS")
+	sums, err := signed(v)
 	if err != nil {
 		return nil, err
-	}
-	sig, err := fetch(v + "/SHA256SUMS.mldsa.sig")
-	if err != nil {
-		return nil, err
-	}
-	k, _ := base64.StdEncoding.DecodeString(Key)
-	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), k)
-	if err != nil {
-		return nil, err
-	}
-	if err := mldsa.Verify(pk, sums, sig, nil); err != nil {
-		return nil, fmt.Errorf("release %s: SHA256SUMS is not signed by the release key", v)
 	}
 	want := ""
 	for _, line := range strings.Split(string(sums), "\n") {
@@ -88,6 +77,36 @@ func Get(v, file string) ([]byte, error) {
 	if got := sha256.Sum256(b); hex.EncodeToString(got[:]) != want {
 		return nil, fmt.Errorf("release %s: %s does not match SHA256SUMS", v, file)
 	}
+	return b, nil
+}
+
+// sums holds each release's SHA256SUMS once its signature checks out. A
+// release's files never change, so an update fetches them once, not once for
+// its changelog and again for its binary.
+var sums sync.Map
+
+// signed is release v's SHA256SUMS, signed by the release key.
+func signed(v string) ([]byte, error) {
+	if b, ok := sums.Load(v); ok {
+		return b.([]byte), nil
+	}
+	b, err := fetch(v + "/SHA256SUMS")
+	if err != nil {
+		return nil, err
+	}
+	sig, err := fetch(v + "/SHA256SUMS.mldsa.sig")
+	if err != nil {
+		return nil, err
+	}
+	k, _ := base64.StdEncoding.DecodeString(Key)
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), k)
+	if err != nil {
+		return nil, err
+	}
+	if err := mldsa.Verify(pk, b, sig, nil); err != nil {
+		return nil, fmt.Errorf("release %s: SHA256SUMS is not signed by the release key", v)
+	}
+	sums.Store(v, b)
 	return b, nil
 }
 
