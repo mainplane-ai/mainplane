@@ -20,7 +20,7 @@
     "claude-code": {"name": "Claude subscription", "shape": "claude-code", "models_dev": "anthropic", "plan": true}
   },
   "params": {
-    "anthropic": {"max_tokens": 32000},
+    "anthropic": {"max_tokens": 64000},
     "bedrock": {"inferenceConfig": {"maxTokens": 32000}},
     "openai": {"reasoning": {"summary": "auto"}},
     "chatgpt": {"reasoning": {"summary": "auto"}},
