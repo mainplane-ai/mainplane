@@ -10,6 +10,7 @@ import (
 	"io"
 	"os/exec"
 	"os/user"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +26,10 @@ const chunk = 32 << 10
 // worker knows where the output ends. pwsh's $? is a bool, so its exit is 0
 // or 1; the text of the failure is in the output. bash is a login shell: the
 // worker is a service with the service manager's bare PATH, and the
-// operator's profile is where their tools are. js is in js.go.
+// operator's profile is where their tools are. The code's commands get an
+// empty stdin, not the rest of the code: a command that reads stdin, such as
+// ssh without -n, would read the code and the done line and wait to the
+// timeout. js is in js.go; its child processes get a pipe of their own.
 type interp struct {
 	argv []string
 	wrap func(string) string
@@ -33,9 +37,16 @@ type interp struct {
 }
 
 var interps = map[string]interp{
-	"bash":       {[]string{"bash", "-l"}, nil, `echo "%s $?"`},
+	"bash":       {[]string{"bash", "-l"}, bashWrap, `echo "%s $?"`},
 	"pwsh":       {[]string{"pwsh", "-NoProfile", "-NonInteractive", "-Command", "-"}, pwshWrap, `"%s $(if($? -and $mainplaneOk){0}else{1})"`},
 	"powershell": {[]string{"powershell", "-NoProfile", "-NonInteractive", "-Command", "-"}, pwshWrap, `"%s $(if($? -and $mainplaneOk){0}else{1})"`},
+}
+
+// bashWrap evals the code as one quoted word with stdin from /dev/null. eval
+// runs it command by command in the shell, as if it came on stdin, and a
+// syntax error fails the run with 2 rather than end the shell.
+func bashWrap(code string) string {
+	return "eval '" + strings.ReplaceAll(code, "'", `'\''`) + "' </dev/null"
 }
 
 // pwshWrap sends the code as one line of base64 that pwsh decodes as UTF-8
@@ -45,10 +56,18 @@ var interps = map[string]interp{
 // script block keeps variables in the session's scope, and a parse error
 // fails the run. $? after the block is false only if it threw, so the
 // block's last line keeps its own $?. Output is set to UTF-8, which native
-// programs also follow.
+// programs also follow. On Windows, once per process, the standard input that
+// native programs inherit is set to NUL; pwsh keeps reading the code from its
+// own handle. Elsewhere it stays the code pipe.
 func pwshWrap(code string) string {
-	return "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new(); $mainplaneOk = $true; . ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString([]byte(code+"\n$mainplaneOk = $?")) + "'))))"
+	nul := ""
+	if runtime.GOOS == "windows" {
+		nul = pwshNul
+	}
+	return "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new(); $mainplaneOk = $true; " + nul + ". ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString([]byte(code+"\n$mainplaneOk = $?")) + "'))))"
 }
+
+const pwshNul = `if (!('Mainplane.Nul' -as [type])) { Add-Type -Name Nul -Namespace Mainplane -MemberDefinition '[DllImport("kernel32.dll")] static extern bool SetStdHandle(int n, IntPtr h); [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string f, uint a, uint s, IntPtr sa, uint c, uint fl, IntPtr t); [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, uint m, uint f); public static void In() { var h = CreateFileW("NUL", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); SetHandleInformation(h, 1, 1); SetStdHandle(-10, h); }'; [Mainplane.Nul]::In() }; `
 
 // env is one running interpreter. Variables, cwd, and background jobs persist
 // between runs. It lives until its process ends or the harness sends kill.
