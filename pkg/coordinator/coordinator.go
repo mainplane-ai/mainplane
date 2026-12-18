@@ -657,9 +657,10 @@ func tail(n *node) *tailcfg.Node {
 
 // relayMap has the harness's relay first, because a WebSocket client dials
 // the first node of a region, then two public STUN servers on different IPs,
-// because telling a hard NAT needs two. Before the tunnel is up it has no
-// relay: a node with a map but no relay still reports its endpoints, so
-// nodes on loopback or a LAN find a direct path without the tunnel. Admin
+// because telling a hard NAT needs two. Before the tunnel is up the map is
+// empty, since the client would dial a STUN server as the relay: a node with
+// an empty map still reports its endpoints, so nodes on loopback or a LAN
+// find a direct path without the tunnel. Admin
 // runs on the harness's machine, so it has the relay at the harness's own
 // listener on loopback: no trip out to the front door and back, and the
 // relay holds while the tunnel is down.
@@ -669,6 +670,8 @@ func (c *Coordinator) relayMap(n *node) *tailcfg.DERPMap {
 		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.local.Addr().String(), DERPPort: int(c.local.Port()), STUNPort: -1})
 	} else if c.host != "" {
 		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.host, DERPPort: 443, STUNPort: -1})
+	} else {
+		return &tailcfg.DERPMap{}
 	}
 	nodes = append(nodes,
 		&tailcfg.DERPNode{Name: "stun-cloudflare", RegionID: region, HostName: "stun.cloudflare.com", STUNPort: 3478, STUNOnly: true},
