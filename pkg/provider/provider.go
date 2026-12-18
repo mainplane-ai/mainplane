@@ -120,6 +120,14 @@ type Request struct {
 	Tools   []Tool
 	Context []statefile.Record // statefile.Build output
 	Params  map[string]json.RawMessage
+	// Delta, if set, gets each piece of reply text as it streams, never
+	// thinking or call arguments; the text record still comes whole. Once a
+	// piece is out the step is not retried, as once a block is out. claude-code
+	// gives none.
+	Delta func(text string)
+	// Created, if set, is called when the vendor starts the response: OpenAI's
+	// response.created, once per attempt. Other vendors do not call it.
+	Created func()
 }
 
 // Cache is the step record's cache header, facts only. Marks are the ids of
@@ -168,7 +176,14 @@ type Envelope interface {
 	Accepts(typ string) bool
 	Owns(field string) bool
 	Compile(req Request) (body []byte, cache Cache, err error)
-	Stream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, error)
+	Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error)
+}
+
+// Live is what a stream parser calls as the reply streams, each nil for none:
+// see Request.Delta and Request.Created.
+type Live struct {
+	Delta   func(text string)
+	Created func()
 }
 
 // images are the types every envelope takes as an image block.
@@ -325,7 +340,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 			key, err = p.Token(ctx, stale)
 		}
 		if err == nil {
-			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit)
+			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit, Live{req.Delta, req.Created})
 		}
 		if err == nil {
 			return p.done(h, req.Model, body, c, sent)
@@ -372,9 +387,9 @@ func (p Provider) done(h statefile.Header, model string, body []byte, cache Cach
 // once is one HTTP attempt, or a Socket provider's over conn. emitted reports
 // whether any block reached emit. An idle timeout cancels the request, and its
 // cause is the error.
-func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string, body []byte, cache *Cache, emit func(statefile.Record)) (h statefile.Header, emitted bool, err error) {
+func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (h statefile.Header, emitted bool, err error) {
 	if p.Socket {
-		return p.socket(ctx, conn, url, session, key, body, emit)
+		return p.socket(ctx, conn, url, session, key, body, emit, live)
 	}
 	name := p.Envelope.Name()
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -412,8 +427,21 @@ func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string
 		}
 		emit(r)
 	}
-	h, err = p.Envelope.Stream(rb, cache, tagged)
+	h, err = p.Envelope.Stream(rb, cache, tagged, live.pieces(&emitted))
 	return h, emitted, err
+}
+
+// pieces is live with a Delta that marks the step emitted.
+func (live Live) pieces(emitted *bool) Live {
+	if delta := live.Delta; delta != nil {
+		live.Delta = func(text string) {
+			if text != "" {
+				*emitted = true
+				delta(text)
+			}
+		}
+	}
+	return live
 }
 
 // header sets the request's name, auth and session headers.

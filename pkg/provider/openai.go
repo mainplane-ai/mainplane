@@ -257,6 +257,7 @@ func (e openai) assistant(recs []statefile.Record) ([]any, error) {
 type respEvent struct {
 	Type     string          `json:"type"`
 	Item     json.RawMessage `json:"item"`
+	Delta    json.RawMessage `json:"delta"` // a string in output_text.delta; other events may differ
 	Response *respResponse   `json:"response"`
 }
 
@@ -315,8 +316,8 @@ func respRecord(raw json.RawMessage) (statefile.Record, bool, error) {
 	return r, true, nil
 }
 
-func (openai) Stream(resp io.Reader, _ *Cache, emit func(statefile.Record)) (statefile.Header, error) {
-	var s respStream
+func (openai) Stream(resp io.Reader, _ *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
+	s := respStream{live: live}
 	err := Events(resp, func(_, data string) error {
 		if data == "[DONE]" { // Meta ends its stream with Chat Completions' end marker
 			return nil
@@ -336,6 +337,7 @@ type respStream struct {
 	stop, id string // id is the response's, which a WebSocket step chains from
 	done     bool
 	clocks   int // hosted clock calls: the model ran once more after each
+	live     Live
 }
 
 func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
@@ -346,6 +348,19 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 	switch e.Type {
 	case "error", "response.failed":
 		return fmt.Errorf("openai: %s", data)
+	case "response.created":
+		if s.live.Created != nil {
+			s.live.Created()
+		}
+	case "response.output_text.delta":
+		if s.live.Delta == nil {
+			break
+		}
+		var text string
+		if err := json.Unmarshal(e.Delta, &text); err != nil {
+			return fmt.Errorf("openai: %w: %.200s", err, data)
+		}
+		s.live.Delta(text)
 	case "response.output_item.done":
 		r, ok, err := respRecord(e.Item)
 		if err != nil {

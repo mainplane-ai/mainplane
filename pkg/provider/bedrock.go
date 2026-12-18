@@ -309,7 +309,7 @@ func (p *bedPart) record() (statefile.Record, bool, error) {
 	return r, err == nil, err
 }
 
-func (bedrock) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, error) {
+func (bedrock) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
 	parts := map[int]*bedPart{}
 	var stop string
 	for {
@@ -337,6 +337,9 @@ func (bedrock) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record))
 				parts[e.ContentBlockIndex] = &bedPart{}
 			}
 			parts[e.ContentBlockIndex].add(e.Delta)
+			if live.Delta != nil && e.Delta.Text != nil {
+				live.Delta(*e.Delta.Text)
+			}
 		case "contentBlockStop":
 			p := parts[e.ContentBlockIndex]
 			if p == nil {
