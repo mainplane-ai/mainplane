@@ -63,7 +63,7 @@ JS:
 - A js run's result is its console output, then its return value: a string as is, anything else as JSON. A throw is exit 1 with the stack, where snippet:N is line N of the code
 - Bun installs an npm package imported by name on its first import, when no node_modules folder is above the working directory
 - <scratch>/js/cdp.js is a Chrome DevTools Protocol client for driving browsers. <scratch>/js/cdp.md says how it and CDP work
-- <scratch>/js/video.js turns a video into JPEG grids of frames for read, each tile under the time of its frame. Its header says how. Skim the whole video at a low fps, then zoom into short ranges, cropping to read text
+- <scratch>/js/video.js turns a video into JPEG grids of frames for read, each tile under the time of its frame. Its header says how.
 
 Drives:
 - There is a listed scratch directory for each worker, this directory is local to that worker only
