@@ -40,7 +40,7 @@ func TestRetryBudget(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no answer for 100ms (gave up after ") || !strings.HasSuffix(err.Error(), ", attempt 2 of 6)") || calls.Load() != 2 {
 		t.Fatalf("%v, %d calls", err, calls.Load())
 	}
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "openai-chat: no answer for 100ms; retry 2 of 6 in ") {
+	if len(notes) != 1 || notes[0] != "openai-chat: no answer for 100ms; retry 2 of 6" {
 		t.Fatalf("%q", notes)
 	}
 }

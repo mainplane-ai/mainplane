@@ -1396,7 +1396,7 @@ func TestProviderGaveUp(t *testing.T) {
 	r := newRig(t)
 	p := r.h.Providers["fake"]
 	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
-		emit(statefile.Record{Header: statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}, Body: []byte("fake: no answer for 1m0s; retry 2 of 6 in 2s")})
+		emit(statefile.Record{Header: statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}, Body: []byte("fake: no answer for 1m0s; retry 2 of 6")})
 		return statefile.Header{}, errors.New("fake: no answer for 1m0s (gave up after 5m30s, attempt 5 of 6)")
 	}
 	r.h.Providers["fake"] = p

@@ -343,17 +343,17 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 		if attempt == retries || time.Since(start)+d > budget {
 			return statefile.Header{}, fmt.Errorf("%w (gave up after %s, attempt %d of %d)", err, time.Since(start).Round(time.Second), attempt+1, retries+1)
 		}
-		why := []rune(err.Error())
-		if len(why) > 100 {
-			why = append(why[:100], []rune("...")...)
-		}
-		note := statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}
-		emit(statefile.Record{Header: note, Body: fmt.Appendf(nil, "%s; retry %d of %d in %s", string(why), attempt+2, retries+1, d.Round(time.Second))})
 		select {
 		case <-time.After(d):
 		case <-ctx.Done():
 			return statefile.Header{}, ctx.Err()
 		}
+		why := []rune(err.Error())
+		if len(why) > 100 {
+			why = append(why[:100], []rune("...")...)
+		}
+		note := statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}
+		emit(statefile.Record{Header: note, Body: fmt.Appendf(nil, "%s; retry %d of %d", string(why), attempt+2, retries+1)})
 	}
 }
 
