@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mainplane-ai/mainplane/pkg/api"
 
@@ -23,6 +24,7 @@ type Pool struct {
 	mu      sync.Mutex
 	m       map[string]*Remote
 	refused map[string]api.Listed // admitted workers the last connection of which was refused
+	lost    map[string]time.Time  // when each worker not connected now last disconnected
 
 	smu     sync.Mutex                  // one Resend at a time, so an older one never lands last
 	desired func(string) worker.Desired // the drives of the worker by name
@@ -30,7 +32,7 @@ type Pool struct {
 }
 
 func NewPool(desired func(string) worker.Desired, key func(session string) string) *Pool {
-	return &Pool{m: map[string]*Remote{}, refused: map[string]api.Listed{}, desired: desired, key: key}
+	return &Pool{m: map[string]*Remote{}, refused: map[string]api.Listed{}, lost: map[string]time.Time{}, desired: desired, key: key}
 }
 
 // Resend sends each connected worker its drives when they changed: after
@@ -51,6 +53,7 @@ func (p *Pool) Add(r *Remote) {
 	p.mu.Lock()
 	p.m[r.Name] = r
 	delete(p.refused, r.Name)
+	delete(p.lost, r.Name)
 	p.mu.Unlock()
 }
 
@@ -71,6 +74,15 @@ func (p *Pool) Get(name string) (*Remote, bool) {
 	defer p.mu.Unlock()
 	r, ok := p.m[name]
 	return r, ok
+}
+
+// Lost is when the worker named name disconnected, if it did since the harness
+// started and has not connected again.
+func (p *Pool) Lost(name string) (time.Time, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, ok := p.lost[name]
+	return t, ok
 }
 
 // List is every connected worker and every refused one not connected now,
@@ -144,6 +156,7 @@ func (p *Pool) serve(conn net.Conn, node func(netip.Addr) (string, bool)) {
 	p.mu.Lock()
 	if p.m[r.Name] == r {
 		delete(p.m, r.Name)
+		p.lost[r.Name] = time.Now()
 		log.Printf("worker %s disconnected", r.Name)
 	}
 	p.mu.Unlock()

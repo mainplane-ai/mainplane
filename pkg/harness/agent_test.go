@@ -1412,3 +1412,20 @@ func TestProviderGaveUp(t *testing.T) {
 		t.Fatalf("%+v %q, %+v %q", note.Header, note.Body, last.Header, last.Body)
 	}
 }
+
+// A call to an offline worker says since when it is offline, when the harness
+// saw it disconnect, and only that it is not connected when it did not.
+func TestOfflineSince(t *testing.T) {
+	r := newRig(t)
+	conf := statefile.Conf{Workers: []statefile.Worker{{Name: "away"}}}
+	call := statefile.Record{Header: statefile.Header{Kind: statefile.Call, ID: "c1"}, Body: []byte(`{"name":"run","arguments":{"worker":"away","code":"ls"}}`)}
+	if got := string(r.h.execute(context.Background(), "s", conf, call).Body); got != "error: worker away is not connected" {
+		t.Fatalf("never connected: %q", got)
+	}
+	lost := time.Now().Add(-12 * time.Minute)
+	r.h.Workers.lost["away"] = lost
+	want := "error: worker away is not connected (offline since " + lost.UTC().Format(time.RFC3339) + ", 12m0s ago)"
+	if got := string(r.h.execute(context.Background(), "s", conf, call).Body); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
