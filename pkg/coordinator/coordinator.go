@@ -663,10 +663,11 @@ func tail(n *node) *tailcfg.Node {
 // find a direct path without the tunnel. Admin
 // runs on the harness's machine, so it has the relay at the harness's own
 // listener on loopback: no trip out to the front door and back, and the
-// relay holds while the tunnel is down.
+// relay holds while the tunnel is down. So has the harness's own node: its
+// relay is in this process, and a restarted harness is on it at once.
 func (c *Coordinator) relayMap(n *node) *tailcfg.DERPMap {
 	var nodes []*tailcfg.DERPNode
-	if n.Name == worker.Admin {
+	if n.Name == worker.Admin || n.Name == worker.Harness {
 		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.local.Addr().String(), DERPPort: int(c.local.Port()), STUNPort: -1})
 	} else if c.host != "" {
 		nodes = append(nodes, &tailcfg.DERPNode{Name: "harness", RegionID: region, HostName: c.host, DERPPort: 443, STUNPort: -1})
