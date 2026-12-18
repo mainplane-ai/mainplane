@@ -120,6 +120,11 @@ type Request struct {
 	Tools   []Tool
 	Context []statefile.Record // statefile.Build output
 	Params  map[string]json.RawMessage
+	// Delta, if set, gets each piece of reply text as it streams, never
+	// thinking or call arguments; the text record still comes whole. Once a
+	// piece is out the step is not retried, as once a block is out. claude-code
+	// gives none.
+	Delta func(text string)
 }
 
 // Cache is the step record's cache header, facts only. Marks are the ids of
@@ -168,7 +173,7 @@ type Envelope interface {
 	Accepts(typ string) bool
 	Owns(field string) bool
 	Compile(req Request) (body []byte, cache Cache, err error)
-	Stream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, error)
+	Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), delta func(string)) (statefile.Header, error)
 }
 
 // images are the types every envelope takes as an image block.
@@ -325,7 +330,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 			key, err = p.Token(ctx, stale)
 		}
 		if err == nil {
-			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit)
+			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit, req.Delta)
 		}
 		if err == nil {
 			return p.done(h, req.Model, body, c, sent)
@@ -372,9 +377,9 @@ func (p Provider) done(h statefile.Header, model string, body []byte, cache Cach
 // once is one HTTP attempt, or a Socket provider's over conn. emitted reports
 // whether any block reached emit. An idle timeout cancels the request, and its
 // cause is the error.
-func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string, body []byte, cache *Cache, emit func(statefile.Record)) (h statefile.Header, emitted bool, err error) {
+func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string, body []byte, cache *Cache, emit func(statefile.Record), delta func(string)) (h statefile.Header, emitted bool, err error) {
 	if p.Socket {
-		return p.socket(ctx, conn, url, session, key, body, emit)
+		return p.socket(ctx, conn, url, session, key, body, emit, delta)
 	}
 	name := p.Envelope.Name()
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -412,8 +417,22 @@ func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string
 		}
 		emit(r)
 	}
-	h, err = p.Envelope.Stream(rb, cache, tagged)
+	h, err = p.Envelope.Stream(rb, cache, tagged, pieces(delta, &emitted))
 	return h, emitted, err
+}
+
+// pieces is the delta a stream parser calls, nil for none: delta, and the
+// step is then emitted.
+func pieces(delta func(string), emitted *bool) func(string) {
+	if delta == nil {
+		return nil
+	}
+	return func(text string) {
+		if text != "" {
+			*emitted = true
+			delta(text)
+		}
+	}
 }
 
 // header sets the request's name, auth and session headers.

@@ -339,7 +339,7 @@ func gemCall(p gemPart, emit func(statefile.Record)) error {
 	return nil
 }
 
-func (gemini) Stream(resp io.Reader, _ *Cache, emit func(statefile.Record)) (statefile.Header, error) {
+func (gemini) Stream(resp io.Reader, _ *Cache, emit func(statefile.Record), delta func(string)) (statefile.Header, error) {
 	var usage statefile.Usage
 	var block gemBlock
 	var stop string
@@ -365,6 +365,9 @@ func (gemini) Stream(resp io.Reader, _ *Cache, emit func(statefile.Record)) (sta
 			for _, p := range cand.Content.Parts {
 				if err := block.add(p, emit); err != nil {
 					return err
+				}
+				if delta != nil && !p.Thought && p.FunctionCall == nil {
+					delta(p.Text)
 				}
 			}
 		}
