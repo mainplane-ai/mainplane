@@ -31,6 +31,7 @@ import (
 	"tailscale.com/ipn/ipnlocal"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/ipn/store"
+	"tailscale.com/net/netns"
 	"tailscale.com/net/tsdial"
 	"tailscale.com/net/tstun"
 	"tailscale.com/safesocket"
@@ -141,6 +142,11 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 			return false
 		}
 	})
+	// The TUN routes only Prefix, so no socket can loop back into it. Kept out
+	// of other VPNs (bound to the physical interface on Windows and macOS,
+	// marked past their routes on Linux), control and DERP could not reach a
+	// harness URL on the host's own tailnet.
+	netns.SetEnabled(false)
 	sys := tsd.NewSystem()
 	dialer := &tsdial.Dialer{Logf: logf}
 	dialer.SetBus(sys.Bus.Get())
