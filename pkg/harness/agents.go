@@ -39,7 +39,7 @@ const killTimeout = 5 * time.Second
 // model knows what ran and how to run more. The scans run at once, each
 // under agentsTimeout, and print in a fixed order.
 func (h *Harness) scan(ctx context.Context, id string, conf statefile.Conf) string {
-	var scans []func(context.Context) string
+	var scans []func(context.Context) part
 	seen := map[string]bool{}
 	for _, w := range conf.Workers {
 		r, ok := h.Workers.Get(w.Name)
@@ -49,14 +49,15 @@ func (h *Harness) scan(ctx context.Context, id string, conf statefile.Conf) stri
 		for _, d := range r.Drives() {
 			if !d.Serve && d.State == worker.Mounted && !seen[d.Name] {
 				seen[d.Name] = true
-				scans = append(scans, func(ctx context.Context) string { return h.drive(ctx, id, d.Name) })
+				scans = append(scans, func(ctx context.Context) part { return h.drive(ctx, id, d.Name) })
 			}
 		}
 	}
+	drives := len(scans)
 	for _, w := range conf.Workers {
-		scans = append(scans, func(ctx context.Context) string { return h.scratch(ctx, id, w.Name) })
+		scans = append(scans, func(ctx context.Context) part { return h.scratch(ctx, id, w.Name) })
 	}
-	out := make([]string, len(scans))
+	out := make([]part, len(scans))
 	var wg sync.WaitGroup
 	for i, scan := range scans {
 		wg.Go(func() {
@@ -72,17 +73,45 @@ func (h *Harness) scan(ctx context.Context, id string, conf statefile.Conf) stri
 			kill(ctx, s, id)
 		}
 	}
-	return "The following read and run calls were made automatically\n" + strings.Join(out, "")
+	dedupe(out[drives:], conf.Workers)
+	var b strings.Builder
+	b.WriteString("The following read and run calls were made automatically\n")
+	for _, s := range out {
+		b.WriteString(s.head + s.read + s.run)
+	}
+	return b.String()
+}
+
+// part is one scan's text: its head, the read of its root AGENTS.md, and
+// the rest.
+type part struct{ head, read, run string }
+
+// dedupe points a worker scratch AGENTS.md that matches an earlier worker's,
+// line endings aside, to that worker: users sync one file to all their
+// machines. out[i] is the scratch of workers[i].
+func dedupe(out []part, workers []statefile.Worker) {
+	first := map[string]string{}
+	for i, s := range out {
+		if s.read == "" || strings.HasPrefix(s.read, "error: ") {
+			continue
+		}
+		key := strings.ReplaceAll(s.read, "\r\n", "\n")
+		if w, ok := first[key]; ok {
+			out[i].read = "same as worker " + w + "\n"
+		} else {
+			first[key] = workers[i].Name
+		}
+	}
 }
 
 // scratch is the section of a worker's scratch, which only the worker knows.
-func (h *Harness) scratch(ctx context.Context, id, name string) string {
+func (h *Harness) scratch(ctx context.Context, id, name string) part {
 	if h.left(name) {
-		return fmt.Sprintf("\nworker %s, scratch: %s\n", name, goneWorker)
+		return part{head: fmt.Sprintf("\nworker %s, scratch: %s\n", name, goneWorker)}
 	}
 	r, ok := h.Workers.Get(name)
 	if !ok {
-		return fmt.Sprintf("\nworker %s, scratch: not connected\n", name)
+		return part{head: fmt.Sprintf("\nworker %s, scratch: not connected\n", name)}
 	}
 	return scan(ctx, r, id, fmt.Sprintf("worker %s, scratch %s", name, r.Scratch), r.Scratch, listing(r.Interps[0], r.Scratch))
 }
@@ -91,10 +120,10 @@ func (h *Harness) scratch(ctx context.Context, id, name string) string {
 // serving it. The listing runs from the drive's parent, so it prints paths
 // that start at the drive's name: a server keeps a drive in a directory of
 // that name.
-func (h *Harness) drive(ctx context.Context, id, name string) string {
+func (h *Harness) drive(ctx context.Context, id, name string) part {
 	s, root, ok := h.server(name)
 	if !ok {
-		return fmt.Sprintf("\ndrive %s: no connected worker serves it\n", name)
+		return part{head: fmt.Sprintf("\ndrive %s: no connected worker serves it\n", name)}
 	}
 	interp, dir := s.Interps[0], path.Dir(root)
 	code := fmt.Sprintf("(cd %s && %s)", quote(interp, dir), listing(interp, path.Base(root)))
@@ -106,21 +135,18 @@ func (h *Harness) drive(ctx context.Context, id, name string) string {
 
 // scan is one section: the read of root/AGENTS.md and the listing code,
 // both on r.
-func scan(ctx context.Context, r *Remote, id, head, root, code string) string {
-	var b strings.Builder
+func scan(ctx context.Context, r *Remote, id, head, root, code string) part {
 	file := root + "/AGENTS.md"
-	fmt.Fprintf(&b, "\n%s\nread %s\n", head, file)
 	rec, cut := call(ctx, r, id, "read", args{Path: file})
-	b.WriteString(text("read", args{Path: file}, rec, cut))
+	s := part{head: fmt.Sprintf("\n%s\nread %s\n", head, file), read: text("read", args{Path: file}, rec, cut)}
 	interp := r.Interps[0]
 	rec, cut = call(ctx, r, id, "run", args{Interpreter: interp, Code: code})
 	if rec.Exit == nil && interp == "pwsh" && slices.Contains(r.Interps, "powershell") && ctx.Err() == nil {
 		interp = "powershell" // stock Windows has no pwsh, and the listing is the same in both
 		rec, cut = call(ctx, r, id, "run", args{Interpreter: interp, Code: code})
 	}
-	fmt.Fprintf(&b, "run %s: %s\n", interp, code)
-	b.WriteString(text("run", args{}, rec, cut))
-	return b.String()
+	s.run = fmt.Sprintf("run %s: %s\n", interp, code) + text("run", args{}, rec, cut)
+	return s
 }
 
 // server is the connected worker serving the drive named name, and the path
