@@ -115,7 +115,7 @@ func hangUp(m node, conn net.Conn, done <-chan struct{}) {
 			return
 		}
 		if k := m.Keys(Harness); k != "" && k != keys {
-			log.Print("the harness started again: hanging up")
+			log.Print("the server started again: hanging up")
 			_ = conn.Close()
 			return
 		}
