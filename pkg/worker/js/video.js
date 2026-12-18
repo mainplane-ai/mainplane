@@ -80,32 +80,39 @@ export async function info(file) {
 
 export async function grid(file, { start = 0, end, fps = 1, width = 192, cols = 8, crop, out = path.join(here, "..", "video") } = {}) {
   file = path.resolve(file)
-  end ??= (await info(file)).duration
-  const n = Math.floor((end - start) * fps + 1e-6) || 1
+  const { duration } = await info(file)
+  end = Math.min(end ?? duration, duration)
+  if (!(end > start)) throw new Error(`video: no frames from ${start} to ${end} s; the video is ${duration} s`)
+  const n = Math.ceil((end - start) * fps - 1e-6)
   if (n > most) throw new Error(`video: ${n} frames requested; at most ${most}. Lower fps or shorten the range`)
   if (crop && !/^\d+:\d+:\d+:\d+$/.test(crop)) throw new Error(`video: crop is "w:h:x:y" in source pixels, not "${crop}"`)
   const t = `t+${start}`
   const vf = [
-    // One frame each 1/fps s, the first at start. The strip shows the pts of
-    // the frame itself, which can be up to a source frame later than the slot.
-    `select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,${1 / fps - 0.001})'`,
+    // The first frame in each 1/fps s slot from start, so spacing never
+    // drifts. The strip shows the frame's own time, which can be later than
+    // its slot's start; showinfo logs one line per frame, to count them.
+    `select='isnan(prev_selected_t)+gt(floor(t*${fps}+1e-6)\\,floor(prev_selected_t*${fps}+1e-6))'`,
+    "showinfo",
     ...(crop ? [`crop=${crop}`] : []),
     `scale=${width}:-2:flags=area`,
     "pad=iw:ih+13:0:13:white",
     `drawtext=fontfile=video.ttf:fontsize=11:x=2:y=1:text='%{eif\\:floor(${t})\\:d}.%{eif\\:mod(floor((${t})*100)\\,100)\\:d\\:2}s'`,
     `tile=${cols}x${Math.min(rows, Math.ceil(n / cols))}:padding=2:color=white`,
   ].join(",")
-  fs.mkdirSync(out, { recursive: true })
-  const name = path.join(path.resolve(out), `${path.parse(file).name}-${start}-${end}${crop ? "-" + crop.replaceAll(":", "_") : ""}-`)
-  const mine = (f) => f.length === path.basename(name).length + 6 && f.startsWith(path.basename(name)) && /\d\d\.jpg$/.test(f)
-  for (const f of fs.readdirSync(path.dirname(name)).filter(mine)) fs.rmSync(path.join(path.dirname(name), f))
-  const [code, err] = await run(["-loglevel", "error", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-q:v", "3", `${name}%02d.jpg`])
-  if (code) throw new Error(`video: ${err.trim().split("\n")[0]}`)
-  const images = fs.readdirSync(path.dirname(name)).filter(mine).sort().map((f) => path.join(path.dirname(name), f))
-  if (!images.length) throw new Error(`video: no frames from ${start} to ${end} s`)
+  // The name is the same for the same call only, so a call never removes
+  // the images of another.
+  const key = Bun.hash(JSON.stringify([file, start, end, fps, width, cols, crop])).toString(16).slice(0, 8)
+  const name = `${path.parse(file).name}-${start}-${end}-${key}-`, dir = path.resolve(out)
+  fs.mkdirSync(dir, { recursive: true })
+  const mine = () => fs.readdirSync(dir).filter((f) => f.startsWith(name) && /^\d\d\.jpg$/.test(f.slice(name.length))).sort()
+  for (const f of mine()) fs.rmSync(path.join(dir, f))
+  const [code, err] = await run(["-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-q:v", "3", path.join(dir, `${name}%02d.jpg`)])
+  if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
+  const frames = err.match(/\] n:\s*\d+ pts:/g)?.length ?? 0
+  if (!frames) throw new Error(`video: no frames from ${start} to ${end} s`)
   return [
-    `${n} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
+    `${frames} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
       "left to right, then top to bottom, continuing across images. The strip above each tile is the time of its frame.",
-    ...images,
+    ...mine().map((f) => path.join(dir, f)),
   ].join("\n")
 }
