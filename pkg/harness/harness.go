@@ -767,7 +767,11 @@ func (h *Harness) execute(ctx context.Context, id string, conf statefile.Conf, c
 	}
 	w, ok := h.Workers.Get(a.Worker)
 	if !ok {
-		return result(call.ID, "error: worker "+a.Worker+" is not connected")
+		msg := "error: worker " + a.Worker + " is not connected"
+		if t, ok := h.Workers.Lost(a.Worker); ok {
+			msg += fmt.Sprintf(" (offline since %s, %s ago)", t.UTC().Format(time.RFC3339), time.Since(t).Round(time.Second))
+		}
+		return result(call.ID, msg)
 	}
 	if c.Name == "run" && a.Background {
 		return h.job(ctx, id, call.ID, w, a)

@@ -531,7 +531,7 @@ func (h *Harness) Resume(ctx context.Context) error {
 		if e.Harness != "" && e.Harness != version.V {
 			update = fmt.Sprintf(" for the update %s -> %s", e.Harness, version.V)
 		}
-		tail := update + ". Steps and calls in flight were cut. Workers reconnect by themselves."
+		tail := update + ". Steps and calls in flight were cut."
 		if !strings.HasSuffix(e.Restart, tail) {
 			if err := h.note(h.session(id), id, system("harness", restarted+now.UTC().Format(time.RFC3339)+tail)); err != nil {
 				log.Printf("session %s: %v", id, err)
