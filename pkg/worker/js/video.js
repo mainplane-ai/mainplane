@@ -113,28 +113,27 @@ export async function grid(file, { start = 0, end, fps = 1, width = 192, cols = 
     "pad=iw:ih+13:0:13:white",
     `tile=${cols}x${r}:padding=2:color=white`,
   ].join(",")
-  const p = Bun.spawn([await ffmpeg(), "-nostdin", "-hide_banner", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
-    { stdin: "ignore", stdout: "pipe", stderr: "pipe" })
-  const [raw, err] = await Promise.all([new Response(p.stdout).arrayBuffer(), new Response(p.stderr).text()])
-  if (await p.exited) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
+  // ffmpeg has no drawtext without freetype and harfbuzz, so it writes each
+  // grid raw to a file, the strips are stamped here one grid at a time, and
+  // ffmpeg makes the JPEG from it. The name is the same for the same call only.
+  const key = Bun.hash(JSON.stringify([file, start, end, fps, width, cols, crop])).toString(16).slice(0, 8)
+  const dir = path.resolve(out), name = path.join(dir, `${path.parse(file).name}-${start}-${end}-${key}-`)
+  fs.mkdirSync(dir, { recursive: true })
+  const [code, err] = await run(["-y", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-f", "image2", "-c:v", "rawvideo", "-pix_fmt", "rgb24", `${name}%02d.rgb`])
+  if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
   const times = [...err.matchAll(/\] n:\s*\d+ pts:\s*\d+ pts_time:([\d.]+)/g)].map((m) => +m[1] + start)
   if (!times.length) throw new Error(`video: no frames from ${start} to ${end} s`)
   const [, w, h] = err.slice(err.indexOf("Output #0")).match(/rawvideo.*?, (\d+)x(\d+)/).map(Number)
-  const th = (h - 2 * (r - 1)) / r, tw = (w - 2 * (cols - 1)) / cols, size = w * h * 3
-  // ffmpeg has no drawtext without freetype and harfbuzz, so the strips are
-  // stamped here into the raw grid, and a second ffmpeg makes each JPEG.
-  // The name is the same for the same call only.
-  const key = Bun.hash(JSON.stringify([file, start, end, fps, width, cols, crop])).toString(16).slice(0, 8)
-  const name = `${path.parse(file).name}-${start}-${end}-${key}-`, dir = path.resolve(out)
-  fs.mkdirSync(dir, { recursive: true })
+  const th = (h - 2 * (r - 1)) / r, tw = (w - 2 * (cols - 1)) / cols
   const images = []
-  for (let k = 0; k * size < raw.byteLength; k++) {
-    const img = new Uint8Array(raw, k * size, size)
+  for (let k = 0; k < Math.ceil(times.length / (cols * r)); k++) {
+    const rgb = `${name}${String(k + 1).padStart(2, "0")}.rgb`, img = fs.readFileSync(rgb)
     times.slice(k * cols * r, (k + 1) * cols * r).forEach((t, i) => stamp(img, w, (i % cols) * (tw + 2) + 2, Math.floor(i / cols) * (th + 2) + 3, t.toFixed(2) + "s"))
-    const jpg = path.join(dir, `${name}${String(k + 1).padStart(2, "0")}.jpg`)
-    const e = Bun.spawn([await ffmpeg(), "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", "pipe:0", "-q:v", "3", "-frames:v", "1", jpg],
-      { stdin: img, stdout: "ignore", stderr: "pipe" })
-    if (await e.exited) throw new Error(`video: ${(await new Response(e.stderr).text()).trim()}`)
+    fs.writeFileSync(rgb, img)
+    const jpg = rgb.replace(/rgb$/, "jpg")
+    const [code, err] = await run(["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", rgb, "-q:v", "3", "-frames:v", "1", jpg])
+    fs.rmSync(rgb)
+    if (code) throw new Error(`video: ${err.trim()}`)
     images.push(jpg)
   }
   return [
