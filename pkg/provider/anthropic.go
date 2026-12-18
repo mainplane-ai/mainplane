@@ -297,7 +297,11 @@ func anthApply(raw json.RawMessage, to *statefile.Usage) error {
 	return nil
 }
 
-func (p *anthPart) add(d anthDelta) {
+// add appends a delta; delta, if set, gets reply text.
+func (p *anthPart) add(d anthDelta, delta func(string)) {
+	if delta != nil && d.Type == "text_delta" {
+		delta(d.Text)
+	}
 	p.Text += d.Text
 	p.Thinking += d.Thinking
 	p.Signature += d.Signature
@@ -366,10 +370,7 @@ func (anthropic) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record
 			if parts[e.Index] == nil || e.Delta == nil {
 				return fmt.Errorf("anthropic: delta without a started block: %.200s", data)
 			}
-			parts[e.Index].add(*e.Delta)
-			if delta != nil && e.Delta.Type == "text_delta" {
-				delta(e.Delta.Text)
-			}
+			parts[e.Index].add(*e.Delta, delta)
 		case "content_block_stop":
 			if parts[e.Index] == nil {
 				return fmt.Errorf("anthropic: stop without a started block: %.200s", data)
