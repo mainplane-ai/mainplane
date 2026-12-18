@@ -2,6 +2,8 @@ package provider
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"math/rand/v2"
@@ -34,5 +36,19 @@ func TestClaudeCodeImageUnder5MiB(t *testing.T) {
 	m := regexp.MustCompile(`"data":"([^"]*)"`).FindSubmatch(body)
 	if m == nil || len(m[1]) > 5<<20 {
 		t.Fatalf("image not sent under 5 MiB of base64: %v", m == nil)
+	}
+}
+
+// A call by any form of a tool's name is ours: claude has no tools of its own.
+func TestClaudeCodeToolNames(t *testing.T) {
+	for _, n := range []string{"mcp__mainplane__run", "mainplane__run", "run"} {
+		rec, ok, err := claudeBlock(json.RawMessage(fmt.Sprintf(`{"type":"tool_use","id":"t1","name":%q,"input":{}}`, n)))
+		var c Call
+		if err == nil {
+			err = json.Unmarshal(rec.Body, &c)
+		}
+		if err != nil || !ok || rec.Kind != statefile.Call || c.Name != "run" {
+			t.Fatalf("%s: ok %v, err %v, call %+v", n, ok, err, c)
+		}
 	}
 }
