@@ -65,7 +65,10 @@ func Ready() error {
 	}
 	h := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
 	var c [2]unix.CapUserData
-	if err := unix.Capget(&h, &c[0]); err != nil || c[0].Effective&(1<<unix.CAP_NET_ADMIN) == 0 {
+	if err := unix.Capget(&h, &c[0]); err != nil {
+		return fmt.Errorf("capget: %w", err)
+	}
+	if c[0].Effective&(1<<unix.CAP_NET_ADMIN) == 0 {
 		miss = append(miss, "CAP_NET_ADMIN")
 	}
 	if _, err := exec.LookPath("ip"); err != nil {
