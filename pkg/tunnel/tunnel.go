@@ -76,13 +76,13 @@ type credentials struct {
 // the tunnel, about 10 minutes after its last connection. It calls failed
 // with why a tunnel did not start, and tries again later.
 func Quick(ctx context.Context, dir, origin string, up func(url string), failed func(error)) error {
-	bin, conf, err := prepare(dir)
+	bin, conf, err := prepare(ctx, dir)
 	if err != nil {
 		return err
 	}
 	file := filepath.Join(dir, "tunnel.json")
 	for wait := restartWait; ; {
-		c, fresh, err := quick(file)
+		c, fresh, err := quick(ctx, file)
 		ok := false
 		if err == nil {
 			ok, err = named(ctx, c.Hostname, fresh)
@@ -116,7 +116,7 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 // ctx ends, and calls up with url each time cloudflared starts. The user
 // routes url to the tunnel and the tunnel to origin in Cloudflare.
 func Own(ctx context.Context, dir, url, token, origin string, up func(url string)) error {
-	bin, conf, err := prepare(dir)
+	bin, conf, err := prepare(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -132,8 +132,8 @@ func Own(ctx context.Context, dir, url, token, origin string, up func(url string
 // prepare fetches cloudflared into dir and writes its config there: bin and
 // conf. cloudflared also reads a config at its default paths, where a user's
 // own tunnel may route every host elsewhere. Its own file keeps that out.
-func prepare(dir string) (bin, conf string, err error) {
-	if bin, err = fetch(dir); err != nil {
+func prepare(ctx context.Context, dir string) (bin, conf string, err error) {
+	if bin, err = fetch(ctx, dir); err != nil {
 		return "", "", err
 	}
 	conf = filepath.Join(dir, "cloudflared.yml")
@@ -141,12 +141,21 @@ func prepare(dir string) (bin, conf string, err error) {
 }
 
 // run is cloudflared at bin carrying a tunnel to origin until it exits or
-// ctx ends, with env added and args after run.
+// ctx ends, with env added and args after run. It returns once cloudflared
+// has exited.
 func run(ctx context.Context, bin, conf, origin string, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, append([]string{"tunnel", "--config", conf, "--loglevel", "warn", "--url", origin, "run"}, args...)...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
+	// On Linux the kernel kills cloudflared when the thread that started it
+	// ends, so that thread stays this goroutine's until cloudflared exits.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	err := start(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil {
 		return fmt.Errorf("cloudflared: %w", err)
 	}
 	return errors.New("cloudflared exited")
@@ -235,7 +244,7 @@ func named(ctx context.Context, host string, fresh bool) (bool, error) {
 
 // quick is the tunnel saved in file, or a new one from Cloudflare, saved, and
 // whether it is new.
-func quick(file string) (credentials, bool, error) {
+func quick(ctx context.Context, file string) (credentials, bool, error) {
 	var c credentials
 	b, err := os.ReadFile(file)
 	if err == nil {
@@ -244,7 +253,12 @@ func quick(file string) (credentials, bool, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return c, false, err
 	}
-	resp, err := http.Post(quickAPI, "application/json", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, quickAPI, nil)
+	if err != nil {
+		return c, false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return c, false, err
 	}
@@ -270,7 +284,7 @@ func quick(file string) (credentials, bool, error) {
 
 // fetch is the path of this platform's cloudflared in dir, checked against
 // its sum at every start, and downloaded when it is missing or differs.
-func fetch(dir string) (string, error) {
+func fetch(ctx context.Context, dir string) (string, error) {
 	a, ok := assets[runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		return "", fmt.Errorf("no cloudflared for %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -287,7 +301,11 @@ func fetch(dir string) (string, error) {
 	}
 	url := releases + version + "/" + a[0]
 	log.Printf("tunnel: downloading %s", url)
-	resp, err := http.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err
 	}
