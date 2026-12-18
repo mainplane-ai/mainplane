@@ -953,10 +953,10 @@ func checks(r *harness.Remote, goos string) {
 	out, err = js(fmt.Sprintf("const cdp = await import(%q); return typeof cdp.connect", scratch+"/js/cdp.js"))
 	check(goos, "js: cdp.js imports", err == nil && out == "function", fmt.Sprint(out, err))
 	out, err = js(fmt.Sprintf(`const video = await import(%q), tiny = %q
-const p = Bun.spawnSync([await video.ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=3", "-pix_fmt", "yuv420p", tiny])
+const p = Bun.spawnSync([await video.ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=3", "-c:v", "mjpeg", tiny])
 if (p.exitCode) throw new Error(p.stderr.toString())
 const [head, ...images] = (await video.grid(tiny)).split("\n")
-return head.split(",")[0] + ", " + images.length + " image of " + (await import("node:fs")).statSync(images[0]).size + " bytes"`, scratch+"/js/video.js", scratch+"/e2e-video.mp4"))
+return head.split(",")[0] + ", " + images.length + " image of " + (await import("node:fs")).statSync(images[0]).size + " bytes"`, scratch+"/js/video.js", scratch+"/e2e-video.mov"))
 	check(goos, "js: video.js makes a grid of a tiny mp4", err == nil && strings.HasPrefix(out, "3 frames at 1 fps from 0 to 3 s, 1 image of ") && !strings.HasSuffix(out, " 0 bytes"), fmt.Sprint(out, err))
 	if goos != "windows" {
 		bun := path.Join(scratch, "js", "bun")
