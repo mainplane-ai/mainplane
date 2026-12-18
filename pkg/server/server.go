@@ -359,17 +359,21 @@ func Harness(ctx context.Context, path string) error {
 	}
 	// for Reached, which a service's log does not reach
 	failed := func(err error) { _ = os.WriteFile(filepath.Join(dir, tunnelFailed), []byte(err.Error()), 0o600) }
+	tunneled := make(chan struct{})
 	go func() {
+		defer close(tunneled)
 		err := reached(ctx, c, dir, up, failed)
 		if ctx.Err() == nil {
 			failed(err)
 		}
 		errs <- err
 	}()
-	if err := <-errs; ctx.Err() == nil {
-		return err
+	if err = <-errs; ctx.Err() != nil {
+		err = nil
 	}
-	return nil
+	cancel()
+	<-tunneled // so cloudflared has exited, not left running
+	return err
 }
 
 // way is why c gives the harness no one way in, if it does not.
