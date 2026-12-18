@@ -111,20 +111,10 @@ func isText(typ string) bool {
 	return typ == "" || strings.HasPrefix(mt, "text/") || mt == "application/json"
 }
 
-// media is a body that is not text, as its type and size.
+// media is a body that is not text, as its type. The TUI never fetches it.
 func media(r statefile.Record) string {
 	mt, _, _ := mime.ParseMediaType(r.Type)
-	return mt + " · " + size(len(r.Body))
-}
-
-func size(n int) string {
-	switch {
-	case n < 1000:
-		return fmt.Sprintf("%d B", n)
-	case n < 1000*1000:
-		return fmt.Sprintf("%d KB", n/1000)
-	}
-	return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	return mt
 }
 
 func dur(d time.Duration) string {

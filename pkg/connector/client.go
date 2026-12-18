@@ -391,9 +391,14 @@ func (c *Client) post(ctx context.Context, path, text string, files []string, ou
 	return c.Call(ctx, "POST", path, mw.FormDataContentType(), &b, out)
 }
 
-// Records is the file after record n; with wait, a long poll.
-func (c *Client) Records(ctx context.Context, id string, after int, wait string) ([]statefile.Record, error) {
-	resp, err := c.Do(ctx, "GET", api.Path(api.SessionRecordsPath, id)+"?after="+strconv.Itoa(after)+"&wait="+wait, "", nil)
+// Records is the file after record n; with wait, a long poll. With text, a
+// body that is not text or JSON comes empty.
+func (c *Client) Records(ctx context.Context, id string, after int, wait string, text bool) ([]statefile.Record, error) {
+	q := "?after=" + strconv.Itoa(after) + "&wait=" + wait
+	if text {
+		q += "&bodies=text"
+	}
+	resp, err := c.Do(ctx, "GET", api.Path(api.SessionRecordsPath, id)+q, "", nil)
 	if err != nil {
 		return nil, err
 	}

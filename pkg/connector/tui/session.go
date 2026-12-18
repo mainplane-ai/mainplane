@@ -380,7 +380,7 @@ func (s *session) follow(a *App) {
 		failed := "" // the line of the last poll error, shown until a poll succeeds
 		for s.ctx.Err() == nil {
 			ctx, cancel := context.WithTimeout(s.ctx, pollWait+callTime)
-			recs, err := s.c.Records(ctx, id, after, wait)
+			recs, err := s.c.Records(ctx, id, after, wait, true)
 			var info api.Info
 			if err == nil {
 				info, err = s.c.Info(ctx, id)
