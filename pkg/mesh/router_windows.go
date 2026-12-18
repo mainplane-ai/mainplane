@@ -35,6 +35,9 @@ func init() {
 	tun.WintunStaticRequestedGUID = &guid
 }
 
+// Ready has nothing to check.
+func Ready() error { return nil }
+
 // alone has nothing to check: a second worker's adapter of the same GUID
 // fails as one that exists.
 func alone() error { return nil }
