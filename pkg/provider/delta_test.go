@@ -43,7 +43,8 @@ func frame(typ, payload string) []byte {
 }
 
 // Every stream parser passes reply text to delta piece by piece, and no
-// thinking or call arguments; the text record is the pieces joined.
+// thinking or call arguments; the text record is the pieces joined. Only the
+// Responses stream calls Created, at response.created.
 func TestDelta(t *testing.T) {
 	bed := bytes.Join([][]byte{
 		frame("contentBlockDelta", `{"contentBlockIndex":0,"delta":{"reasoningContent":{"text":"hmm"}}}`),
@@ -62,6 +63,7 @@ func TestDelta(t *testing.T) {
 		body string
 	}{
 		"openai": {openai{}, sse(
+			`{"type":"response.created","response":{"id":"r"}}`,
 			`{"type":"response.reasoning_summary_text.delta","delta":"hmm"}`,
 			`{"type":"response.output_text.delta","delta":"Hel"}`,
 			`{"type":"response.output_text.delta","delta":"lo"}`,
@@ -101,34 +103,39 @@ func TestDelta(t *testing.T) {
 		var got []string
 		var text string
 		var emitted bool
+		created := 0
 		_, err := c.e.Stream(strings.NewReader(c.body), &Cache{}, func(r statefile.Record) {
 			if r.Kind == statefile.Text {
 				text += string(r.Body)
 			}
-		}, pieces(func(s string) { got = append(got, s) }, &emitted))
+		}, Live{Delta: func(s string) { got = append(got, s) }, Created: func() { created++ }}.pieces(&emitted))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if strings.Join(got, "|") != "Hel|lo" || text != "Hello" || !emitted {
 			t.Errorf("%s: pieces %q, text %q", name, got, text)
 		}
+		if want := map[bool]int{true: 1}[name == "openai"]; created != want {
+			t.Errorf("%s: created %d times, want %d", name, created, want)
+		}
 	}
 }
 
-// A step with Delta set streams the pieces; one that fails after a piece
+// A step with Delta and Created set streams the pieces; one that fails after a piece
 // is not retried, since the caller has shown that text.
 func TestDeltaStep(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		_, _ = w.Write([]byte(sse(`{"type":"response.output_text.delta","delta":"Hi"}`)))
+		_, _ = w.Write([]byte(sse(`{"type":"response.created","response":{"id":"r"}}`, `{"type":"response.output_text.delta","delta":"Hi"}`)))
 	}))
 	defer srv.Close()
 	p := OpenAI(srv.URL, "k")
 	p.Socket = false
 	var got []string
-	_, err := p.Step(context.Background(), &Conn{}, Request{Model: "m", Context: []statefile.Record{{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain"}, Body: []byte("hi")}}, Delta: func(s string) { got = append(got, s) }}, func(statefile.Record) {})
-	if err == nil || calls != 1 || strings.Join(got, "") != "Hi" {
-		t.Fatalf("err %v, calls %d, pieces %q", err, calls, got)
+	created := 0
+	_, err := p.Step(context.Background(), &Conn{}, Request{Model: "m", Context: []statefile.Record{{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain"}, Body: []byte("hi")}}, Delta: func(s string) { got = append(got, s) }, Created: func() { created++ }}, func(statefile.Record) {})
+	if err == nil || calls != 1 || strings.Join(got, "") != "Hi" || created != 1 {
+		t.Fatalf("err %v, calls %d, pieces %q, created %d", err, calls, got, created)
 	}
 }

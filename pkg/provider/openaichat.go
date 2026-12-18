@@ -381,7 +381,7 @@ type chatCallDelta struct {
 // Stream accumulates reasoning, text and tool call deltas by index and emits
 // them when the stream ends, in that order: Chat Completions marks no block
 // boundaries.
-func (e openaiChat) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), delta func(string)) (statefile.Header, error) {
+func (e openaiChat) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
 	var reasoning, text strings.Builder
 	var details []*detail
 	var calls []*chatToolCall
@@ -426,8 +426,8 @@ func (e openaiChat) Stream(resp io.Reader, cache *Cache, emit func(statefile.Rec
 		}
 		reasoning.WriteString(d.Content.thinking)
 		text.WriteString(d.Content.text)
-		if delta != nil {
-			delta(d.Content.text)
+		if live.Delta != nil {
+			live.Delta(d.Content.text)
 		}
 		if calls, err = addCalls(calls, d.ToolCalls); err != nil {
 			return fmt.Errorf("%w: %.200s", err, data)

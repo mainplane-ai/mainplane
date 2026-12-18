@@ -53,7 +53,7 @@ func (c *Conn) Close() {
 // socket is one attempt over the session's socket, the WebSocket twin of once.
 // A continuation that fails is not httpError, so it is retried, whole, on a
 // new socket: the server may have dropped the response it chained from.
-func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string, body []byte, emit func(statefile.Record), delta func(string)) (h statefile.Header, emitted bool, err error) {
+func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string, body []byte, emit func(statefile.Record), live Live) (h statefile.Header, emitted bool, err error) {
 	defer func() {
 		if err != nil {
 			c.Close()
@@ -117,7 +117,7 @@ func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string,
 		out = append(out, r)
 		emit(r)
 	}
-	s := respStream{delta: pieces(delta, &emitted)}
+	s := respStream{live: live.pieces(&emitted)}
 	for w := wait(url); !s.done; w = idle {
 		if err := c.read(ctx, name, w, chained, &s, tagged); err != nil {
 			return s.header(), emitted, err

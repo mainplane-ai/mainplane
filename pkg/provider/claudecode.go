@@ -476,7 +476,7 @@ type ccEvent struct {
 // Stream reads claude's stream-json: an assistant event per finished block,
 // then the result with the request's usage. Blocks are kept as claude gave
 // them.
-func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), _ func(string)) (statefile.Header, error) {
+func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), _ Live) (statefile.Header, error) {
 	h, _, err := claudeStream(resp, cache, emit)
 	return h, err
 }
