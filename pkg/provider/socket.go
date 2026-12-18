@@ -118,8 +118,8 @@ func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string,
 		emit(r)
 	}
 	var s respStream
-	for !s.done {
-		if err := c.read(ctx, name, chained, &s, tagged); err != nil {
+	for w := wait(url); !s.done; w = idle {
+		if err := c.read(ctx, name, w, chained, &s, tagged); err != nil {
 			return s.header(), emitted, err
 		}
 	}
@@ -141,7 +141,7 @@ func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string,
 // dial opens the socket with the headers a request over HTTP has. A refused
 // upgrade is httpError, so a 401 is not retried and a 429 or 5xx is.
 func (c *Conn) dial(ctx context.Context, name, url string, header http.Header) error {
-	ctx, cancel := context.WithTimeout(ctx, idle)
+	ctx, cancel := context.WithTimeout(ctx, wait(url))
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
@@ -156,15 +156,15 @@ func (c *Conn) dial(ctx context.Context, name, url string, header http.Header) e
 	return nil
 }
 
-// read takes one event. idle bounds the wait for it. An error event with a
+// read takes one event. wait bounds the wait for it. An error event with a
 // status is httpError, as the same refusal over HTTP would be, unless it
 // answers a continuation.
-func (c *Conn) read(ctx context.Context, name string, chained bool, s *respStream, emit func(statefile.Record)) error {
-	ctx, cancel := context.WithTimeout(ctx, idle)
+func (c *Conn) read(ctx context.Context, name string, wait time.Duration, chained bool, s *respStream, emit func(statefile.Record)) error {
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	_, data, err := c.ws.Read(ctx)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: no event for %s", name, idle)
+		return fmt.Errorf("%s: no event for %s", name, wait)
 	}
 	if err != nil {
 		return err
