@@ -591,7 +591,7 @@ func (s *session) saveLog(a *App) {
 		path, err := func() (string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), callTime)
 			defer cancel()
-			recs, err := s.c.Records(ctx, id, 0, "")
+			recs, err := s.c.Records(ctx, id, 0, "", true)
 			if err != nil {
 				return "", err
 			}

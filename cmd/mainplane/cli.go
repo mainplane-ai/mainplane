@@ -476,7 +476,7 @@ func (c client) post(id, text string, files []string) int {
 
 // records is the file after record n; with wait, a long poll.
 func (c client) records(id string, after int, wait string) []statefile.Record {
-	recs, err := c.Records(context.Background(), id, after, wait)
+	recs, err := c.Records(context.Background(), id, after, wait, false)
 	if err != nil {
 		die(err)
 	}
