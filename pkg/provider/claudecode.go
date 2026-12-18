@@ -68,9 +68,10 @@ var claudeIntegrity = map[string]string{
 }
 
 // claude names an MCP tool mcp__<server>__<tool>. The model at times drops
-// the mcp__ and calls <server>__<tool>. claude answers such a call "no such
-// tool" itself, without the hook, and stops at --max-turns. The call is still
-// ours, and resuming at its turn leaves claude's answer out.
+// the mcp__, or both prefixes, and calls <server>__<tool> or <tool>. claude
+// answers such a call "no such tool" itself, without the hook, and stops at
+// --max-turns. claude has no tools of its own (--tools ""), so the call is
+// still ours, and resuming at its turn leaves claude's answer out.
 const (
 	claudeMCP    = "mcp__"
 	claudeServer = "mainplane__"
@@ -594,10 +595,7 @@ func claudeBlock(raw json.RawMessage) (statefile.Record, bool, error) {
 	case "thinking", "redacted_thinking":
 		return statefile.Record{Header: statefile.Header{Kind: statefile.Thinking, Type: "application/json", Provider: "claude-code"}, Body: raw}, true, nil
 	case "tool_use":
-		name, ok := strings.CutPrefix(strings.TrimPrefix(b.Name, claudeMCP), claudeServer)
-		if !ok {
-			return statefile.Record{}, false, fmt.Errorf("claude-code: claude called its own tool %q", b.Name)
-		}
+		name := strings.TrimPrefix(strings.TrimPrefix(b.Name, claudeMCP), claudeServer)
 		r, err := callRecord(b.ID, name, string(b.Input))
 		return r, err == nil, err
 	}
