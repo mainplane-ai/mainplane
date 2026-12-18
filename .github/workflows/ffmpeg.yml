@@ -1,0 +1,55 @@
+name: ffmpeg
+# Builds the ffmpeg of tools/ffmpeg for every target when its script changes,
+# then runs each binary on a runner of its own OS and arch.
+on:
+  pull_request:
+    paths: ["tools/ffmpeg/**", ".github/workflows/ffmpeg.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        target: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64, windows-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y --no-install-recommends make meson nasm ninja-build pkg-config
+      - run: tools/ffmpeg/build.sh ${{ matrix.target }} ffmpeg-${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffmpeg-${{ matrix.target }}
+  # What video.js asks of it: an mjpeg .mov from testsrc, then a raw tiled
+  # grid of the selected frames.
+  test:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-x64, runner: macos-15-intel }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: windows-x64, runner: windows-2025 }
+          - { target: windows-arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ffmpeg-${{ matrix.target }}
+      - run: |
+          chmod +x ffmpeg-${{ matrix.target }}
+          f=./ffmpeg-${{ matrix.target }}
+          [[ ${{ matrix.target }} = windows-* ]] && mv $f $f.exe && f=$f.exe
+          $f -hide_banner -version | sed -n 1p
+          $f -nostdin -y -loglevel error -f lavfi -i testsrc=size=160x120:rate=10:duration=3 -c:v mjpeg t.mov
+          $f -nostdin -y -loglevel error -i t.mov -vf "select='not(mod(n\,10))',showinfo,scale=80:-2:flags=area,pad=iw:ih+13:0:13:white,tile=3x1" \
+            -fps_mode vfr -f image2 -c:v rawvideo -pix_fmt rgb24 g%02d.rgb
+          [ "$(wc -c < g01.rgb)" = 52560 ]
+          $f -nostdin -y -loglevel error -f rawvideo -pix_fmt rgb24 -s 240x73 -i g01.rgb -frames:v 1 -update 1 g.jpg
+          ls -l t.mov g01.rgb g.jpg
