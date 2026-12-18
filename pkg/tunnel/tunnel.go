@@ -27,7 +27,7 @@ import (
 const (
 	// version is the cloudflared release every harness runs. A bump is a PR
 	// that changes it and every sum in assets.
-	version  = "2026.9.3"
+	version  = "2026.12.2"
 	releases = "https://github.com/cloudflare/cloudflared/releases/download/"
 	quickAPI = "https://api.trycloudflare.com/tunnel"
 	dohAPI   = "https://cloudflare-dns.com/dns-query?type=A&name="
@@ -53,12 +53,12 @@ const (
 // .tgz it is the sum of the file in it. Cloudflare ships no Windows arm64
 // build; the amd64 one runs there under emulation.
 var assets = map[string][2]string{
-	"linux/amd64":   {"cloudflared-linux-amd64", "77e26d8d900e0b8469f416239d14b5f296525fdf79fee6f511ef55609e3fbac2"},
-	"linux/arm64":   {"cloudflared-linux-arm64", "aaeb2d7d0da3614634c7e03ab13487a1522c2e79165ed2929cfe23d5e95b326d"},
-	"darwin/amd64":  {"cloudflared-darwin-amd64.tgz", "ab588b3b4db9cdb4476c30a3db2a72635b1d8327d44741fee6799a0f37b0ec07"},
-	"darwin/arm64":  {"cloudflared-darwin-arm64.tgz", "5472c1a01c84bc31b3021056a73b4e5774ddddefc572124ea8fdf6c340639f32"},
-	"windows/amd64": {"cloudflared-windows-amd64.exe", "f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2"},
-	"windows/arm64": {"cloudflared-windows-amd64.exe", "f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2"},
+	"linux/amd64":   {"cloudflared-linux-amd64", "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"},
+	"linux/arm64":   {"cloudflared-linux-arm64", "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"},
+	"darwin/amd64":  {"cloudflared-darwin-amd64.tgz", "9baf2bba0c2d8e7cf4e78e7a452cd69a045d4c02d4b46e2267d2bb8e5230bbe7"},
+	"darwin/arm64":  {"cloudflared-darwin-arm64.tgz", "fc141a98e7ea45a691b9c5b72fde614b1e5f17bf4ae3e499084a8da6d6595082"},
+	"windows/amd64": {"cloudflared-windows-amd64.exe", "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"},
+	"windows/arm64": {"cloudflared-windows-amd64.exe", "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"},
 }
 
 // credentials is a quick tunnel as cloudflared reads it from a credentials
