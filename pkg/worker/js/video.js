@@ -12,6 +12,7 @@
 // 8), up to 6 rows per image. It returns a line that says the layout, then
 // the image paths, in out (default <scratch>/video).
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { inflateRawSync } from "node:zlib"
 
@@ -114,31 +115,36 @@ export async function grid(file, { start = 0, end, fps = 1, width = 192, cols = 
     `tile=${cols}x${r}:padding=2:color=white`,
   ].join(",")
   // ffmpeg has no drawtext without freetype and harfbuzz, so it writes each
-  // grid raw to a file, the strips are stamped here one grid at a time, and
-  // ffmpeg makes the JPEG from it. The name is the same for the same call only.
+  // grid raw to a file of this call's own, the strips are stamped here one
+  // grid at a time, and ffmpeg makes the JPEG from it. The JPEG name is the
+  // same for the same call only.
   const key = Bun.hash(JSON.stringify([file, start, end, fps, width, cols, crop])).toString(16).slice(0, 8)
   const dir = path.resolve(out), name = path.join(dir, `${path.parse(file).name}-${start}-${end}-${key}-`)
   fs.mkdirSync(dir, { recursive: true })
-  const [code, err] = await run(["-y", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-f", "image2", "-c:v", "rawvideo", "-pix_fmt", "rgb24", `${name}%02d.rgb`])
-  if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
-  const times = [...err.matchAll(/\] n:\s*\d+ pts:\s*\d+ pts_time:([\d.]+)/g)].map((m) => +m[1] + start)
-  if (!times.length) throw new Error(`video: no frames from ${start} to ${end} s`)
-  const [, w, h] = err.slice(err.indexOf("Output #0")).match(/rawvideo.*?, (\d+)x(\d+)/).map(Number)
-  const th = (h - 2 * (r - 1)) / r, tw = (w - 2 * (cols - 1)) / cols
-  const images = []
-  for (let k = 0; k < Math.ceil(times.length / (cols * r)); k++) {
-    const rgb = `${name}${String(k + 1).padStart(2, "0")}.rgb`, img = fs.readFileSync(rgb)
-    times.slice(k * cols * r, (k + 1) * cols * r).forEach((t, i) => stamp(img, w, (i % cols) * (tw + 2) + 2, Math.floor(i / cols) * (th + 2) + 3, t.toFixed(2) + "s"))
-    fs.writeFileSync(rgb, img)
-    const jpg = rgb.replace(/rgb$/, "jpg")
-    const [code, err] = await run(["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", rgb, "-q:v", "3", "-frames:v", "1", jpg])
-    fs.rmSync(rgb)
-    if (code) throw new Error(`video: ${err.trim()}`)
-    images.push(jpg)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "video-"))
+  try {
+    const [code, err] = await run(["-y", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-f", "image2", "-c:v", "rawvideo", "-pix_fmt", "rgb24", path.join(tmp, "%02d.rgb")])
+    if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
+    const times = [...err.matchAll(/\] n:\s*\d+ pts:\s*\d+ pts_time:([\d.]+)/g)].map((m) => +m[1] + start)
+    if (!times.length) throw new Error(`video: no frames from ${start} to ${end} s`)
+    const [, w, h] = err.slice(err.indexOf("Output #0")).match(/rawvideo.*?, (\d+)x(\d+)/).map(Number)
+    const th = (h - 2 * (r - 1)) / r, tw = (w - 2 * (cols - 1)) / cols
+    const images = []
+    for (let k = 0; k < Math.ceil(times.length / (cols * r)); k++) {
+      const rgb = path.join(tmp, `${String(k + 1).padStart(2, "0")}.rgb`), img = fs.readFileSync(rgb)
+      times.slice(k * cols * r, (k + 1) * cols * r).forEach((t, i) => stamp(img, w, (i % cols) * (tw + 2) + 2, Math.floor(i / cols) * (th + 2) + 3, t.toFixed(2) + "s"))
+      fs.writeFileSync(rgb, img)
+      const jpg = `${name}${String(k + 1).padStart(2, "0")}.jpg`
+      const [code, err] = await run(["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", rgb, "-q:v", "3", "-frames:v", "1", "-update", "1", jpg])
+      if (code) throw new Error(`video: ${err.trim()}`)
+      images.push(jpg)
+    }
+    return [
+      `${times.length} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
+        "left to right, then top to bottom, continuing across images. The strip above each tile is the time of its frame.",
+      ...images,
+    ].join("\n")
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
   }
-  return [
-    `${times.length} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
-      "left to right, then top to bottom, continuing across images. The strip above each tile is the time of its frame.",
-    ...images,
-  ].join("\n")
 }
