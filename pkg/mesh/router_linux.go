@@ -55,6 +55,28 @@ func Addr() (netip.Addr, error) {
 	return netip.Addr{}, errors.New("no address on the mesh yet")
 }
 
+// Ready fails at once, naming all that is missing, on a machine the mesh
+// cannot come up on, as a container by default: the TUN device, the right to
+// make it and the ip command that addresses and routes it.
+func Ready() error {
+	var miss []string
+	if _, err := os.Stat("/dev/net/tun"); err != nil {
+		miss = append(miss, "/dev/net/tun")
+	}
+	h := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var c [2]unix.CapUserData
+	if err := unix.Capget(&h, &c[0]); err != nil || c[0].Effective&(1<<unix.CAP_NET_ADMIN) == 0 {
+		miss = append(miss, "CAP_NET_ADMIN")
+	}
+	if _, err := exec.LookPath("ip"); err != nil {
+		miss = append(miss, "ip (iproute2)")
+	}
+	if len(miss) > 0 {
+		return fmt.Errorf("the worker needs %s", strings.Join(miss, ", "))
+	}
+	return nil
+}
+
 // alone has nothing to check: a second worker's TUN of the same name fails
 // as busy.
 func alone() error { return nil }

@@ -34,6 +34,9 @@ func add(tun string, a netip.Prefix) error {
 	return nil
 }
 
+// Ready has nothing to check.
+func Ready() error { return nil }
+
 // alone fails while another worker's utun holds the route to the mesh.
 func alone() error {
 	p := Prefix.String()

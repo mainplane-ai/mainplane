@@ -207,6 +207,11 @@ func work(install bool, args []string) {
 	if fi, err := os.Stat("/run/systemd/system"); install && runtime.GOOS == "linux" && (err != nil || !fi.IsDir()) {
 		log.Fatalf("mainplane install needs systemd to run the worker at every boot, and this machine has none.\nUse: mainplane worker %s   (keep it running with your own supervisor)", strings.Join(args, " "))
 	}
+	if !install {
+		if err := mesh.Ready(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	token, op := "", (*user.User)(nil)
 	var err error
 	switch len(args) {
