@@ -545,7 +545,7 @@ func TestOrchestrateAndMessage(t *testing.T) {
 	r.until(func() bool { return slices.Contains(r.vias(a.ID), "app:orchestrate") })
 	r.settled(a.ID)
 	r.want(204, key, "POST", "/apps/message", `{"to":"`+n+`","text":"more"}`)
-	r.until(func() bool { return len(r.vias(n)) == 2 })
+	r.until(func() bool { return len(r.vias(a.ID)) == 2 }) // the parent is told after the stop shows
 	r.settled(n)
 	r.settled(a.ID)
 	if got := r.vias(a.ID); !slices.Equal(got, []string{"app:orchestrate", "app:orchestrate"}) { // at each stop, and nothing for the silent child
