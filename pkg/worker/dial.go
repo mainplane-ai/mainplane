@@ -58,7 +58,7 @@ func dial(m *mesh.Mesh, l Local, ds *drives) {
 			if conn, err = d.Dial("tcp", at); err == nil {
 				log.Printf("connected to the server at %s as %s", at, l.Name)
 				start, done := time.Now(), make(chan struct{})
-				go hangUpOnMove(m, conn, done)
+				go hangUp(m, conn, done)
 				err = Serve(conn, l, ds)
 				close(done)
 				_ = conn.Close()
@@ -86,20 +86,36 @@ func dial(m *mesh.Mesh, l Local, ds *drives) {
 	}
 }
 
-// hangUpOnMove closes conn once this node's address is no longer the one
-// conn is from, until done. A harness that lost this node registers it again
-// at a new address, and Linux and macOS keep a connection from the old one
-// open for minutes: its keepalives go nowhere and no reset comes back.
-func hangUpOnMove(m *mesh.Mesh, conn net.Conn, done <-chan struct{}) {
+// node is what hangUp reads of the mesh.
+type node interface {
+	Self() netip.Addr
+	Keys(name string) string
+	Changed() <-chan struct{}
+}
+
+// hangUp closes conn once a map says the harness's node started again or
+// this node's address is no longer the one conn is from, until done. A
+// harness that stops sends no FIN, and its successor's reset comes only with
+// a keepalive, seconds later. A harness that lost this node registers it
+// again at a new address, and Linux and macOS keep a connection from the old
+// one open for minutes: its keepalives go nowhere and no reset comes back.
+func hangUp(m node, conn net.Conn, done <-chan struct{}) {
 	from := conn.LocalAddr().(*net.TCPAddr).AddrPort().Addr()
+	changed, keys := m.Changed(), m.Keys(Harness)
 	for {
 		select {
 		case <-done:
 			return
-		case <-time.After(keepAlive):
+		case <-changed:
 		}
+		changed = m.Changed()
 		if a := m.Self(); a.IsValid() && a != from {
 			log.Printf("this node moved from %s to %s: hanging up", from, a)
+			_ = conn.Close()
+			return
+		}
+		if k := m.Keys(Harness); k != "" && k != keys {
+			log.Print("the server started again: hanging up")
 			_ = conn.Close()
 			return
 		}

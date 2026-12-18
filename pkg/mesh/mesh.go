@@ -80,6 +80,7 @@ type Mesh struct {
 	harness string       // the key of the harness this node follows
 	router  *osRouter
 	report  atomic.Pointer[func() string]
+	changed atomic.Pointer[chan struct{}] // closed at the next change to the map
 }
 
 // Report adds what f says to the end of mainplane status.
@@ -181,6 +182,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 	log.Printf("mesh: %s up, port %d", tun, port)
 	ctx, unwatch := context.WithCancel(context.Background())
 	m := &Mesh{lb: lb, health: sys.HealthTracker.Get(), unwatch: unwatch, watched: make(chan struct{}), follows: make(chan struct{}), removed: make(chan struct{}), harness: harness, router: rt}
+	m.change()
 	go func() {
 		defer close(m.watched)
 		// Any change may be to a name: the block is made again from the
@@ -194,6 +196,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 			if err := hosts(lb.NetMapWithPeers()); err != nil {
 				log.Printf("mesh: hosts: %v", err)
 			}
+			m.change()
 			return true
 		})
 		if removed {
@@ -244,14 +247,40 @@ func (m *Mesh) Self() netip.Addr {
 // Peer is the address of the peer named name in the last map, which stays
 // while the coordinator is out of reach.
 func (m *Mesh) Peer(name string) (netip.Addr, bool) {
+	if p, ok := m.peer(name); ok {
+		return p.Addresses().At(0).Addr(), true
+	}
+	return netip.Addr{}, false
+}
+
+// Keys are the node and disco keys of the peer named name in the last map,
+// or "" for none. The disco key is new each time the peer's process starts.
+func (m *Mesh) Keys(name string) string {
+	if p, ok := m.peer(name); ok {
+		return p.Key().String() + " " + p.DiscoKey().String()
+	}
+	return ""
+}
+
+func (m *Mesh) peer(name string) (tailcfg.NodeView, bool) {
 	if nm := m.lb.NetMapWithPeers(); nm != nil {
 		for _, p := range nm.Peers {
 			if p.Name() == name && p.Addresses().Len() > 0 {
-				return p.Addresses().At(0).Addr(), true
+				return p, true
 			}
 		}
 	}
-	return netip.Addr{}, false
+	return tailcfg.NodeView{}, false
+}
+
+// Changed is closed at the next change to the map.
+func (m *Mesh) Changed() <-chan struct{} { return *m.changed.Load() }
+
+func (m *Mesh) change() {
+	ch := make(chan struct{})
+	if old := m.changed.Swap(&ch); old != nil {
+		close(*old)
+	}
 }
 
 // Close leaves the mesh: the status socket, the hosts block go, the router
