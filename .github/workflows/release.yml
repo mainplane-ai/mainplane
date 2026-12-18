@@ -267,8 +267,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: tools/ffmpeg
+      # The release job's tag checks, without its full clone: the API compare
+      # of main with the tag's commit says "behind" or "identical" for an ancestor.
       - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG is not vX.Y.Z"; exit 1; }
+          s=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [[ $s = behind || $s = identical ]] || { echo "tag $TAG is not on main ($s)"; exit 1; }
           code=$(curl -sS -o /dev/null -w '%{http_code}' -I "https://dl.mainplane.ai/ffmpeg/$(cat tools/ffmpeg/VERSION)/SHA256SUMS")
           case $code in 200) echo missing=false ;; 404) echo missing=true ;; *) echo "dl.mainplane.ai answered $code"; exit 1 ;; esac >> "$GITHUB_OUTPUT"
   ffmpeg-build:
