@@ -44,7 +44,7 @@ var interps = map[string]interp{
 
 // bashWrap evals the code as one quoted word with stdin from /dev/null. eval
 // runs it command by command in the shell, as if it came on stdin, and a
-// syntax error fails the run with 2 rather than end the shell.
+// syntax error fails the run rather than end the shell.
 func bashWrap(code string) string {
 	return "eval '" + strings.ReplaceAll(code, "'", `'\''`) + "' </dev/null"
 }
