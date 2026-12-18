@@ -12,6 +12,7 @@
 // 8), up to 6 rows per image. It returns a line that says the layout, then
 // the image paths, in out (default <scratch>/video).
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { inflateRawSync } from "node:zlib"
 
@@ -62,10 +63,9 @@ function unzip(zip, want) {
   throw new Error("video: no ffmpeg in the wheel")
 }
 
-// run is ffmpeg's exit code and stderr. Its cwd is here, so the font is a
-// plain relative name in a filter, with no drive letter to escape.
+// run is ffmpeg's exit code and stderr.
 async function run(args) {
-  const p = Bun.spawn([await ffmpeg(), "-nostdin", "-hide_banner", ...args], { cwd: here, stdin: "ignore", stdout: "ignore", stderr: "pipe" })
+  const p = Bun.spawn([await ffmpeg(), "-nostdin", "-hide_banner", ...args], { stdin: "ignore", stdout: "ignore", stderr: "pipe" })
   const err = await new Response(p.stderr).text()
   return [await p.exited, err]
 }
@@ -75,7 +75,24 @@ export async function info(file) {
   const [, err] = await run(["-i", file])
   const d = err.match(/Duration: (\d+):(\d+):([\d.]+)/), v = err.match(/Video: .*?, (\d+)x(\d+).*?, ([\d.]+) (?:fps|tbr)/)
   if (!d || !v) throw new Error(`video: ${file}: ${err.trim().split("\n").at(-1)}`)
-  return { duration: +d[1] * 3600 + +d[2] * 60 + +d[3], width: +v[1], height: +v[2], fps: +v[3], audio: /Stream #.*: Audio:/.test(err) }
+  return { duration: Math.round((+d[1] * 3600 + +d[2] * 60 + +d[3]) * 1000) / 1000, width: +v[1], height: +v[2], fps: +v[3], audio: /Stream #.*: Audio:/.test(err) }
+}
+
+// A 5x7 font for the strip, drawn bold: each row is 5 bits, top row first.
+const font = {
+  0: [14, 17, 19, 21, 25, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 2, 4, 8, 31], 3: [31, 2, 4, 2, 1, 17, 14],
+  4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [6, 8, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 8, 8, 8],
+  8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 2, 12], ".": [0, 0, 0, 0, 0, 12, 12], s: [0, 0, 15, 16, 14, 1, 30],
+}
+
+// stamp writes text in black at x, y into an rgb24 image w px wide.
+function stamp(img, w, x, y, text) {
+  for (const ch of text) {
+    font[ch].forEach((row, r) => {
+      for (let c = 0; c < 6; c++) if (((row << 1) | row) & (32 >> c)) img.fill(0, ((y + r) * w + x + c) * 3, ((y + r) * w + x + c) * 3 + 3)
+    })
+    x += 7
+  }
 }
 
 export async function grid(file, { start = 0, end, fps = 1, width = 192, cols = 8, crop, out = path.join(here, "..", "video") } = {}) {
@@ -86,33 +103,48 @@ export async function grid(file, { start = 0, end, fps = 1, width = 192, cols = 
   const n = Math.ceil((end - start) * fps - 1e-6)
   if (n > most) throw new Error(`video: ${n} frames requested; at most ${most}. Lower fps or shorten the range`)
   if (crop && !/^\d+:\d+:\d+:\d+$/.test(crop)) throw new Error(`video: crop is "w:h:x:y" in source pixels, not "${crop}"`)
-  const t = `t+${start}`
+  const r = Math.min(rows, Math.ceil(n / cols))
   const vf = [
     // The first frame in each 1/fps s slot from start, so spacing never
-    // drifts. The strip shows the frame's own time, which can be later than
-    // its slot's start; showinfo logs one line per frame, to count them.
+    // drifts. showinfo logs each frame's own time, which goes in its strip.
     `select='isnan(prev_selected_t)+gt(floor(t*${fps}+1e-6)\\,floor(prev_selected_t*${fps}+1e-6))'`,
     "showinfo",
     ...(crop ? [`crop=${crop}`] : []),
     `scale=${width}:-2:flags=area`,
     "pad=iw:ih+13:0:13:white",
-    `drawtext=fontfile=video.ttf:fontsize=11:x=2:y=1:text='%{eif\\:floor(${t})\\:d}.%{eif\\:mod(floor((${t})*100)\\,100)\\:d\\:2}s'`,
-    `tile=${cols}x${Math.min(rows, Math.ceil(n / cols))}:padding=2:color=white`,
+    `tile=${cols}x${r}:padding=2:color=white`,
   ].join(",")
-  // The name is the same for the same call only, so a call never removes
-  // the images of another.
+  // ffmpeg has no drawtext without freetype and harfbuzz, so it writes each
+  // grid raw to a file of this call's own, the strips are stamped here one
+  // grid at a time, and ffmpeg makes the JPEG from it. The JPEG name is the
+  // same for the same call only.
   const key = Bun.hash(JSON.stringify([file, start, end, fps, width, cols, crop])).toString(16).slice(0, 8)
-  const name = `${path.parse(file).name}-${start}-${end}-${key}-`, dir = path.resolve(out)
+  const dir = path.resolve(out), name = path.join(dir, `${path.parse(file).name}-${start}-${end}-${key}-`)
   fs.mkdirSync(dir, { recursive: true })
-  const mine = () => fs.readdirSync(dir).filter((f) => f.startsWith(name) && /^\d\d\.jpg$/.test(f.slice(name.length))).sort()
-  for (const f of mine()) fs.rmSync(path.join(dir, f))
-  const [code, err] = await run(["-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-q:v", "3", path.join(dir, `${name}%02d.jpg`)])
-  if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
-  const frames = err.match(/\] n:\s*\d+ pts:/g)?.length ?? 0
-  if (!frames) throw new Error(`video: no frames from ${start} to ${end} s`)
-  return [
-    `${frames} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
-      "left to right, then top to bottom, continuing across images. The strip above each tile is the time of its frame.",
-    ...mine().map((f) => path.join(dir, f)),
-  ].join("\n")
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "video-"))
+  try {
+    const [code, err] = await run(["-y", "-ss", `${start}`, "-t", `${end - start}`, "-i", file, "-vf", vf, "-fps_mode", "vfr", "-f", "image2", "-c:v", "rawvideo", "-pix_fmt", "rgb24", path.join(tmp, "%02d.rgb")])
+    if (code) throw new Error(`video: ${err.trim().split("\n").at(-1)}`)
+    const times = [...err.matchAll(/\] n:\s*\d+ pts:\s*\d+ pts_time:([\d.]+)/g)].map((m) => +m[1] + start)
+    if (!times.length) throw new Error(`video: no frames from ${start} to ${end} s`)
+    const [, w, h] = err.slice(err.indexOf("Output #0")).match(/rawvideo.*?, (\d+)x(\d+)/).map(Number)
+    const th = (h - 2 * (r - 1)) / r, tw = (w - 2 * (cols - 1)) / cols
+    const images = []
+    for (let k = 0; k < Math.ceil(times.length / (cols * r)); k++) {
+      const rgb = path.join(tmp, `${String(k + 1).padStart(2, "0")}.rgb`), img = fs.readFileSync(rgb)
+      times.slice(k * cols * r, (k + 1) * cols * r).forEach((t, i) => stamp(img, w, (i % cols) * (tw + 2) + 2, Math.floor(i / cols) * (th + 2) + 3, t.toFixed(2) + "s"))
+      fs.writeFileSync(rgb, img)
+      const jpg = `${name}${String(k + 1).padStart(2, "0")}.jpg`
+      const [code, err] = await run(["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", rgb, "-q:v", "3", "-frames:v", "1", "-update", "1", jpg])
+      if (code) throw new Error(`video: ${err.trim()}`)
+      images.push(jpg)
+    }
+    return [
+      `${times.length} frames at ${fps} fps from ${start} to ${end} s, ${cols} columns, up to ${cols * rows} tiles per image, ` +
+        "left to right, then top to bottom, continuing across images. The strip above each tile is the time of its frame.",
+      ...images,
+    ].join("\n")
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
 }
