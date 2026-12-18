@@ -520,6 +520,15 @@ func Ending(chain []statefile.Record) string {
 	return "an error: " + why
 }
 
+// stepOf is the step a streamed record belongs to: a provider's note of a
+// failed attempt is no block of it.
+func stepOf(r statefile.Record, step string) string {
+	if r.Kind == statefile.System {
+		return ""
+	}
+	return step
+}
+
 // step is one provider call: blocks as they stream, the step record, then a
 // result for every call. A stop cancels ctx: the stream ends without a step
 // record, every call not yet answered gets a stopped result, and the last
@@ -550,7 +559,7 @@ func (h *Harness) step(ctx context.Context, s *session, id string, conf statefil
 	var appendErr error
 	req := provider.Request{Model: model, Key: chain[0].ID, Tools: Tools(conf.Tools, conf.Input), Context: records, Params: conf.Params}
 	hdr, err := p.Step(ctx, &s.conn, req, func(r statefile.Record) {
-		r.Step = stepID
+		r.Step = stepOf(r, stepID)
 		if r.ID == "" {
 			r.ID = statefile.NewID()
 		}

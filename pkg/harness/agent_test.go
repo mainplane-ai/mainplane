@@ -1389,3 +1389,26 @@ func TestConnectHelloTimeout(t *testing.T) {
 		t.Fatalf("err %v, want a deadline", err)
 	}
 }
+
+// A provider that gives up ends the step with an error record after its notes
+// of the attempts tried again, which belong to no step.
+func TestProviderGaveUp(t *testing.T) {
+	r := newRig(t)
+	p := r.h.Providers["fake"]
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+		emit(statefile.Record{Header: statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}, Body: []byte("fake: no answer for 1m0s; retry 2 of 6")})
+		return statefile.Header{}, errors.New("fake: no answer for 1m0s (gave up after 5m30s, attempt 5 of 6)")
+	}
+	r.h.Providers["fake"] = p
+	a := r.create(api.AgentCreate{Config: r.conf(100_000, 0, "w1")}, "web")
+	if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
+		t.Fatal(err)
+	}
+	s := r.sessions(a.ID)[0]
+	r.until(func() bool { c := r.chain(s); return c[len(c)-1].Kind == statefile.Error })
+	c := r.chain(s)
+	note, last := c[len(c)-2], c[len(c)-1]
+	if note.Kind != statefile.System || note.Source != "provider" || note.Step != "" || !strings.HasSuffix(string(last.Body), "(gave up after 5m30s, attempt 5 of 6)") {
+		t.Fatalf("%+v %q, %+v %q", note.Header, note.Body, last.Header, last.Body)
+	}
+}

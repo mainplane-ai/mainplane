@@ -198,18 +198,43 @@ type Provider struct {
 // Retry numbers are opencode's. A failure before the first block is out is
 // retried: 429, 5xx, a network error, or a stream that errors before emitting.
 // After a block is out the harness holds partial state, so that is terminal.
+// No attempt starts once budget has passed since the first, so a provider that
+// takes requests and never answers fails the step in minutes, not the half
+// hour six silent attempts take. A streaming attempt is never cut. A
+// Retry-After is waited up to afterCap.
 const (
 	retries   = 5
 	retryBase = 2 * time.Second // doubles per attempt, plus up to 25% jitter
 	retryCap  = 30 * time.Second
+	afterCap  = 60 * time.Second
 )
+
+var budget = 5 * time.Minute // a var for tests
 
 // idle bounds the wait for response headers and then the gap between body
 // bytes, which a silent connection otherwise holds forever. 300 s is
 // opencode's header and chunk timeout, pi's, and codex's per event: a
 // reasoning model can think that long before it sends a byte. It counts bytes,
 // not events, so bedrock's binary frames are bounded too.
-const idle = 300 * time.Second
+var idle = 300 * time.Second // a var for tests
+
+// answer bounds the wait for response headers, or a socket's first event, at
+// the hosts in quick. They send them before the model reads or thinks:
+// 0.4-1.3 s with maximum effort and 4.2 s for 225k uncached prompt tokens,
+// measured 2026-12-18. Gemini sends its headers only after it thinks (190 s
+// measured), and a local server may only after it reads the prompt, so any
+// other host waits idle.
+const answer = 60 * time.Second
+
+var quick = []string{"api.anthropic.com", "api.openai.com"}
+
+// wait is the header wait for url.
+func wait(url string) time.Duration {
+	if u, err := neturl.Parse(url); err == nil && slices.Contains(quick, u.Hostname()) {
+		return answer
+	}
+	return idle
+}
 
 // httpError is a non-200 response. After is the Retry-After header, 0 if none.
 type httpError struct {
@@ -247,7 +272,7 @@ func unauthorized(err error) bool {
 func backoff(attempt int, err error) time.Duration {
 	var he *httpError
 	if errors.As(err, &he) && he.after > 0 {
-		return he.after
+		return min(he.after, afterCap)
 	}
 	d := retryBase << attempt
 	return min(d+time.Duration(rand.Int64N(int64(d/4))), retryCap)
@@ -264,7 +289,8 @@ func retryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-// Step is one LLM call. Blocks are emitted as they complete; the returned
+// Step is one LLM call. Blocks are emitted as they complete, and a system
+// note for each failed attempt that is tried again; the returned
 // header is the step record minus kind, id, and upto. conn is the session's,
 // which a Socket provider steps over.
 func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(statefile.Record)) (statefile.Header, error) {
@@ -288,6 +314,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 		return statefile.Header{}, fmt.Errorf("bad url %q", url) // configuration, not transient: checked before the retry loop
 	}
 	key, stale := p.Key, ""
+	start := time.Now()
 	for attempt := 0; ; attempt++ {
 		sent := time.Now().UTC().Truncate(time.Millisecond)
 		c := cache
@@ -309,14 +336,24 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 			stale = key
 			continue
 		}
-		if emitted || attempt == retries || !transient(err) {
+		if emitted || !transient(err) {
 			return statefile.Header{}, err
 		}
+		d := backoff(attempt, err)
+		if attempt == retries || time.Since(start)+d > budget {
+			return statefile.Header{}, fmt.Errorf("%w (gave up after %s, attempt %d of %d)", err, time.Since(start).Round(time.Second), attempt+1, retries+1)
+		}
 		select {
-		case <-time.After(backoff(attempt, err)):
+		case <-time.After(d):
 		case <-ctx.Done():
 			return statefile.Header{}, ctx.Err()
 		}
+		why := []rune(err.Error())
+		if len(why) > 100 {
+			why = append(why[:100], []rune("...")...)
+		}
+		note := statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}
+		emit(statefile.Record{Header: note, Body: fmt.Appendf(nil, "%s; retry %d of %d", string(why), attempt+2, retries+1)})
 	}
 }
 
@@ -342,8 +379,9 @@ func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string
 	name := p.Envelope.Name()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timer := time.AfterFunc(idle, func() { cancel(fmt.Errorf("%s: no bytes for %s", name, idle)) })
-	defer timer.Stop()
+	w := wait(url)
+	timer := time.AfterFunc(w, func() { cancel(fmt.Errorf("%s: no answer for %s", name, w)) })
+	defer func() { timer.Stop() }()
 	defer func() {
 		if cause := context.Cause(ctx); err != nil && cause != nil {
 			err = cause
@@ -360,7 +398,8 @@ func (p Provider) once(ctx context.Context, conn *Conn, url, session, key string
 		return h, false, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	timer.Reset(idle)
+	timer.Stop()
+	timer = time.AfterFunc(idle, func() { cancel(fmt.Errorf("%s: no bytes for %s", name, idle)) })
 	rb := idleReader{resp.Body, timer}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(rb, 4096))
