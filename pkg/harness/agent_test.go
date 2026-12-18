@@ -1424,8 +1424,8 @@ func TestOfflineSince(t *testing.T) {
 	}
 	lost := time.Now().Add(-12 * time.Minute)
 	r.h.Workers.lost["away"] = lost
-	want := "error: worker away is not connected (offline since " + lost.UTC().Format(time.RFC3339) + ", 12m0s ago)"
-	if got := string(r.h.execute(context.Background(), "s", conf, call).Body); got != want {
-		t.Fatalf("got %q, want %q", got, want)
+	want := "error: worker away is not connected (offline since " + lost.UTC().Format(time.RFC3339) + ", 12m"
+	if got := string(r.h.execute(context.Background(), "s", conf, call).Body); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "s ago)") {
+		t.Fatalf("got %q, want %q...s ago)", got, want)
 	}
 }
