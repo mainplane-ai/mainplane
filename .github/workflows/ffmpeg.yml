@@ -26,6 +26,7 @@ jobs:
   test:
     needs: build
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { target: linux-x64, runner: ubuntu-24.04 }
@@ -50,6 +51,6 @@ jobs:
           $f -nostdin -y -loglevel error -f lavfi -i testsrc=size=160x120:rate=10:duration=3 -c:v mjpeg t.mov
           $f -nostdin -y -loglevel error -i t.mov -vf "select='not(mod(n\,10))',showinfo,scale=80:-2:flags=area,pad=iw:ih+13:0:13:white,tile=3x1" \
             -fps_mode vfr -f image2 -c:v rawvideo -pix_fmt rgb24 g%02d.rgb
-          [ "$(wc -c < g01.rgb)" = 52560 ]
+          [ $(wc -c < g01.rgb) -eq 52560 ] # macOS wc pads with spaces
           $f -nostdin -y -loglevel error -f rawvideo -pix_fmt rgb24 -s 240x73 -i g01.rgb -frames:v 1 -update 1 g.jpg
           ls -l t.mov g01.rgb g.jpg
