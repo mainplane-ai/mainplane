@@ -1,7 +1,9 @@
 name: ffmpeg
 # Builds the ffmpeg of tools/ffmpeg for every target when its script changes,
-# then runs each binary on a runner of its own OS and arch.
+# then runs each binary on a runner of its own OS and arch. The release
+# workflow calls it for a tools/ffmpeg/VERSION that dl.mainplane.ai lacks.
 on:
+  workflow_call:
   pull_request:
     paths: ["tools/ffmpeg/**", ".github/workflows/ffmpeg.yml"]
   workflow_dispatch:

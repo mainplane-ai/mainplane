@@ -253,3 +253,120 @@ jobs:
           cp SHA256SUMS install/pypi/mainplane/
           (cd install/npm && npm version --no-git-tag-version "${TAG#v}" && { npm view "mainplane@${TAG#v}" version >/dev/null 2>&1 || npm publish --provenance --access public; })
           (cd install/pypi && sed -i "s/^version = \"0.0.0\"/version = \"${TAG#v}\"/" pyproject.toml && uv build && uv publish --trusted-publishing always --check-url https://pypi.org/simple/)
+  # Our LGPL ffmpeg for video.js (tools/ffmpeg) at dl.mainplane.ai/ffmpeg/<VERSION>/.
+  # A version is published once, by the first stable tag that finds it missing;
+  # every other tag runs only this check. The release jobs need none of these,
+  # so an ffmpeg failure never holds a release back: rerun the failed jobs.
+  # A change to build.sh bumps tools/ffmpeg/VERSION.
+  ffmpeg-check:
+    if: ${{ !contains(github.ref_name, '-rc.') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ffmpeg
+      # The release job's tag checks, without its full clone: the API compare
+      # of main with the tag's commit says "behind" or "identical" for an ancestor.
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG is not vX.Y.Z"; exit 1; }
+          s=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [[ $s = behind || $s = identical ]] || { echo "tag $TAG is not on main ($s)"; exit 1; }
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -I "https://dl.mainplane.ai/ffmpeg/$(cat tools/ffmpeg/VERSION)/SHA256SUMS")
+          case $code in 200) echo missing=false ;; 404) echo missing=true ;; *) echo "dl.mainplane.ai answered $code"; exit 1 ;; esac >> "$GITHUB_OUTPUT"
+  ffmpeg-build:
+    needs: ffmpeg-check
+    if: ${{ needs.ffmpeg-check.outputs.missing == 'true' }}
+    uses: ./.github/workflows/ffmpeg.yml
+  # Signed as the release binaries are, gzipped, and uploaded with the ffmpeg
+  # and dav1d tarballs, build.sh and the LGPL text: the complete source. The
+  # files are never replaced; SHA256SUMS goes last and marks it complete. A
+  # run that fails after the first upload leaves the version unusable: bump
+  # VERSION and publish again, since signing again changes the bytes.
+  ffmpeg-publish:
+    needs: ffmpeg-build
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: ffmpeg-*
+          merge-multiple: true
+          path: ff
+      - name: codesign and notarize macOS binaries
+        env:
+          PEM: ${{ secrets.MACOS_DEVELOPER_ID_PEM }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          NOTARY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
+          SIGNER_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/rcodesign.tgz" https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          echo "$SIGNER_SHA256  $RUNNER_TEMP/rcodesign.tgz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/rcodesign.tgz" -C "$RUNNER_TEMP" --strip-components=1
+          printf '%s\n' "$PEM" > "$RUNNER_TEMP/macos.pem"
+          printf '%s\n' "$NOTARY_P8" > "$RUNNER_TEMP/notary.p8"
+          for f in ff/ffmpeg-darwin-*; do
+            "$RUNNER_TEMP/rcodesign" sign --pem-file "$RUNNER_TEMP/macos.pem" --binary-identifier ai.mainplane.ffmpeg --code-signature-flags runtime "$f"
+          done
+          "$RUNNER_TEMP/rcodesign" encode-app-store-connect-api-key -o "$RUNNER_TEMP/notary.json" "$NOTARY_ISSUER" "$NOTARY_KEY_ID" "$RUNNER_TEMP/notary.p8"
+          zip -qj "$RUNNER_TEMP/darwin.zip" ff/ffmpeg-darwin-*
+          "$RUNNER_TEMP/rcodesign" notary-submit --api-key-file "$RUNNER_TEMP/notary.json" --wait --max-wait-seconds 3600 "$RUNNER_TEMP/darwin.zip"
+          rm -f "$RUNNER_TEMP/macos.pem" "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/notary.json" "$RUNNER_TEMP/darwin.zip"
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.EV_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.EV_AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Authenticode sign Windows binaries
+        env:
+          JSIGN_SHA256: 7b4a01ba81e9ee866f09a5e45d40c928707eb5286f4e20d4042c67a141ae5e62
+          CHAIN: ${{ vars.EV_CERT_CHAIN_PEM }}
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/jsign.deb" https://github.com/ebourg/jsign/releases/download/7.5/jsign_7.5_all.deb
+          echo "$JSIGN_SHA256  $RUNNER_TEMP/jsign.deb" | sha256sum -c
+          sudo apt-get update -qq && sudo apt-get install -y -qq "$RUNNER_TEMP/jsign.deb" osslsigncode
+          for f in ff/ffmpeg-windows-*; do mv "$f" "$f.exe"; done
+          printf '%s\n' "$CHAIN" > "$RUNNER_TEMP/chain.pem"
+          TOKEN=$(az account get-access-token --resource https://vault.azure.net --query accessToken -o tsv)
+          echo "::add-mask::$TOKEN"
+          export TOKEN
+          jsign --storetype AZUREKEYVAULT --keystore mainplane-ev-kv --storepass env:TOKEN \
+            --alias mainplane-ev-codesign-2026b --certfile "$RUNNER_TEMP/chain.pem" \
+            --tsaurl http://ts.ssl.com --tsmode RFC3161 ff/ffmpeg-windows-*.exe
+          for f in ff/ffmpeg-windows-*.exe; do osslsigncode verify -in "$f"; done
+      - name: gzip, sources, SHA256SUMS
+        run: |
+          eval "$(grep -E '^(FFMPEG|DAV1D)(_SHA)?=' tools/ffmpeg/build.sh)"
+          mkdir out
+          for f in ff/*; do gzip -9nc "$f" > "out/${f#ff/}.gz"; done
+          curl -fsSLo "out/${FFMPEG##*/}" "$FFMPEG"
+          curl -fsSLo "out/${DAV1D##*/}" "$DAV1D"
+          (cd out && sha256sum -c --quiet <<< "$FFMPEG_SHA  ${FFMPEG##*/}"$'\n'"$DAV1D_SHA  ${DAV1D##*/}")
+          tar -xOf "out/${FFMPEG##*/}" --wildcards '*/COPYING.LGPLv2.1' > out/LICENSE.txt
+          cp tools/ffmpeg/build.sh out/
+          (cd out && sha256sum * > "$RUNNER_TEMP/SHA256SUMS")
+          mv "$RUNNER_TEMP/SHA256SUMS" out/
+          cat out/SHA256SUMS
+      - name: upload to R2
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          id=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/tokens/verify" | jq -r .result.id)
+          secret=$(printf %s "$TOKEN" | sha256sum | cut -d' ' -f1)
+          echo "::add-mask::$secret"
+          v=$(cat tools/ffmpeg/VERSION)
+          for f in $(ls out | grep -vx SHA256SUMS) SHA256SUMS; do
+            ct=application/octet-stream
+            case $f in *.sh | *.txt | SHA256SUMS) ct="text/plain; charset=utf-8" ;; esac
+            curl -fsS --aws-sigv4 aws:amz:auto:s3 --user "$id:$secret" -H "Content-Type: $ct" -H "If-None-Match: *" -T "out/$f" "https://$ACCOUNT.r2.cloudflarestorage.com/$BUCKET/ffmpeg/$v/$f"
+          done
