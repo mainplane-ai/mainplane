@@ -1,13 +1,16 @@
 #!/bin/bash
 # build.sh <os>-<arch> <out>: the minimal LGPL ffmpeg that video.js runs,
 # cross-built on linux x64 with zig as the C toolchain. os: linux darwin
-# windows, arch: x64 arm64. Needs curl make meson ninja nasm pkg-config python3.
+# windows, arch: x64 arm64. Needs curl make ninja nasm pkg-config python3.
 # This script with the sources below is the complete corresponding source of
 # every published binary.
 set -euo pipefail
 
 ZIG=https://files.pythonhosted.org/packages/py3/z/ziglang/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
 ZIG_SHA=ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54
+# Older meson, as in Ubuntu 24.04, does not know zig's linker.
+MESON=https://files.pythonhosted.org/packages/py3/m/meson/meson-1.12.1-py3-none-any.whl
+MESON_SHA=930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02
 FFMPEG=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 FFMPEG_SHA=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 DAV1D=https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
@@ -32,9 +35,12 @@ fetch() {
   echo "$2  $3" | sha256sum -c --quiet
 }
 fetch $ZIG $ZIG_SHA zig.whl
+fetch $MESON $MESON_SHA meson.whl
 fetch $FFMPEG $FFMPEG_SHA ffmpeg.tar.xz
 fetch $DAV1D $DAV1D_SHA dav1d.tar.xz
-python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall("zig")' zig.whl
+unzip() { python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' $1.whl $1; }
+unzip zig
+unzip meson
 chmod +x zig/ziglang/zig
 mkdir ffmpeg dav1d bin prefix
 tar -xf ffmpeg.tar.xz -C ffmpeg --strip-components 1
@@ -77,7 +83,8 @@ cpu_family = '$cpu'
 cpu = '$cpu'
 endian = 'little'
 EOF
-meson setup dav1d/build dav1d --cross-file cross.txt --prefix=$w/prefix --libdir=lib --default-library=static --buildtype=release \
+export PYTHONPATH=$w/meson
+python3 -m mesonbuild.mesonmain setup dav1d/build dav1d --cross-file cross.txt --prefix=$w/prefix --libdir=lib --default-library=static --buildtype=release \
   -Denable_tools=false -Denable_tests=false -Denable_examples=false
 ninja -C dav1d/build install
 
