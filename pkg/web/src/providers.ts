@@ -10,7 +10,7 @@ import addressMotion from "./signin-chatgpt.svg"
 type Info = { name: string; shape: string; url: string; context_limit?: number }
 type Cat = { name: string; shape: string; url?: string; session?: string }
 type Offer = { id: string; name: string; section: string; sign_in?: boolean; keyed: Record<string, Cat> }
-type Login = { state: string; error?: string; text: string; url: string; paste?: boolean }
+type Login = { state: string; error?: string; text: string; url: string; code?: string; paste?: boolean }
 // Connected is a provider as the list shows it: a catalog one (its group once), or the user's own server.
 type Connected = { name: string; offer?: Offer; names: string[]; info: Info }
 
@@ -117,6 +117,7 @@ export function providersPanel(host?: Host): HTMLElement {
 
   // signin runs a subscription's sign-in: open the vendor's page, then paste back what it ends on.
   // The words tell what each kind of ending looks like: a code on the vendor's page, or a page that does not load.
+  // A device sign-in (no paste) shows its code to confirm there and ends by itself.
   const signin = (o: Offer) => {
     const [id, p] = Object.entries(o.keyed)[0]
     const status = h("p", { className: "note" }, "Starting the sign-in...")
@@ -156,6 +157,13 @@ export function providersPanel(host?: Host): HTMLElement {
       if (st.state !== "pending") return end(st)
       const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
       const vendor = o.name.split(" ")[0]
+      if (!st.paste) {
+        Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
+        go.hidden = true
+        steps.replaceChildren(h("li", null, "Open " + vendor + " below and sign in."), h("li", null, "Confirm the code ", h("b", null, st.code ?? ""), ". This page goes on by itself."))
+        status.textContent = ""
+        return void watch()
+      }
       // The steps come first, so they are read before the person leaves for the vendor's site.
       Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
       motion.innerHTML = loopback ? addressMotion : codeMotion
