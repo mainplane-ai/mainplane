@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -120,20 +121,24 @@ func (h *Harness) Post(ctx context.Context, id, via, key string, parts []Part) (
 // of the same message follow leaves them all for one turn.
 func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, kick bool) (int, error) {
 	s := h.session(id)
+	kind, source := statefile.Message, ""
 	n, err := func() (int, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		_, live := h.Holder(id) // under the lock a rollover's continue note takes, after it moves the agent
+		quiet := !live && !Person(via)
 		var done, n int
-		if key != "" {
+		if key != "" || quiet {
 			chain, err := h.Sessions.Load(id)
 			if err != nil {
 				return 0, err
 			}
-			for _, r := range chain {
-				if r.Kind == statefile.Message && r.IdempotencyKey == key {
-					done, n = done+1, r.N
-				}
+			// A session its agent has moved on from, or lost, takes what no
+			// person posts, such as a job's end, as a note that wakes nothing.
+			if quiet && slices.ContainsFunc(chain, func(r statefile.Record) bool { return r.Kind == statefile.System && r.Source == "apps" }) {
+				kind, source, kick = statefile.System, via, false
 			}
+			done, n = holds(chain, key)
 		}
 		if done >= len(parts) {
 			return n, nil
@@ -148,7 +153,7 @@ func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, k
 		}
 		for _, p := range parts[done:] {
 			var err error
-			if n, err = h.write(s, f, statefile.Record{Header: statefile.Header{Kind: statefile.Message, Type: p.Type, Via: via, IdempotencyKey: key}, Body: p.Body}); err != nil {
+			if n, err = h.write(s, f, statefile.Record{Header: statefile.Header{Kind: kind, Type: p.Type, Via: via, Source: source, IdempotencyKey: key}, Body: p.Body}); err != nil {
 				return 0, err
 			}
 		}
@@ -161,6 +166,17 @@ func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, k
 		h.Kick(ctx, id)
 	}
 	return n, nil
+}
+
+// holds is how many messages and notes the file holds with key, and the n of
+// the last one.
+func holds(chain []statefile.Record, key string) (done, n int) {
+	for _, r := range chain {
+		if (r.Kind == statefile.Message || r.Kind == statefile.System) && r.IdempotencyKey == key && key != "" {
+			done, n = done+1, r.N
+		}
+	}
+	return done, n
 }
 
 // SetWorkers appends a config record that is the newest one with these
