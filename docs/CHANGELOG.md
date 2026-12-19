@@ -2,6 +2,27 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.12
+
+- Mesh: a harness URL on the host's own tailnet (such as `tailscale serve`) now works for Linux, macOS and Windows workers. A VPN or exit node on a worker now carries Mainplane's control, relay and peer traffic, as it does for other apps. `docs/self-hosting.md` has a new part on tailnet URLs
+- Mesh: after a server restart, a worker redials as soon as it sees the server's new node, instead of waiting for a keepalive, so workers come back faster
+- Mesh: the server's node gets no relay map until its tunnel is up, so it no longer logs `websocket ... got 403` from stun.cloudflare.com
+- Server: cloudflared stops before the server exits, so a stop or uninstall leaves no cloudflared process. The bundled cloudflared is now 2026.12.2
+- Providers: a provider that never answers ends the step after about 5.5 min at Anthropic and OpenAI (60 s header wait per attempt) and 5 min elsewhere, instead of about 31 min. Each retry adds a note (`openai: no answer for 1m0s; retry 2 of 6`), and Retry-After waits are capped at 60 s
+- Providers: claude-code accepts a call to a Mainplane tool by its bare name, so such a step no longer fails with `claude called its own tool`
+- Harness: commands in a run get an empty stdin, so `ssh` without `-n`, `ffmpeg` and `rg` with no path no longer hang the run. In bash, a syntax error fails the run and keeps the shell, so the next run no longer says the environment was reset
+- Harness: a call to a worker that is not connected says since when it is offline. The restart note no longer says that workers reconnect by themselves
+- Harness: a job's end on an agent's old session is written as a note and does not step that session
+- Harness: a worker scratch AGENTS.md that is the same as an earlier worker's shows as `same as worker <name>` at session start
+- Harness: the system prompt says server, not harness, for the machine and program that run `mainplane-server`
+- Apps: with `notify_on_stop`, an agent's maker gets a notice at every stop, not only the first, until it sets it to false. The notice says how a failed run ended
+- Worker: on Linux, a worker that lacks `/dev/net/tun`, `CAP_NET_ADMIN` or `ip` names what is missing at start
+- Tools: `<scratch>/js/video.js` turns a video into JPEG grids of frames for read, each tile labeled with its time. It downloads ffmpeg on first use
+- Docs: `cdp.md` covers tabs in other browser profiles and says which calls take focus
+- TUI: sessions load without media bodies, so a big session opens fast. A media line shows only its type
+- Go API: `provider.Request` has optional `Delta` and `Created` callbacks for code that streams replies
+- Catalog: Gemini Helium replaces Gemini 4 Hydrogen on google and openrouter. Muse Ember 1.1 replaces 1.0 as the openrouter default. openai adds GPT-6.3 Astra Persistent and audio input. Bedrock Ergo 1.0 has no effort setting. The anthropic default max_tokens is 64000
+
 ## v0.6.11
 
 - Harness: a restart loop adds one restart note to a session, not one per start. The restart cache format changes, so the first start on this version reads every session file once
