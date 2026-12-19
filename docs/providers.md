@@ -81,12 +81,12 @@ Code: `pkg/provider/chatgpt.go`.
    and confirm the code. `mainplane signin` ends by itself.
 
 Requests use the plan's weekly usage pool, which Grok chat and Grok Build
-share. xAI sets which plans and tiers include API use. A plan that does not
-include it fails with xAI's error. This uses the same sign-in that xAI offers
+share. SpaceXSI (xAI) sets which plans and tiers include API use. A plan that
+does not include it fails with xAI's error. This uses the same sign-in that xAI offers
 to open-source agents. Mainplane is not an xAI partner, and xAI can change or
 end this access. Use it only with your own account on a server you host for
-yourself. Your use is subject to the X Subscription terms and xAI's Acceptable
-Use Policy.
+yourself. Your use is subject to the X Subscription terms and the SpaceXSI
+Acceptable Use Policy.
 
 Code: `pkg/provider/xaioauth.go`.
 ### OpenCode Go
