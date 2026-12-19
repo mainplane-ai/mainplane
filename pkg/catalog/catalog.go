@@ -79,7 +79,7 @@ var Sections = []struct {
 	Name string
 	IDs  []string
 }{
-	{"Subscriptions", []string{"claude-code", "chatgpt", "opencode-go"}},
+	{"Subscriptions", []string{"claude-code", "chatgpt", "xai-oauth", "opencode-go"}},
 	{"Frontier labs", []string{"anthropic", "openai", "google", "meta", "xai", "deepseek", "moonshot", "zai", "minimax", "xiaomi", "mistral"}},
 	{"Clouds", []string{"bedrock"}},
 	{"Gateways", []string{"openrouter"}},

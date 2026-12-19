@@ -890,7 +890,7 @@ type Spend struct {
 }
 
 // plans are the shapes of the providers a subscription pays for.
-var plans = []string{"chatgpt", "claude-code"}
+var plans = []string{"chatgpt", "claude-code", "xai-oauth"}
 
 func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 	a.cmu.Lock()
