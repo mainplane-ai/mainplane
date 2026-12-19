@@ -37,6 +37,7 @@ var Shapes = map[string]func(c Config) Provider{
 	"bedrock":     func(c Config) Provider { return Bedrock(c.URL, c.Region, c.Key) },
 	"chatgpt":     func(c Config) Provider { return ChatGPT(c.URL, c.Dir) },
 	"claude-code": func(c Config) Provider { return ClaudeCode(c.Dir) },
+	"xai-oauth":   func(c Config) Provider { return XAIOAuth(c.URL, c.Dir) },
 }
 
 // Config is a provider as the harness config has it. Dir is the harness's
@@ -51,6 +52,7 @@ type Config struct {
 var Logins = map[string]func(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error{
 	"chatgpt":     chatgptLogin,
 	"claude-code": claudeLogin,
+	"xai-oauth":   xaiLogin,
 }
 
 // Prompt is what a login asks of the user: open URL, enter Code there if one
