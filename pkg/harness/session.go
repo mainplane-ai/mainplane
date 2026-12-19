@@ -121,12 +121,12 @@ func (h *Harness) Post(ctx context.Context, id, via, key string, parts []Part) (
 // of the same message follow leaves them all for one turn.
 func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, kick bool) (int, error) {
 	s := h.session(id)
-	_, live := h.Holder(id)
-	quiet := !live && !Person(via)
 	kind, source := statefile.Message, ""
 	n, err := func() (int, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		_, live := h.Holder(id) // under the lock a rollover's continue note takes, after it moves the agent
+		quiet := !live && !Person(via)
 		var done, n int
 		if key != "" || quiet {
 			chain, err := h.Sessions.Load(id)
@@ -138,7 +138,7 @@ func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, k
 			if quiet && slices.ContainsFunc(chain, func(r statefile.Record) bool { return r.Kind == statefile.System && r.Source == "apps" }) {
 				kind, source, kick = statefile.System, via, false
 			}
-			done, n = holds(chain, kind, key)
+			done, n = holds(chain, key)
 		}
 		if done >= len(parts) {
 			return n, nil
@@ -168,11 +168,11 @@ func (h *Harness) post(ctx context.Context, id, via, key string, parts []Part, k
 	return n, nil
 }
 
-// holds is how many records of the kind the file holds with key, and the n of
+// holds is how many messages and notes the file holds with key, and the n of
 // the last one.
-func holds(chain []statefile.Record, kind statefile.Kind, key string) (done, n int) {
+func holds(chain []statefile.Record, key string) (done, n int) {
 	for _, r := range chain {
-		if r.Kind == kind && r.IdempotencyKey == key && key != "" {
+		if (r.Kind == statefile.Message || r.Kind == statefile.System) && r.IdempotencyKey == key && key != "" {
 			done, n = done+1, r.N
 		}
 	}

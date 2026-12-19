@@ -1010,10 +1010,10 @@ func TestOldSessionNote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(50 * time.Millisecond)
-	r.mu.Lock()
-	stepped := r.steps != steps
-	r.mu.Unlock()
+	old := r.h.session(s1)
+	r.h.mu.Lock()
+	stepped := old.running // a kick sets it before it returns
+	r.h.mu.Unlock()
 	if got := r.bodies(s1, statefile.System, "job"); stepped || !slices.Equal(got, []string{"[job c1 exited 0]"}) || statefile.Derive(r.chain(s1)) != statefile.StatusClosed {
 		t.Fatalf("job end on the old session: stepped %v, notes %q", stepped, got)
 	}
