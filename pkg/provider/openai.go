@@ -278,6 +278,7 @@ type respUsage struct {
 		CacheWriteTokens int             `json:"cache_write_tokens"`
 		WritesByTTL      json.RawMessage `json:"cache_write_tokens_details"` // OpenAI, with prompt_cache_options
 	} `json:"input_tokens_details"`
+	Ticks json.RawMessage `json:"cost_in_usd_ticks"` // xAI: the step's price in 1e-10 USD
 }
 
 type respItem struct {
@@ -388,6 +389,9 @@ func (s *respStream) event(data []byte, emit func(statefile.Record)) error {
 			CacheRead:  u.InputTokensDetails.CachedTokens,
 			CacheWrite: u.InputTokensDetails.CacheWriteTokens,
 			Vendor:     u.InputTokensDetails.WritesByTTL, // not the whole usage: ChatGPT's grows with every input item
+		}
+		if u.Ticks != nil && s.usage.Vendor == nil {
+			s.usage.Vendor = fmt.Appendf(nil, `{"cost_in_usd_ticks":%s}`, u.Ticks)
 		}
 		if s.clocks > 0 {
 			s.usage.Samples = s.clocks + 1
