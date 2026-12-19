@@ -1453,7 +1453,11 @@ func TestContinueAgentStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(r.release)
-	<-stepping
+	select {
+	case <-stepping:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the next session did not step")
+	}
 	stop()
 	if !<-cut {
 		t.Fatal("the next session's step outlived the harness")
