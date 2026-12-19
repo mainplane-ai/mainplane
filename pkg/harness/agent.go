@@ -714,6 +714,7 @@ func (h *Harness) handoff(ctx context.Context, s *session, why, text string) (st
 	}
 	h.mu.Lock()
 	s.handoff = true
+	base := s.base // ctx ends with this run; the next session runs on until the harness stops
 	h.mu.Unlock()
 	if err := h.roll(ctx, &a, next, why); err != nil {
 		return "", err
@@ -730,7 +731,7 @@ func (h *Harness) handoff(ctx context.Context, s *session, why, text string) (st
 			}
 		}
 	}
-	if _, err := h.Post(context.WithoutCancel(ctx), next, "rollover", "", []Part{{Type: "text/plain", Body: []byte(text)}}); err != nil {
+	if _, err := h.Post(base, next, "rollover", "", []Part{{Type: "text/plain", Body: []byte(text)}}); err != nil {
 		return "", err
 	}
 	return statefile.StatusFailed, nil

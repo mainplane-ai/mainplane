@@ -43,6 +43,7 @@ type session struct {
 	running  bool               // a runner goroutine is stepping this session
 	kicked   bool               // a kick arrived while running: look again before stopping
 	cancel   context.CancelFunc // ends the running step
+	base     context.Context    // what the runner was kicked with, which lives as long as the harness
 	done     chan struct{}      // closed when the runner goroutine ends
 	deleting bool               // no kick starts or continues a runner, no agent adopts the session
 	handoff  bool               // the run is handing its task to the agent's next session, until it ends
@@ -360,7 +361,7 @@ func (h *Harness) Kick(ctx context.Context, id string) {
 	s.running, s.done = true, make(chan struct{})
 	done := s.done
 	rctx, cancel := context.WithCancel(ctx)
-	s.cancel = cancel
+	s.cancel, s.base = cancel, ctx
 	go func() {
 		for {
 			st, err := h.Run(rctx, id)
@@ -377,7 +378,7 @@ func (h *Harness) Kick(ctx context.Context, id string) {
 			h.mu.Lock()
 			s.handoff = false
 			if !s.kicked || s.deleting {
-				s.running, s.cancel, s.kicked = false, nil, false
+				s.running, s.cancel, s.kicked, s.base = false, nil, false, nil
 				h.mu.Unlock()
 				h.touch(id)
 				s.mu.Lock()
