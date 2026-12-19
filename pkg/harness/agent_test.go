@@ -1416,6 +1416,50 @@ func TestContinueAgent(t *testing.T) {
 	}
 }
 
+// The next session of a rollover runs on the context the old one was kicked
+// with, so a harness that stops cuts its step too, and Resume steps it again.
+func TestContinueAgentStops(t *testing.T) {
+	r := newRig(t)
+	a := r.create(api.AgentCreate{Config: r.conf(100_000, 0, "w1")}, "web")
+	r.step = func(string) turn {
+		if r.steps == 1 {
+			return turn{code: "wait", input: 100}
+		}
+		return turn{input: 100}
+	}
+	p := r.h.Providers["fake"]
+	run, n := p.Run, 0
+	stepping, cut := make(chan struct{}), make(chan bool, 1)
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+		if n++; n == 3 { // the next session's first step
+			close(stepping)
+			select {
+			case <-ctx.Done():
+				cut <- true
+			case <-time.After(10 * time.Second):
+				cut <- false
+			}
+			return statefile.Header{}, context.Cause(ctx)
+		}
+		return run(ctx, body, cache, emit)
+	}
+	r.h.Providers["fake"] = p
+	ctx, stop := context.WithCancel(context.Background())
+	if _, _, err := r.h.PostAgent(ctx, a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
+		t.Fatal(err)
+	}
+	<-r.started
+	if err := r.h.ContinueAgent(a.Sessions[0], "the handoff"); err != nil {
+		t.Fatal(err)
+	}
+	close(r.release)
+	<-stepping
+	stop()
+	if !<-cut {
+		t.Fatal("the next session's step outlived the harness")
+	}
+}
+
 // A peer that sends no hello is dropped after helloTimeout, not held.
 func TestConnectHelloTimeout(t *testing.T) {
 	defer func(d time.Duration) { helloTimeout = d }(helloTimeout)
