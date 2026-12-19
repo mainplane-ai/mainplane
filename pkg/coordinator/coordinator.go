@@ -41,6 +41,7 @@ import (
 	"golang.org/x/net/http2"
 	"tailscale.com/control/controlhttp/controlhttpserver"
 	"tailscale.com/envknob"
+	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/key"
@@ -216,6 +217,9 @@ func (c *Coordinator) Listen(ctx context.Context, dir, control string, ports ...
 			log.Printf("mesh: "+format, a...)
 		}
 	}
+	// A netstack node has no routes to loop through: dial by the host's, so a
+	// URL on the host's own tailnet reaches the relay.
+	netns.SetEnabled(false)
 	s := &tsnet.Server{Dir: dir, Hostname: worker.Harness, ControlURL: control, AuthKey: c.self, Logf: logf, UserLogf: logf}
 	st, err := s.Up(ctx)
 	go func() {

@@ -289,8 +289,6 @@ mp.example.com {
 }
 ```
 
-On a tailnet, `tailscale serve --bg 8080` also works.
-
 ```shell
 curl -fsSL https://mainplane.ai/install | sh -s -- server --url https://mp.example.com
 ```
@@ -298,6 +296,17 @@ curl -fsSL https://mainplane.ai/install | sh -s -- server --url https://mp.examp
 `mainplane-server url <url>` moves an installed server to its own URL.
 `mainplane-server tunnel quick` goes back to a quick tunnel. Both check the
 URL and say what is wrong.
+
+**A tailnet URL.** The URL can be the server's name on your tailnet. Every
+device and worker must then be on that tailnet.
+
+```shell
+tailscale serve --bg 8080
+mainplane-server url https://linuxbox.tail1234.ts.net
+```
+
+Workers reach the server by the machine's routes, like any other app. A VPN
+or exit node on a worker carries Mainplane's traffic too.
 
 **No Cloudflare and no pointer.** Use your own URL and install with
 `--no-pointer`. Worker lines then carry the URL. If the URL changes, every
