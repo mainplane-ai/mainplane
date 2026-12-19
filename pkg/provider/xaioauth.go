@@ -112,6 +112,8 @@ func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan strin
 		case err == nil && !slices.Contains(strings.Fields(t.Scope), "api:access"):
 			return fmt.Errorf("xai-oauth: signed in, but xAI did not grant api:access (scope %q): this plan may not include API use", t.Scope)
 		case err == nil:
+			refreshMu.Lock() // a step may be refreshing the old sign-in
+			defer refreshMu.Unlock()
 			return xaiSave(dir, xaiCreds{}, t)
 		case code == "slow_down":
 			wait += xaiSlow
@@ -138,6 +140,9 @@ func oauthCode(err error) string {
 // xaiSave saves a token response over c. A refresh that returns no refresh
 // token keeps the old one. The file is replaced whole, as saveCreds does.
 func xaiSave(dir string, c xaiCreds, t tokenResponse) error {
+	if t.AccessToken == "" || cmp.Or(t.RefreshToken, c.RefreshToken) == "" {
+		return errors.New("xai-oauth: no access or refresh token in xAI's response")
+	}
 	c.AccessToken, c.RefreshToken, c.Scope = t.AccessToken, cmp.Or(t.RefreshToken, c.RefreshToken), cmp.Or(t.Scope, c.Scope)
 	c.Expires = time.Now().Add(time.Duration(cmp.Or(t.ExpiresIn, 3600)) * time.Second)
 	b, err := json.MarshalIndent(c, "", "  ")
