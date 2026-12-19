@@ -20,11 +20,14 @@ import (
 )
 
 // mockXAIAuth serves the device and token endpoints; token answers each poll
-// or refresh in turn, the last one again.
-func mockXAIAuth(t *testing.T, token ...string) *atomic.Int32 {
+// or refresh in turn, the last one again. It counts the token calls and keeps
+// the refresh tokens sent.
+func mockXAIAuth(t *testing.T, token ...string) (*atomic.Int32, *[]string) {
 	a, tick, slow := xaiAuth, xaiTick, xaiSlow
 	t.Cleanup(func() { xaiAuth, xaiTick, xaiSlow = a, tick, slow })
 	var n atomic.Int32
+	var mu sync.Mutex
+	var sent []string
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		if r.URL.Path == "/oauth2/device/code" {
@@ -33,6 +36,16 @@ func mockXAIAuth(t *testing.T, token ...string) *atomic.Int32 {
 			}
 			_, _ = w.Write([]byte(`{"device_code":"d","user_code":"ABCD-1234","verification_uri":"https://x/d","verification_uri_complete":"https://x/d?code=ABCD-1234","expires_in":600,"interval":1}`))
 			return
+		}
+		switch g := r.Form.Get("grant_type"); {
+		case r.URL.Path != "/oauth2/token" || r.Form.Get("client_id") != xaiClient:
+			t.Errorf("%s %v", r.URL.Path, r.Form)
+		case g == "refresh_token":
+			mu.Lock()
+			sent = append(sent, r.Form.Get("refresh_token"))
+			mu.Unlock()
+		case g != "urn:ietf:params:oauth:grant-type:device_code" || r.Form.Get("device_code") != "d":
+			t.Errorf("token form %v", r.Form)
 		}
 		b := token[min(int(n.Add(1)), len(token))-1]
 		if strings.HasPrefix(b, "{\"error\"") {
@@ -43,7 +56,7 @@ func mockXAIAuth(t *testing.T, token ...string) *atomic.Int32 {
 	}))
 	t.Cleanup(s.Close)
 	xaiAuth, xaiTick, xaiSlow = s.URL, time.Millisecond, time.Millisecond
-	return &n
+	return &n, &sent
 }
 
 const xaiGranted = `{"access_token":"a1","refresh_token":"r1","expires_in":900,"scope":"openid offline_access grok-cli:access api:access"}`
@@ -58,10 +71,11 @@ func TestXAILogin(t *testing.T) {
 		{"denied", []string{`{"error":"authorization_pending"}`, `{"error":"access_denied"}`}, "denied"},
 		{"expired", []string{`{"error":"expired_token"}`}, "expired"},
 		{"refused account", []string{`{"error":"invalid_grant","error_description":"Access denied"}`}, "Access denied"},
+		{"no tokens", []string{`{"scope":"api:access"}`}, "no access or refresh token"},
 		{"no api:access", []string{`{"access_token":"a","refresh_token":"r","scope":"openid"}`}, "api:access"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			polls := mockXAIAuth(t, c.token...)
+			polls, _ := mockXAIAuth(t, c.token...)
 			dir := t.TempDir()
 			var shown Prompt
 			err := xaiLogin(context.Background(), dir, func(p Prompt) { shown = p }, nil)
@@ -91,7 +105,7 @@ func TestXAILogin(t *testing.T) {
 // Concurrent refreshes are one; a refresh that returns no refresh token keeps
 // the rotated one; a refused refresh asks for a new sign-in.
 func TestXAIRefresh(t *testing.T) {
-	n := mockXAIAuth(t, `{"access_token":"a2","refresh_token":"r2","expires_in":3600}`, `{"access_token":"a3","expires_in":3600}`, `{"error":"invalid_grant"}`)
+	n, sent := mockXAIAuth(t, `{"access_token":"a2","refresh_token":"r2","expires_in":3600}`, `{"access_token":"a3","expires_in":3600}`, `{"error":"invalid_grant"}`)
 	dir := t.TempDir()
 	if err := xaiSave(dir, xaiCreds{RefreshToken: "r1"}, tokenResponse{AccessToken: "a1", ExpiresIn: 60}); err != nil {
 		t.Fatal(err)
@@ -113,8 +127,8 @@ func TestXAIRefresh(t *testing.T) {
 	}
 	var c xaiCreds
 	b, _ := os.ReadFile(filepath.Join(dir, xaiCredFile))
-	if json.Unmarshal(b, &c) != nil || c.RefreshToken != "r2" {
-		t.Fatalf("creds %+v", c)
+	if json.Unmarshal(b, &c) != nil || c.RefreshToken != "r2" || strings.Join(*sent, ",") != "r1,r2" {
+		t.Fatalf("creds %+v, refresh tokens sent %v", c, *sent)
 	}
 	_, err := xaiToken(context.Background(), dir, "a3")
 	if !errors.As(err, new(configError)) || !strings.Contains(err.Error(), "mainplane signin") {
