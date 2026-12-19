@@ -990,6 +990,44 @@ func TestDeleteAgent(t *testing.T) {
 	}
 }
 
+// A job's end, or any post of no person, on a session its agent has moved on
+// from is a note there: it wakes nothing. On the live session it steps.
+func TestOldSessionNote(t *testing.T) {
+	r := newRig(t)
+	a := r.create(api.AgentCreate{Config: r.conf(1000, 0)}, "web")
+	s1 := r.post(a.ID, "one")
+	c := r.conf(1000, 0)
+	c.Model = "fake/m2"
+	if err := r.h.SetAgentConfig(a.ID, "web", *c); err != nil {
+		t.Fatal(err)
+	}
+	s2 := r.post(a.ID, "two")
+	r.mu.Lock()
+	steps := r.steps
+	r.mu.Unlock()
+	for range 2 { // the key holds it to one
+		if _, err := r.h.Post(context.Background(), s1, "job", "c1", []Part{{Type: "text/plain", Body: []byte("[job c1 exited 0]")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	r.mu.Lock()
+	stepped := r.steps != steps
+	r.mu.Unlock()
+	if got := r.bodies(s1, statefile.System, "job"); stepped || !slices.Equal(got, []string{"[job c1 exited 0]"}) || statefile.Derive(r.chain(s1)) != statefile.StatusClosed {
+		t.Fatalf("job end on the old session: stepped %v, notes %q", stepped, got)
+	}
+	if _, err := r.h.Post(context.Background(), s2, "job", "c2", []Part{{Type: "text/plain", Body: []byte("[job c2 exited 0]")}}); err != nil {
+		t.Fatal(err)
+	}
+	r.settled(a.ID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.steps != steps+1 {
+		t.Fatalf("job end on the live session: %d model calls, want %d", r.steps, steps+1)
+	}
+}
+
 // TestSessionVia: a session's Info says who made it, which is how a list of
 // sessions tells an agent's from a plain one.
 func TestSessionVia(t *testing.T) {
