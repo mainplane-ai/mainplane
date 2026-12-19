@@ -306,7 +306,7 @@ mainplane-server url https://linuxbox.tail1234.ts.net
 ```
 
 Workers reach the server by the machine's routes, like any other app. A VPN
-or exit node on a worker carries Mainplane's traffic too.
+or exit node on a worker carries Mainplane's traffic too. A Windows worker does not work while it uses a Tailscale exit node.
 
 **No Cloudflare and no pointer.** Use your own URL and install with
 `--no-pointer`. Worker lines then carry the URL. If the URL changes, every
