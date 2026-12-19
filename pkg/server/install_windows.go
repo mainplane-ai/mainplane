@@ -305,6 +305,9 @@ func stop() error {
 	return err
 }
 
+// rewrite has nothing to bring to this release: only Linux has a unit to change.
+func rewrite() error { return nil }
+
 func restart() error {
 	if err := stop(); err != nil {
 		return err

@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 )
 
 const (
@@ -12,6 +14,9 @@ const (
 	logs     = "journalctl -u mainplane-server"
 )
 
+// KillMode=mixed: a stop signals the harness alone, which ends its steps as
+// cut by the shutdown and then its children. Signaled together, a child such
+// as claude could die first and fail its session's step.
 const unit = `[Unit]
 Description=mainplane server
 After=network-online.target
@@ -22,6 +27,7 @@ ExecStart=%s up %s
 User=%s
 Restart=always
 RestartSec=2
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target
@@ -50,6 +56,30 @@ func start() error {
 		return err
 	}
 	return restart()
+}
+
+// rewrite brings an installed unit to this release's, as the same user, for
+// update. Drop-ins in mainplane-server.service.d stay as they are.
+func rewrite() error {
+	old, err := os.ReadFile(unitPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	m := regexp.MustCompile(`(?m)^User=(.+)$`).FindSubmatch(old)
+	if m == nil {
+		return fmt.Errorf("%s has no User=", unitPath)
+	}
+	b := fmt.Appendf(nil, unit, bin, Conf, m[1])
+	if bytes.Equal(b, old) {
+		return nil
+	}
+	if err := os.WriteFile(unitPath, b, 0o644); err != nil {
+		return err
+	}
+	return run("systemctl", "daemon-reload")
 }
 
 func restart() error { return run("systemctl", "restart", "mainplane-server") }
