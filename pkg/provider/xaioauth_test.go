@@ -131,7 +131,7 @@ func TestXAIRefresh(t *testing.T) {
 		t.Fatalf("creds %+v, refresh tokens sent %v", c, *sent)
 	}
 	_, err := xaiToken(context.Background(), dir, "a3")
-	if !errors.As(err, new(configError)) || !strings.Contains(err.Error(), "mainplane signin") {
+	if !errors.As(err, new(configError)) || !strings.Contains(err.Error(), "mainplane signin "+filepath.Base(dir)) {
 		t.Fatal(err)
 	}
 }
@@ -147,7 +147,7 @@ func TestXAIRequest(t *testing.T) {
 			t.Errorf("%s %s %s", r.URL.Path, r.Header.Get("Authorization"), b)
 		}
 		if calls.Load() == 1 {
-			_, _ = w.Write([]byte(completed))
+			_, _ = w.Write([]byte(`data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1,"output_tokens":1,"cost_in_usd_ticks":2500}}}` + "\n\n"))
 			return
 		}
 		http.Error(w, `{"code":"forbidden","error":"weekly usage limit reached for this plan"}`, http.StatusForbidden)
@@ -159,10 +159,11 @@ func TestXAIRequest(t *testing.T) {
 	}
 	p := XAIOAuth(api.URL, dir)
 	req := Request{Model: "grok-4.7", Context: []statefile.Record{{Header: statefile.Header{Kind: statefile.Message, Type: "text/plain"}, Body: []byte("hi")}}}
-	if _, err := p.Step(context.Background(), &Conn{}, req, func(statefile.Record) {}); err != nil {
-		t.Fatal(err)
+	h, err := p.Step(context.Background(), &Conn{}, req, func(statefile.Record) {})
+	if err != nil || string(h.Usage.Vendor) != `{"cost_in_usd_ticks":2500}` {
+		t.Fatalf("%v %+v", err, h.Usage)
 	}
-	_, err := p.Step(context.Background(), &Conn{}, req, func(statefile.Record) {})
+	_, err = p.Step(context.Background(), &Conn{}, req, func(statefile.Record) {})
 	if err == nil || !strings.Contains(err.Error(), "weekly usage limit reached for this plan") || calls.Load() != 2 {
 		t.Fatalf("%v after %d calls", err, calls.Load())
 	}

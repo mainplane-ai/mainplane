@@ -64,7 +64,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 		err = json.Unmarshal(b, &c)
 	}
 	if errors.Is(err, fs.ErrNotExist) || err == nil && c.RefreshToken == "" {
-		return "", configError{errors.New("xai-oauth: not signed in: mainplane signin <provider>")}
+		return "", configError{fmt.Errorf("xai-oauth: not signed in: mainplane signin %s", filepath.Base(dir))}
 	}
 	if err != nil {
 		return "", configError{err}
@@ -75,7 +75,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 	var t tokenResponse
 	err = xaiPost(ctx, "/oauth2/token", neturl.Values{"grant_type": {"refresh_token"}, "client_id": {xaiClient}, "refresh_token": {c.RefreshToken}}, &t)
 	if errors.As(err, new(*httpError)) && !transient(err) {
-		return "", configError{fmt.Errorf("%w\nThe xAI sign-in is no longer valid. Sign in again: mainplane signin <provider>, or /providers in the TUI", err)}
+		return "", configError{fmt.Errorf("%w\nThe xAI sign-in is no longer valid. Sign in again: mainplane signin %s, or /providers in the TUI", err, filepath.Base(dir))}
 	}
 	if err != nil {
 		return "", err
