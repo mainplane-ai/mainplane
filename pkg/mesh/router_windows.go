@@ -63,7 +63,10 @@ func add(_ string, a netip.Prefix) error {
 	if err != nil {
 		return err
 	}
-	v4.UseAutomaticMetric, v4.Metric = false, metric
+	// IPv4 too, at the TUN's MTU: Windows sends multicast such as mDNS on
+	// the adapter's link-local address, and wintun's 65535 lets it be
+	// longer than wireguard-go's buffers on Windows.
+	v4.UseAutomaticMetric, v4.Metric, v4.NLMTU = false, metric, uint32(tstun.DefaultTUNMTU())
 	if err := v4.Set(); err != nil {
 		return err
 	}
