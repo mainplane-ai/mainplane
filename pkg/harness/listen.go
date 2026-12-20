@@ -48,13 +48,20 @@ func (p *Pool) Resend() {
 	}
 }
 
+// Add holds r under its name. A connection it replaces is hung up: its
+// worker dialed again, so it is dead, and one that died with no FIN or reset
+// (a crash that took the tunnel down first) would hold its calls forever.
 func (p *Pool) Add(r *Remote) {
 	r.key = p.key
 	p.mu.Lock()
+	old := p.m[r.Name]
 	p.m[r.Name] = r
 	delete(p.refused, r.Name)
 	delete(p.lost, r.Name)
 	p.mu.Unlock()
+	if old != nil {
+		_ = old.conn.Close()
+	}
 }
 
 // Drop hangs up on the worker named name, when it is connected, and forgets
