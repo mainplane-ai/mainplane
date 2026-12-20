@@ -61,6 +61,7 @@ func (f *fragmenter) DisableTCPGRO() { f.Device.(tun.GRODevice).DisableTCPGRO() 
 func (f *fragmenter) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	if len(f.queue) == 0 {
 		n, err := f.Device.Read(bufs, sizes, offset)
+		n = dropLong(bufs[:n], sizes, offset)
 		if err != nil || !f.cut(bufs[:n], sizes, offset) {
 			return n, err
 		}
@@ -71,6 +72,24 @@ func (f *fragmenter) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 		f.queue = f.queue[1:]
 	}
 	return n, nil
+}
+
+// dropLong drops the packets longer than their buffer and returns how many
+// are left, in order at the front. wintun gives a packet as long as the
+// adapter's MTU, and wireguard-go on Windows cuts it to the 2016-byte buffer
+// but reports its whole size, which tstun would slice past the buffer.
+func dropLong(bufs [][]byte, sizes []int, offset int) int {
+	n := 0
+	for i, b := range bufs {
+		if offset+sizes[i] > len(b) {
+			continue
+		}
+		if n != i {
+			sizes[n] = copy(bufs[n][offset:], b[offset:offset+sizes[i]])
+		}
+		n++
+	}
+	return n
 }
 
 // whole reports whether pkt goes as it is. A hop-by-hop or routing header
