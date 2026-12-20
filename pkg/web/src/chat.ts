@@ -184,7 +184,7 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
     const turn = async (wait: string, signal: AbortSignal, tail = "") => {
       const r = await api(`${path(paths.AgentRecords, id)}?session=${session}&after=${n}&status=${status}&bodies=text${tail}${wait && "&wait=" + wait}`, { signal })
       const recs = await decode(r)
-      draw(recs, live, session)
+      draw(recs, live, session || r.headers.get("Mainplane-Session")!) // the first turn asks for the live one, not yet known
       if (tail) start = recs[0]?.n ?? 1
       n = recs.at(-1)?.n ?? n
       status = r.headers.get("Mainplane-Status")!
