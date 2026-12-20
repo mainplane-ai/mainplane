@@ -1,8 +1,8 @@
 package harness
 
 import (
+	"bufio"
 	"context"
-	"io"
 	"net"
 	"testing"
 	"time"
@@ -15,12 +15,24 @@ import (
 // connection, which would otherwise wait for a reply that never comes.
 func TestAddEndsReplacedCalls(t *testing.T) {
 	p := NewPool(func(string) worker.Desired { return worker.Desired{} }, func(string) string { return "" })
-	dial := func() *Remote {
+	// dial connects a worker that takes every frame and answers none, and
+	// closes ran when it gets a run.
+	dial := func(ran chan struct{}) *Remote {
 		near, far := net.Pipe()
 		t.Cleanup(func() { _ = far.Close() })
 		go func() {
 			_ = worker.Encode(far, worker.Frame{Header: worker.Header{Kind: worker.Hello, OS: "linux", Version: version.V}})
-			_, _ = io.Copy(io.Discard, far) // takes every frame and answers none
+			br := bufio.NewReader(far)
+			for {
+				f, err := worker.Decode(br)
+				if err != nil {
+					return
+				}
+				if f.Kind == worker.Run && ran != nil {
+					close(ran)
+					ran = nil
+				}
+			}
 		}()
 		r, err := Connect(near, func() (string, error) { return "w", nil })
 		if err != nil {
@@ -29,14 +41,14 @@ func TestAddEndsReplacedCalls(t *testing.T) {
 		p.Add(r)
 		return r
 	}
-	old := dial()
-	ended := make(chan error, 1)
+	ran, ended := make(chan struct{}), make(chan error, 1)
+	old := dial(ran)
 	go func() {
 		_, err := old.Run(context.Background(), "s", "bash", "sleep 1", 30)
 		ended <- err
 	}()
-	time.Sleep(50 * time.Millisecond)
-	dial()
+	<-ran
+	dial(nil)
 	select {
 	case err := <-ended:
 		if err == nil || err.Error() != "worker connection lost" {
