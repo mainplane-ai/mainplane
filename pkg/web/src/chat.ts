@@ -2,9 +2,11 @@
 
 import { type Rec, acted, api, decode, get, h, icon, records, text } from "./api"
 import { rich, typeset } from "./rich"
+import { lightbox } from "./dashboard"
 import { path, paths, type AgentInfo } from "./api.gen"
 
-// A chat reads no bodies but text and JSON (bodies=text): an image is a line that names its type.
+// A chat reads no bodies but text and JSON (bodies=text): an image is a line that names its type, but the user's own,
+// which load as they come near.
 const shown = (r: Rec) => (r.type?.startsWith("text/") ? text(r.body) : `[${r.type}]`)
 // page is how many records a chat reads at a time: the last ones first, earlier ones as the top comes near.
 const page = 50
@@ -100,25 +102,48 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   keep.observe(log) // a phone's keyboard coming up makes the chat shorter
   // A call and its result may come in different pages: a result whose call is not drawn yet waits for it.
   const calls = new Map<string, HTMLElement>(), results = new Map<string, string>()
+  // The user's pictures show as in Messages: those in a row are one strip to swipe through, and a tap shows one large.
+  // Each loads from its record as it comes near the view, in a box of the same height, so the chat does not move.
+  const blobs = new WeakMap<HTMLImageElement, Blob>(), urls: string[] = []
+  const show = (img: HTMLImageElement, b: Blob) => (blobs.set(img, b), urls.push((img.src = URL.createObjectURL(b))))
+  const lazy = new IntersectionObserver(es => {
+    for (const { target, isIntersecting } of es) {
+      const img = target as HTMLImageElement, n = +img.dataset.n!
+      if (!isIntersecting) continue
+      lazy.unobserve(img)
+      records(img.dataset.session!, `after=${n - 1}&before=${n + 1}`, signal).then(([r]) => show(img, new Blob([r.body as BlobPart], { type: r.type })), () => img.classList.add("failed"))
+    }
+  }, { root: log, rootMargin: "800px 0px" })
+  signal.addEventListener("abort", () => (lazy.disconnect(), urls.forEach(u => URL.revokeObjectURL(u))))
+  const picture = (into: HTMLElement, type: string) => {
+    let m = into.lastElementChild
+    if (!m?.classList.contains("pics")) into.append((m = h("div", { className: "msg first tail sent pics" }, h("div", { className: "strip" }))))
+    const img: HTMLImageElement = h("img", { alt: type, onclick: () => { const b = blobs.get(img); if (b) void createImageBitmap(b).then(x => lightbox(x, "Picture")) } })
+    m.firstElementChild!.append(img)
+    return img
+  }
   // A message shows as it is sent, before the harness has it. Its record takes its place; one that fails is taken back.
   const pending = h("div")
   addEventListener("sending", e => {
     const d = (e as CustomEvent<{ agent: string; text: string; files: File[]; sent: Promise<unknown> }>).detail
     if (d.agent !== id) return
-    const mine = [...(d.text.trim() ? [d.text] : []), ...d.files.map(f => `[${f.type}, ${f.size} bytes]`)].map(part => say(pending, true, part))
+    const mine = [...(d.text.trim() ? [say(pending, true, d.text)] : []), ...d.files.map(f => (f.type.startsWith("image/") ? (show(picture(pending, f.type), f), pending.lastElementChild!) : say(pending, true, `[${f.type}, ${f.size} bytes]`)))]
     end = true // what you send takes you to the end
     toEnd()
     d.sent.catch(() => mine.forEach(m => m.remove()))
   }, { signal })
 
-  const draw = (recs: Rec[], into: HTMLElement) => {
+  const draw = (recs: Rec[], into: HTMLElement, session: string) => {
     for (const r of recs) {
       const user = r.kind === "message" && !from(r.via) && r.via !== "rollover"
       if (user || r.kind === "text") day(into, r.time)
-      if (user) {
-        pending.firstElementChild?.remove()
-        say(into, true, shown(r))
-      } else if (r.kind === "message" && r.via === "rollover") divider(into, shown(r))
+      if (user) pending.firstElementChild?.remove()
+      if (user && r.type?.startsWith("image/")) {
+        const img = picture(into, r.type)
+        Object.assign(img.dataset, { session, n: String(r.n) })
+        lazy.observe(img)
+      } else if (user) say(into, true, shown(r))
+      else if (r.kind === "message" && r.via === "rollover") divider(into, shown(r))
       else if (r.kind === "message") group(into, "events", item([h("span", null, r.via === "app:project" ? "Project created" : from(r.via))], shown(r)))
       else if (r.kind === "text") say(into, false, shown(r))
       // A handoff ends its session with the id of the next one, then the error that says why: the next session's rule shows it.
@@ -159,7 +184,7 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
     const turn = async (wait: string, signal: AbortSignal, tail = "") => {
       const r = await api(`${path(paths.AgentRecords, id)}?session=${session}&after=${n}&status=${status}&bodies=text${tail}${wait && "&wait=" + wait}`, { signal })
       const recs = await decode(r)
-      draw(recs, live)
+      draw(recs, live, session || r.headers.get("Mainplane-Session")!) // the first turn asks for the live one, not yet known
       if (tail) start = recs[0]?.n ?? 1
       n = recs.at(-1)?.n ?? n
       status = r.headers.get("Mainplane-Status")!
@@ -185,7 +210,7 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
         const recs = await records(s, `bodies=text&tail=${page}${s === low.session ? "&before=" + low.n : ""}`, signal)
         const part = h("div")
         part.dataset.session = s
-        draw(recs, part)
+        draw(recs, part, s)
         if (s !== low.session) earlier.pop()
         low = { session: s, n: recs[0]?.n ?? 1 }
         const below = log.scrollHeight - log.scrollTop
