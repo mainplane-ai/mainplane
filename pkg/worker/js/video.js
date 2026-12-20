@@ -14,21 +14,21 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { inflateRawSync } from "node:zlib"
 
 const here = import.meta.dir
-// ffmpeg builds from the imageio-ffmpeg wheels on PyPI, whose files never
-// change. A bump changes the version and every sum below, from PyPI's JSON.
-const wheels = "https://files.pythonhosted.org/packages/py3/i/imageio-ffmpeg/imageio_ffmpeg-0.8.2-py3-none-"
+// Our LGPL ffmpeg builds (tools/ffmpeg), whose files never change. A new
+// tools/ffmpeg/VERSION changes the version and every sum below, from its
+// SHA256SUMS once a release has published it.
+const version = "9.1-1"
 const builds = {
-  "linux/x64": ["manylinux_2_28_x86_64.whl", "4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1"],
-  "linux/arm64": ["manylinux_2_28_aarch64.whl", "adc2265a001ea60b92b11898c01e47a4d1f3ff8443d7d5992c8e907dbfe8da92"],
-  "darwin/x64": ["macosx_10_13_x86_64.whl", "f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5"],
-  "darwin/arm64": ["macosx_12_0_arm64.whl", "113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3"],
-  "win32/x64": ["win_amd64.whl", "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7"],
-  "win32/arm64": ["win_arm64.whl", "bfff5584740caa1e84375f53d3e7dc2dd12051d5c56e3bc3611c76c6e2300c76"],
+  "linux/x64": ["ffmpeg-linux-x64.gz", "dd91931f8f56c5fe5b5009de0eb8d57020fc7eeb24b0135c6b055f60e991f54e"],
+  "linux/arm64": ["ffmpeg-linux-arm64.gz", "0959af5538ceb926e0c136a8d027238f9cd05387fe79cf46a395360502303d70"],
+  "darwin/x64": ["ffmpeg-darwin-x64.gz", "2c5fd84e56dbf36734447f3b4b8ebc0aea759ac37019adb1e6790f0b0b62b141"],
+  "darwin/arm64": ["ffmpeg-darwin-arm64.gz", "f5a829b30b1d76c84d43aea2c3c445e5c12b36eaca4c30ad2ce8fba63998cce3"],
+  "win32/x64": ["ffmpeg-windows-x64.exe.gz", "43778a477402bb9c354ebbb6f15a622030b08cf4d60e544a4e60a3b9c261126d"],
+  "win32/arm64": ["ffmpeg-windows-arm64.exe.gz", "99cc6ab27db14a34642b2295d99c4b476c47fdbd3a21293459ea27610aea7922"],
 }
-const exe = path.join(here, process.platform === "win32" ? "ffmpeg-0.8.2.exe" : "ffmpeg-0.8.2")
+const exe = path.join(here, `ffmpeg-${version}${process.platform === "win32" ? ".exe" : ""}`)
 // One image holds at most 8x6 tiles at the defaults, about 1550x800 px, which
 // every provider takes whole. 300 frames is about 7 images.
 const rows = 6, most = 300
@@ -37,30 +37,15 @@ export async function ffmpeg() {
   if (fs.existsSync(exe)) return exe
   const build = builds[`${process.platform}/${process.arch}`]
   if (!build) throw new Error(`video: no ffmpeg build for ${process.platform}/${process.arch}`)
-  const url = wheels + build[0]
+  const url = `https://dl.mainplane.ai/ffmpeg/${version}/${build[0]}`
   const res = await fetch(url)
   if (!res.ok) throw new Error(`GET ${url}: ${res.status}`)
-  const zip = Buffer.from(await res.arrayBuffer())
-  if (new Bun.CryptoHasher("sha256").update(zip).digest("hex") !== build[1]) throw new Error(`${url} does not match its sha256`)
+  const gz = new Uint8Array(await res.arrayBuffer())
+  if (new Bun.CryptoHasher("sha256").update(gz).digest("hex") !== build[1]) throw new Error(`${url} does not match its sha256`)
   const tmp = `${exe}.${process.pid}`
-  fs.writeFileSync(tmp, unzip(zip, (name) => /\/binaries\/ffmpeg[^/]*$/.test(name)), { mode: 0o755 })
+  fs.writeFileSync(tmp, Bun.gunzipSync(gz), { mode: 0o755 })
   fs.renameSync(tmp, exe)
   return exe
-}
-
-// unzip is the first file in a zip whose name passes want.
-function unzip(zip, want) {
-  const end = zip.lastIndexOf(Buffer.from("PK\x05\x06"))
-  for (let p = zip.readUInt32LE(end + 16), i = zip.readUInt16LE(end + 10); i > 0; i--) {
-    const nameLen = zip.readUInt16LE(p + 28), name = zip.toString("utf8", p + 46, p + 46 + nameLen)
-    if (want(name)) {
-      const local = zip.readUInt32LE(p + 42), size = zip.readUInt32LE(p + 20)
-      const data = zip.subarray(local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)).subarray(0, size)
-      return zip.readUInt16LE(p + 10) === 8 ? inflateRawSync(data) : data
-    }
-    p += 46 + nameLen + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32)
-  }
-  throw new Error("video: no ffmpeg in the wheel")
 }
 
 // run is ffmpeg's exit code and stderr.
