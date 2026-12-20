@@ -146,6 +146,14 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .thread .activity .tool > summary { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 0 }
 .thread .activity .tool > summary > mp-icon:first-child { --icon-size: 14px; flex: none }
 .thread .msg.sent + :not(.msg) { margin-top: 14px } /* what follows your message starts after a gap */
+/* The user's pictures (chat.ts), as in Messages: one height, so one that loads does not move the chat; several in a row
+   scroll sideways and snap. */
+.thread .pics .strip { display: flex; gap: 4px; max-width: min(100%, 520px); overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none }
+.thread .pics .strip::-webkit-scrollbar { display: none }
+.thread .pics img { flex: none; height: 220px; min-width: 120px; max-width: 280px; object-fit: cover; scroll-snap-align: start; border-radius: 18px; corner-shape: round; background: var(--color-fill); cursor: zoom-in }
+.thread .pics img:not([src]) { width: 165px }
+.thread .pics img.failed { cursor: default }
+@media (max-width: 700px) { .thread .pics img { height: 180px; max-width: 240px } }
 .form-row > .none > b { color: var(--color-text-3) }
 .form-row > .row-trail { align-self: center; margin: 0; padding-inline: 12px } /* in line with a small button's text, as This device is with Revoke */
 .thread .activity .tool > .code { margin: 4px 0 6px 20px }

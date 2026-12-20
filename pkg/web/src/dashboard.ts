@@ -145,9 +145,9 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
   return holder
 }
 
-// lightbox shows a dashboard's picture large over everything: whole, or as wide as it fits and scrolled when it is tall.
+// lightbox shows a picture of a dashboard or a chat large over everything: whole, or as wide as it fits and scrolled when it is tall.
 // Escape, the X or a click beside the picture closes it.
-function lightbox(b: ImageBitmap, alt: string) {
+export function lightbox(b: ImageBitmap, alt: string) {
   const pic = h("canvas", { width: b.width, height: b.height, role: "img", ariaLabel: alt || "Picture" })
   pic.getContext("bitmaprenderer")!.transferFromImageBitmap(b)
   const close = () => { box.remove(); removeEventListener("keydown", esc) }
