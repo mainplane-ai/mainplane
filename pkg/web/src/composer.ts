@@ -286,7 +286,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
       if (off) refused = true
       last = e.error
-      if (e.error === "no-speech" || e.error === "network") return r.onend?.() // a pause or a lost network: a new one starts
+      // A pause, a lost network, or the end of a segment (Safari ends one stopped with no words with "aborted"): a new one starts.
+      if (e.error === "no-speech" || e.error === "network" || (stopped && on && e.error === "aborted")) return r.onend?.()
       if (on && e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off || e.error === "service-not-allowed" ? 10000 : 5000)
       on = false
       r.onend?.()
