@@ -5,6 +5,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 ## v0.6.13
 
 - Mesh: a Windows worker no longer crashes and restarts every minute when Windows sends an IPv4 packet over 2016 bytes (such as a long mDNS query on a busy LAN) out the Mainplane adapter. Such a packet is dropped, and the adapter's IPv4 MTU is now 1280, so Windows fragments it first
+- Server: the Linux service unit uses KillMode=mixed, so a stop signals the server alone and a restart no longer fails a claude-code step in flight. An update rewrites the unit (keeping User= and drop-ins in mainplane-server.service.d). Since the installed binary runs the update, an install gets the new unit at its next update, or at once with `sudo mainplane-server update <its version>`
 - Harness: an agent's next session made at a rollover is cut and resumed by a server restart, like any other session, instead of failing
 - Providers: a new `xai-oauth` shape signs in to the X Subscription (Grok) with xAI's device sign-in (`mainplane signin <provider>`). The catalog does not list it yet. The openai envelope keeps xAI's `cost_in_usd_ticks` in a step's usage
 - Tools: video.js downloads Mainplane's own LGPL ffmpeg build from dl.mainplane.ai, instead of a GPL build from PyPI
