@@ -205,7 +205,9 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // Dictation listens until a tap on stop, a send, or 2 minutes with no words. A browser ends recognition after
   // a pause or a while (iOS, Android): a new one starts at once, and what it hears goes on at the caret. It ends
   // on a hard error, with its chat not shown or the page in the background, and when 3 in a row end in under a
-  // second with no words (a loop).
+  // second with no words (a loop). One recognition hears at most 40 s, and it ends at the first pause after 15 s:
+  // Safari's slows down as it goes, and after about a minute it hears nothing more, with no end and no error.
+  // One that sends no words for 8 s after it heard some is taken for stuck, and a new one starts.
   let on = false, quick = 0, idle = 0, last = ""
   const wait = () => (clearTimeout(idle), (idle = setTimeout(() => (say("Dictation stopped after 2 minutes with no words"), end()), 120e3)))
   const end = (now = false) => ((on = false), clearTimeout(idle), now ? listening?.abort() : listening?.stop())
@@ -218,7 +220,15 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   }
   const listen = () => {
     const r = new Speech!(), began = Date.now()
-    let heard = false
+    let heard = false, changed = began, stopped = 0
+    const tick = setInterval(() => {
+      const now = Date.now(), quiet = now - changed, age = now - began
+      if (!on) stopped ||= now // a tap on stop
+      if ((heard && quiet > 8e3) || (stopped && now - stopped > 3e3)) return over()
+      if (!stopped && (age > 40e3 || (age > 15e3 && heard && quiet > 1e3))) (stopped = now), r.stop() // its last words come final, then its end
+    }, 250)
+    // over ends one that does not end by itself: what it heard stays in the box.
+    const over = () => ((r.onresult = r.onerror = r.onend = null), r.abort(), ended())
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
@@ -244,7 +254,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     }
     r.onresult = e => {
       if (form.hidden || !form.isConnected) return end(true) // its chat is no longer shown
-      ;(heard = true), wait()
+      ;(heard = true), (changed = Date.now()), wait()
       results = e.results
       if (hold >= 0 && results[hold].isFinal) {
         put(hold + 1)
@@ -260,8 +270,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       size = box.value.length
     }
     box.addEventListener("input", typed)
-    // Safari ends with an error and no end event when it is not allowed; Chrome sends both.
-    r.onend = () => {
+    const ended = () => {
+      clearInterval(tick)
       box.removeEventListener("input", typed)
       if (listening !== r) return
       quick = !heard && Date.now() - began < 1000 ? quick + 1 : 0
@@ -270,6 +280,8 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       ;(on = false), clearTimeout(idle), (listening = null)
       update()
     }
+    r.onend = ended
+    // Safari ends with an error and no end event when it is not allowed; Chrome sends both.
     r.onerror = e => {
       const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
       if (off) refused = true
