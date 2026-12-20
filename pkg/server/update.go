@@ -11,8 +11,14 @@ import (
 
 // Update makes the installed harness release v, the newest stable release
 // when v is empty, prints what the changelog says changed, and restarts it.
-// Workers follow at their next hello, so one command updates the fleet.
+// Workers follow at their next hello, so one command updates the fleet. It
+// first makes the service this binary's, even when v is the installed
+// release: the installed binary runs update, so an install gets a release's
+// service at its next update, or at once by an update to its own release.
 func Update(v string) error {
+	if err := rewrite(); err != nil {
+		return err
+	}
 	out, err := exec.Command(bin, "version").Output()
 	if err != nil {
 		return fmt.Errorf("no installed server at %s: %w", bin, err)
