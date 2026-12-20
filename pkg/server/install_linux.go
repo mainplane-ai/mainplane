@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -59,7 +58,8 @@ func start() error {
 }
 
 // rewrite brings an installed unit to this release's, as the same user, for
-// update. Drop-ins in mainplane-server.service.d stay as they are.
+// update, and reloads it even when unchanged: a reload that failed before is
+// tried again. Drop-ins in mainplane-server.service.d stay as they are.
 func rewrite() error {
 	old, err := os.ReadFile(unitPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -72,11 +72,7 @@ func rewrite() error {
 	if m == nil {
 		return fmt.Errorf("%s has no User=", unitPath)
 	}
-	b := fmt.Appendf(nil, unit, bin, Conf, m[1])
-	if bytes.Equal(b, old) {
-		return nil
-	}
-	if err := os.WriteFile(unitPath, b, 0o644); err != nil {
+	if err := os.WriteFile(unitPath, fmt.Appendf(nil, unit, bin, Conf, m[1]), 0o644); err != nil {
 		return err
 	}
 	return run("systemctl", "daemon-reload")
