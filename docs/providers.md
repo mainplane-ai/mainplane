@@ -5,7 +5,7 @@ one. This document lists the providers and the easiest way to connect each.
 
 | Kind | Providers | Connect with |
 |---|---|---|
-| Subscriptions | Claude, ChatGPT, OpenCode Go | `mainplane signin` or a key |
+| Subscriptions | Claude, ChatGPT, X Subscription (Grok), OpenCode Go | `mainplane signin` or a key |
 | API keys | Anthropic, OpenAI, Google, Amazon Bedrock, OpenRouter, and more | a key |
 | Your own model server | Ollama, vLLM, LM Studio, llama.cpp | a URL |
 
