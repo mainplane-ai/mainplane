@@ -2,12 +2,17 @@ package provider
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
@@ -49,6 +54,60 @@ func TestClaudeCodeToolNames(t *testing.T) {
 		}
 		if err != nil || !ok || rec.Kind != statefile.Call || c.Name != "run" {
 			t.Fatalf("%s: ok %v, err %v, call %+v", n, ok, err, c)
+		}
+	}
+}
+
+const fakeClaude = `#!/bin/sh
+cat >/dev/null
+case "$*" in *--resume*)
+	echo '%s' >&2
+	echo '{"type":"result","subtype":"error_during_execution","is_error":true}'
+	exit 1
+esac
+echo '{"type":"assistant","uuid":"u2","message":{"content":[{"type":"text","text":"d"}]}}'
+echo '{"type":"result","subtype":"success","session_id":"s2","stop_reason":"end_turn","usage":{}}'
+`
+
+// A turn claude does not find in its transcript is replayed whole in the same
+// step and not kept; after any other error it is kept for the next try.
+func TestClaudeCodeResume(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake claude is a shell script")
+	}
+	text := func(role, s string) ccFrame {
+		return ccFrame{Type: role, Message: anthMsg{Role: role, Content: []any{anthBlock{Type: "text", Text: s}}}}
+	}
+	req := ccReq{Model: "m", Tools: []mcpTool{}, Frames: []ccFrame{text("user", "a"), text("assistant", "b"), text("user", "c")}}
+	body, err := marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := turnKey(req, req.Frames[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for stderr, replays := range map[string]bool{noTurn + "u1": true, "overloaded": false} {
+		dir := t.TempDir()
+		turn, old := filepath.Join(dir, "turns", key), filepath.Join(dir, "projects", "p", "s1.jsonl")
+		for p, b := range map[string]string{
+			filepath.Join(dir, "claude-"+claudeVersion, "claude"): fmt.Sprintf(fakeClaude, stderr),
+			turn: `{"session":"s1","uuid":"u1"}`,
+			old:  "",
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(b), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got strings.Builder
+		_, err := runClaude(context.Background(), dir, body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) })
+		_, noTurnFile := os.Stat(turn)
+		_, noTranscript := os.Stat(old)
+		if (err == nil) != replays || (got.String() == "d") != replays || (noTurnFile != nil) != replays || (noTranscript != nil) != replays {
+			t.Fatalf("%s: err %v, got %q, turn %v, transcript %v", stderr, err, got.String(), noTurnFile, noTranscript)
 		}
 	}
 }

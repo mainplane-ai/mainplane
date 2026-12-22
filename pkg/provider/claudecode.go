@@ -50,7 +50,8 @@ import (
 // of the context and never its source: a step whose context up to its last
 // assistant turn is exactly what a step before sent and got (same model,
 // system prompt, tools and frames) resumes that step's transcript at that
-// turn and sends only what came after it. Any other context is replayed whole.
+// turn and sends only what came after it. Any other context is replayed whole,
+// and so is one whose turn claude does not find in the transcript.
 
 // claudeVersion is the release the frame replay and the hook stop were tested
 // on. Neither is a documented contract, so a new version is tested before the
@@ -107,6 +108,12 @@ var claudeEnv = []string{
 // stopHook is the PreToolUse answer: deny the call and end claude's turn, so
 // no tool runs and no second request goes out.
 const stopHook = `{"continue":false,"stopReason":"mainplane runs tools","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"mainplane runs tools"}}`
+
+// noTurn is claude's error, before any request, for a --resume-session-at that
+// is not in the transcript as it loads it. claude streams such uuids: it drops
+// a turn of only thinking on load, and it makes up a uuid per block for a
+// reply that came whole, as after its fallback from a failed stream.
+const noTurn = "No message found with message.uuid of: "
 
 func ClaudeCode(dir string) Provider {
 	return Provider{
@@ -315,7 +322,11 @@ func keepTurn(dir string, req ccReq, recs []statefile.Record, end ccTurn, resume
 	if resumed.Session == "" {
 		return nil
 	}
-	old, _ := filepath.Glob(transcript(dir, resumed.Session))
+	return dropTranscript(dir, resumed)
+}
+
+func dropTranscript(dir string, turn ccTurn) error {
+	old, _ := filepath.Glob(transcript(dir, turn.Session))
 	for _, p := range old {
 		if err := os.Remove(p); err != nil {
 			return err
@@ -339,13 +350,11 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 	if err != nil {
 		return statefile.Header{}, err
 	}
-	if key != "" {
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, release(dir, resumed, key))
-			}
-		}()
-	}
+	defer func() {
+		if err != nil && key != "" {
+			err = errors.Join(err, release(dir, resumed, key))
+		}
+	}()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return statefile.Header{}, err
@@ -384,9 +393,9 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 	if req.Effort != "" {
 		args = append(args, "--effort", req.Effort)
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
+	run, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(run, bin, args...)
 	cmd.Dir, cmd.Env, cmd.WaitDelay = work, claudeEnviron(dir), 5*time.Second
 	var stderr tail
 	cmd.Stderr = &stderr
@@ -410,8 +419,15 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		cancel(err)
 	}
 	werr := cmd.Wait()
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, err) {
+	if cause := context.Cause(run); cause != nil && !errors.Is(cause, err) {
 		return statefile.Header{}, cause
+	}
+	if err != nil && key != "" && strings.Contains(stderr.String(), noTurn+resumed.UUID) {
+		key = "" // not given back, so this step and every later one replays the context whole
+		if err := dropTranscript(dir, resumed); err != nil {
+			return statefile.Header{}, err
+		}
+		return runClaude(ctx, dir, body, cache, emit)
 	}
 	var exit *exec.ExitError
 	if err == nil && werr != nil && (!end.exit1 || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
