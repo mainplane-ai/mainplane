@@ -689,7 +689,8 @@ func (a *App) get(w http.ResponseWriter, r *http.Request, id string) error {
 	w.Header().Set("Content-Security-Policy", Sandbox)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-cache") // asked again each time, and answered 304 when it is the same
-	if r.URL.Query().Has("v") { // the version a list showed: another one is another URL, so this one is kept, for the key that read it
+	// With v, the version a list showed, it is kept: another version is another URL. Kept for the key that read it.
+	if r.URL.Query().Has("v") {
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 		w.Header().Add("Vary", "Authorization")
 	}
