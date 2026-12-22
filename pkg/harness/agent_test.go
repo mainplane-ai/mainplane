@@ -911,6 +911,13 @@ func TestMidRunRollover(t *testing.T) {
 	if statefile.Derive(chain) != statefile.StatusFailed {
 		t.Fatal("s1 would step again after a restart")
 	}
+	// s2 can close before the run of s1 ends. The workers change adds a record
+	// to s1, and the copy that run ends with would rightly write it.
+	s := r.h.session(s1)
+	r.h.mu.Lock()
+	run := s.done
+	r.h.mu.Unlock()
+	<-run
 	if _, err := r.h.SetWorkers(s1, "test", []statefile.Worker{{Name: "w1"}}); err != nil || statefile.Derive(r.chain(s1)) != statefile.StatusFailed {
 		t.Fatalf("a workers change opened failed s1: %v", err)
 	}
