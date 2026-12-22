@@ -2,6 +2,21 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.14
+
+- Web: a project's dashboard shows at once, and its pictures load as they come near the screen. The page reads an unchanged file once and keeps it, until Log Out clears it. An existing project keeps its own `index.html`: its first visit still waits for its pictures, and later visits are faster. `files/?bodies=1` no longer carries pictures
+- Web: pictures you send show in the chat. Several in a row are a strip to swipe, and a tap shows one full screen
+- Web: dictation no longer slows down and freezes after about a minute. It hears in segments of at most 40 s, and restarts a recognition that stops sending words
+- Web: dictation puts a space between phrases in Safari, and none where the language or the punctuation wants none
+- Harness: when a worker dials again, calls on its old connection end with `worker connection lost`, instead of waiting for a reply that never comes
+- Harness: the system prompt says macOS privacy grants go to Mainplane (`/Applications/Mainplane.app`)
+- Providers: claude-code replays the context when Claude Code does not find the turn to resume (`No message found with message.uuid`), instead of failing every later step of the session
+- Mesh: a worker keeps UDP port 41642 when a network change comes while it starts another process, so a port forward or firewall rule for that port keeps working
+- Catalog: Claude Opus 5.6 and Sonnet 5.6 on Anthropic, Claude Code and OpenRouter, and the X Subscription (Grok) with Grok 4.7 (needs v0.6.13 or later, see `docs/providers.md`)
+- Catalog: Gemini Helium is the default of Google. Gemini 3.5 Flash-Lite is gone, and so is GLM-5.3 on Z.ai and OpenCode Go
+- Catalog: `max_tokens` is 128,000 for Claude Opus 5.6, Opus 5.5 and Sonnet 5.5 on Anthropic
+- Docs: `docs/self-hosting.md` says what to back up
+
 ## v0.6.13
 
 - Mesh: a Windows worker no longer crashes and restarts every minute when Windows sends an IPv4 packet over 2016 bytes (such as a long mDNS query on a busy LAN) out the Mainplane adapter. Such a packet is dropped, and the adapter's IPv4 MTU is now 1280, so Windows fragments it first
