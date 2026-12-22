@@ -16,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -80,7 +81,8 @@ const (
 	modelsWait = 2 * time.Second
 	// inline is the size up to which a file comes with the list that asks
 	// for bodies: a dashboard's data is many small files, and each read
-	// apart is a round trip.
+	// apart is a round trip. A picture never does: hundreds of thumbnails
+	// are megabytes, which the page would wait for at every change.
 	inline = 16 << 10
 	// Sandbox is the policy each file of a store is served with: an origin
 	// of its own, and no network.
@@ -147,7 +149,7 @@ type File struct {
 	Name     string    `json:"name"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
-	Body     []byte    `json:"body,omitempty"` // base64, of a small file when the list is asked for bodies
+	Body     []byte    `json:"body,omitempty"` // base64, of a small data file when the list is asked for bodies
 }
 
 // App is the handler of the routes a session's key reaches, and the projects.
@@ -267,7 +269,7 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 //	DELETE /projects/{id}             ?via= required. ?agents=1 deletes its agents too       -> 204
 //	POST   /projects/{id}/stop        ?via= required. stops every agent of it, ends their    -> 204
 //	                                  timers and stop notices: only a post wakes one again
-//	GET    /projects/{id}/files/      ?prefix= ?bodies=1 for those of the small files too    -> [File]
+//	GET    /projects/{id}/files/      ?prefix= ?bodies=1 for those of the small data files too   -> [File]
 //	GET    /projects/{id}/files/{name} -> the file
 //	PUT    /projects/{id}/files/{name} the file, whole                                       -> 204
 //	DELETE /projects/{id}/files/{name}                                                       -> 204
@@ -687,12 +689,17 @@ func (a *App) get(w http.ResponseWriter, r *http.Request, id string) error {
 	w.Header().Set("Content-Security-Policy", Sandbox)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-cache") // asked again each time, and answered 304 when it is the same
+	// With v, the version a list showed, it is kept: another version is another URL. Kept for the key that read it.
+	if r.URL.Query().Has("v") {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Add("Vary", "Authorization")
+	}
 	http.ServeContent(w, r, name, st.ModTime(), f)
 	return nil
 }
 
 // list is the files under root whose names start with prefix, by name, and
-// with bodies what is in the small ones.
+// with bodies what is in the small ones that are not pictures.
 func list(root, prefix string, bodies bool) ([]File, error) {
 	out := []File{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -709,7 +716,7 @@ func list(root, prefix string, bodies bool) ([]File, error) {
 				return err
 			}
 			f := File{Name: name, Size: i.Size(), Modified: i.ModTime().UTC()}
-			if bodies && f.Size <= inline {
+			if bodies && f.Size <= inline && !strings.HasPrefix(mime.TypeByExtension(filepath.Ext(name)), "image/") {
 				if f.Body, err = os.ReadFile(p); err != nil {
 					return err
 				}

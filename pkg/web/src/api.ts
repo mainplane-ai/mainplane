@@ -21,7 +21,7 @@ export function login(k: string) {
 export function logout(refused = false) {
   localStorage.removeItem(saved)
   if (refused) sessionStorage.setItem("refused", "1")
-  location.reload()
+  void fetch("/web/logout").catch(() => {}).finally(() => location.reload())
 }
 
 // refused asks again after a moment: one 401, say while the harness restarts, must not end a login.
@@ -31,7 +31,7 @@ const refused = async () => {
   return s === 401 || s === 429 // 429: turned away for refused keys
 }
 
-type Options = { method?: string; json?: unknown; text?: string; form?: FormData; body?: BodyInit; signal?: AbortSignal }
+type Options = { method?: string; json?: unknown; text?: string; form?: FormData; body?: BodyInit; signal?: AbortSignal; cache?: RequestCache }
 
 // api is one call. An answer that is not a success is thrown as its text,
 // and a refused key ends the login.
@@ -43,7 +43,7 @@ export async function api(path: string, o: Options = {}): Promise<Response> {
       headers: { Authorization: "Bearer " + key(), ...(o.text !== undefined && { "Content-Type": "text/plain" }) },
       body: o.json !== undefined ? JSON.stringify(o.json) : (o.form ?? o.text ?? o.body),
       signal: o.signal,
-      cache: "no-cache", // a file of a store is asked for again and answered 304 while it is the same
+      cache: o.cache ?? "no-cache", // a file of a store is asked for again and answered 304 while it is the same
     }).catch(e => { if (o.signal?.aborted) throw e; return null })
     // Cloudflare's edge answers with its HTML page for a tunnel whose harness is down, as in a restart; the harness's own errors are text.
     // No answer at all is this device's network.
@@ -101,15 +101,16 @@ export function named(name: unknown): string {
 }
 
 // file is one file of a project's store. Four are read at once at most: a
-// dashboard of a thousand cards asks for all of them together.
+// dashboard of a thousand cards asks for all of them together. With the
+// version a list showed, one read before comes from the browser's cache.
 let free = 4
 const queue: (() => void)[] = []
-export async function file(project: string, name: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+export async function file(project: string, name: string, signal?: AbortSignal, version?: string): Promise<ArrayBuffer> {
   named(name)
   if (free > 0) free--
   else await new Promise<void>(go => queue.push(go))
   try {
-    return await (await api(`/projects/${project}/files/${name}`, { signal })).arrayBuffer()
+    return await (await api(`/projects/${project}/files/${name}${version ? "?v=" + version : ""}`, { signal, cache: version ? "default" : undefined })).arrayBuffer()
   } finally {
     const next = queue.shift()
     if (next) next()

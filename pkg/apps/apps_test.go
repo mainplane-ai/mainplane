@@ -1004,7 +1004,13 @@ func TestProjectStore(t *testing.T) {
 	if got := r.want(200, okey, "GET", "/apps/project/files/cards/0002.json", ""); got != `{"n":2}` {
 		t.Fatalf("read: %s", got)
 	}
-	req, _ := http.NewRequest("GET", r.url+files+"index.html", nil)
+	r.want(204, ckey, "PUT", "/apps/project/files/cards/0002.png", "png")
+	listed = nil
+	_ = json.Unmarshal([]byte(r.want(200, "full", "GET", files+"?prefix=cards/0002&bodies=1", "")), &listed)
+	if len(listed) != 2 || string(listed[0].Body) != `{"n":2}` || listed[1].Body != nil {
+		t.Fatalf("a list with bodies has the data's and no picture's: %+v", listed)
+	}
+	req, _ := http.NewRequest("GET", r.url+files+"index.html?v=1", nil)
 	req.Header.Set("Authorization", "Bearer full")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -1014,14 +1020,17 @@ func TestProjectStore(t *testing.T) {
 	if csp := resp.Header.Get("Content-Security-Policy"); resp.StatusCode != 200 || !strings.HasPrefix(csp, "sandbox allow-scripts; default-src 'none'") {
 		t.Fatalf("page: %d, policy %q", resp.StatusCode, csp)
 	}
+	if kept := resp.Header.Get("Cache-Control"); !strings.Contains(kept, "immutable") || !slices.Contains(resp.Header.Values("Vary"), "Authorization") {
+		t.Fatalf("a version of a file: kept %q, for %q", kept, resp.Header.Values("Vary"))
+	}
 	r.want(204, ckey, "DELETE", "/apps/project/files/cards/0001.json", "")
 	r.want(404, ckey, "DELETE", "/apps/project/files/cards/0001.json", "")
 	r.want(404, "full", "GET", files+"cards/0001.json", "")
 	r.want(204, "full", "PUT", files+"state/seen.json", `{"n":3}`) // the interface writes what a dashboard asks
 	r.want(204, "full", "DELETE", files+"state/seen.json", "")
 	_ = json.Unmarshal([]byte(r.want(200, okey, "GET", "/apps/project/", "")), &p)
-	if p.Counter != 6 {
-		t.Fatalf("counter: %d, want 6 writes", p.Counter)
+	if p.Counter != 7 {
+		t.Fatalf("counter: %d, want 7 writes", p.Counter)
 	}
 
 	// delete: without ?agents=1 the agents stay and are in no project; with it they go
