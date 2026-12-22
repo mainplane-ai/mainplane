@@ -96,6 +96,12 @@ and the settings. Sessions are in `sessions/` in the same directory.
 
 Code: the `Config` type in `pkg/server/server.go`.
 
+### Backups
+
+Mainplane does not back up anything automatically. If you want your own
+backups, the directory that holds `config.json` has your sessions, config and
+keys. Drive files are on each drive's server.
+
 ### The admin worker
 
 The install also makes the server machine a worker named `admin`. The name
