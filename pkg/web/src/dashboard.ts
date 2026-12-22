@@ -51,17 +51,19 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
   let page: string | undefined, ready = false, counter = p.counter
   // The store's list comes with what is in its small files, so a page and its data are one call.
   let store: Promise<Stored[]>, was = new Map<string, string>()
-  const list = () => (store = get<Stored[]>(files + "?bodies=1", signal))
+  const stale = new Set<string>() // what the page wrote since the list: it may read that back
   const read = async (name: string) => {
-    const f = (await store).find(f => f.name === name)
+    const f = stale.has(name) ? undefined : (await store).find(f => f.name === name)
     return f?.body === undefined ? file(p.id, name, signal, f && version(f)) : Uint8Array.from(atob(f.body), c => c.charCodeAt(0)).buffer
   }
 
+  const wrote = (name: unknown) => { stale.add(String(name)); acted() }
   const write = () => ready && page !== undefined && tell({ html: page, inset: [matchMedia("(max-width: 700px)").matches ? 60 : 0, 80] })
   const load = async () => {
     // The page and the design system are asked for beside the list, not after it: a page over the size
     // that comes inside the list would be a second round trip, and a page read before is not modified (304).
-    void list()
+    store = get<Stored[]>(files + "?bodies=1", signal)
+    stale.clear()
     const html = file(p.id, "index.html", signal)
     void assets().catch(() => {})
     const next = await system(text(new Uint8Array(await html)))
@@ -97,9 +99,9 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
     read: d => read(String(d.name)),
     write: d => {
       if (typeof d.body !== "string" && !(d.body instanceof ArrayBuffer) && !(d.body instanceof Blob)) throw new Error("body: a string, an ArrayBuffer or a Blob")
-      return api(files + named(d.name), { method: "PUT", body: d.body }).then(() => { void list(); acted() }) // the page may read back what it wrote
+      return api(files + named(d.name), { method: "PUT", body: d.body }).then(() => wrote(d.name))
     },
-    delete: d => api(files + named(d.name), { method: "DELETE" }).then(acted),
+    delete: d => api(files + named(d.name), { method: "DELETE" }).then(() => wrote(d.name)),
     send: d => api(`${path(paths.AgentRecords, p.orchestrator)}?via=web`, { text: d.data === undefined ? String(d.text) : JSON.stringify(d.data) }).then(acted),
     status: d => api(at + "/status?via=web", { method: "PUT", json: { status: d.status, line: d.line ?? "" } }).then(acted),
     agents: async () => Promise.all((await get<AgentInfo[]>(at + "/agents", signal)).map(async a => {

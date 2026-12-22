@@ -26,7 +26,7 @@ addEventListener("message", e => {
   if (e.source !== parent) return
   const w = waiting.get(e.data.id)
   if (w) { waiting.delete(e.data.id); "error" in e.data ? w.reject(new Error(e.data.error)) : w.resolve(e.data.result) }
-  if (e.data.event === "changed") { e.data.changed.forEach(f => pictures.delete(f.name)); show() }
+  if (e.data.event === "changed") { forget(new Set([...e.data.changed.map(f => f.name), ...e.data.deleted])); show() }
 })
 
 // Data, one small file per item:
@@ -68,20 +68,22 @@ function lane(l) {
   return s
 }
 
-// A picture is read when it comes near the screen, and once: the page waits for none.
-const pictures = new Map() // file name -> blob: URL
-const near = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting).forEach(async ({ target: img }) => {
+// A picture is read when it comes near the screen, so the page waits for none, and its <img> is kept until its card or the picture changes.
+const pictures = new Map() // a card's file -> its <img>
+const near = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting).forEach(({ target: img }) => {
   near.unobserve(img)
-  const name = img.dataset.file
-  if (!pictures.has(name)) pictures.set(name, URL.createObjectURL(new Blob([await call("read", { name })], { type: "image/" + name.split(".").pop().replace("jpg", "jpeg").replace("svg", "svg+xml") }))) // typed, so Open image in new tab shows it
-  img.src = pictures.get(name)
+  const name = img.dataset.file, type = "image/" + name.split(".").pop().replace("jpg", "jpeg").replace("svg", "svg+xml") // typed, so Open image in new tab shows it
+  call("read", { name }).then(b => { img.src = URL.createObjectURL(new Blob([b], { type })) }, () => { img.alt = "No picture " + name })
 }), { root: document, rootMargin: "600px", scrollMargin: "600px" })
+function forget(files) {
+  for (const [f, img] of pictures) if (files.has(f) || files.has(img.dataset.file)) { near.unobserve(img); URL.revokeObjectURL(img.src); pictures.delete(f) }
+}
 
-function card(c) {
+function card(c, file) {
   const div = el("div", "card " + (c.image ? "image" : "metric"))
   if (c.image) {
-    const img = el("img"); img.alt = ""; img.dataset.file = c.image
-    if (pictures.has(c.image)) img.src = pictures.get(c.image); else near.observe(img)
+    let img = pictures.get(file)
+    if (!img) { img = el("img"); img.alt = ""; img.dataset.file = c.image; pictures.set(file, img); near.observe(img) }
     const body = el("div", "body"); body.append(el("h3", "", c.title), el("p", "", c.detail || ""))
     div.append(img, body)
   } else div.append(el("div", "date", c.date ? short(c.date) : ""), el("div", "value", c.value), el("h3", "", c.title), el("div", "label", c.detail || ""))
@@ -102,7 +104,7 @@ async function show() {
   fill("needs", needs.map(need))
   const t = files.includes("timeline.json") ? await json("timeline.json") : { lanes: [] }
   fill("timeline", t.lanes.map(lane), t.updated ? "updated " + short(t.updated) : "")
-  const cards = await Promise.all(of("cards/").reverse().map(async f => card(await json(f))))
+  const cards = await Promise.all(of("cards/").reverse().map(async f => card(await json(f), f)))
   fill("done", cards)
   const any = needs.length + t.lanes.length + cards.length > 0
   document.getElementById("empty").hidden = any
