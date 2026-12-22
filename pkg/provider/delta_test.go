@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,42 @@ func frame(typ, payload string) []byte {
 	b.WriteString(payload)
 	_ = binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(b.Bytes()))
 	return b.Bytes()
+}
+
+func claudeLines(events ...string) string { return strings.Join(events, "\n") + "\n" }
+
+const helPiece = `{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"s","uuid":"e6"}`
+
+// Claude Code starts a reply that broke off over, as a new stream or as one
+// whole message. After a piece is out that fails the step; before one, and
+// for a caller without Delta, it does not.
+func TestDeltaClaudeAgain(t *testing.T) {
+	start := func(id string) string {
+		return `{"type":"stream_event","event":{"type":"message_start","message":{"id":"` + id + `"}}}`
+	}
+	whole := `{"type":"assistant","message":{"id":"msg_2","content":[{"type":"text","text":"Hello"}]},"uuid":"u"}`
+	result := `{"type":"result","subtype":"success","stop_reason":"end_turn","usage":{}}`
+	for name, c := range map[string]struct {
+		body   string
+		silent bool
+		want   error
+		text   string
+	}{
+		"stream":         {body: claudeLines(start("msg_1"), helPiece, start("msg_2"), helPiece, whole, result), want: errAgain},
+		"whole":          {body: claudeLines(start("msg_1"), helPiece, whole, result), want: errAgain},
+		"before a piece": {body: claudeLines(start("msg_1"), start("msg_2"), helPiece, whole, result), text: "Hello"},
+		"no delta":       {body: claudeLines(start("msg_1"), helPiece, whole, result), silent: true, text: "Hello"},
+	} {
+		live := Live{Delta: func(string) {}}
+		if c.silent {
+			live.Delta = nil
+		}
+		var text string
+		_, err := claudeCode{}.Stream(strings.NewReader(c.body), &Cache{}, func(r statefile.Record) { text += string(r.Body) }, live)
+		if !errors.Is(err, c.want) || text != c.text {
+			t.Errorf("%s: err %v, text %q", name, err, text)
+		}
+	}
 }
 
 // Every stream parser passes reply text to delta piece by piece, and no
@@ -98,6 +135,22 @@ func TestDelta(t *testing.T) {
 			`{"choices":[{"delta":{"content":"lo","tool_calls":[{"index":0,"id":"c1","function":{"name":"run","arguments":"{\"x\":1}"}}]}}]}`,
 			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`,
 			`[DONE]`,
+		)},
+		// Recorded from Claude Code 2.1.307 with --include-partial-messages, cut short.
+		"claude-code": {claudeCode{}, claudeLines(
+			`{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"usage":{"input_tokens":1}}},"session_id":"s","uuid":"e1"}`,
+			`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}},"session_id":"s","uuid":"e2"}`,
+			`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm","estimated_tokens":50}},"session_id":"s","uuid":"e3"}`,
+			`{"type":"assistant","message":{"id":"msg_1","model":"m","content":[{"type":"thinking","thinking":"hmm","signature":"x"}]},"session_id":"s","uuid":"u1"}`,
+			`{"type":"stream_event","event":{"type":"content_block_stop","index":0},"session_id":"s","uuid":"e4"}`,
+			`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}},"session_id":"s","uuid":"e5"}`,
+			helPiece,
+			`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}},"session_id":"s","uuid":"e7"}`,
+			`{"type":"assistant","message":{"id":"msg_1","model":"m","content":[{"type":"text","text":"Hello"}]},"session_id":"s","uuid":"u2"}`,
+			`{"type":"stream_event","event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"x\":1}"}},"session_id":"s","uuid":"e8"}`,
+			`{"type":"assistant","message":{"id":"msg_1","model":"m","content":[{"type":"tool_use","id":"c1","name":"mcp__mainplane__run","input":{"x":1}}]},"session_id":"s","uuid":"u3"}`,
+			`{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":1}},"session_id":"s","uuid":"e9"}`,
+			`{"type":"result","subtype":"success","is_error":false,"stop_reason":"tool_use","session_id":"s","usage":{"input_tokens":1,"output_tokens":1}}`,
 		)},
 	} {
 		var got []string

@@ -125,7 +125,7 @@ type Request struct {
 	// Delta, if set, gets each piece of reply text as it streams, never
 	// thinking or call arguments; the text record still comes whole. Once a
 	// piece is out the step is not retried, as once a block is out. claude-code
-	// gives none.
+	// fails the step when Claude Code itself then starts the reply over.
 	Delta func(text string)
 	// Created, if set, is called when the vendor starts the response: OpenAI's
 	// response.created, once per attempt. Other vendors do not call it.
@@ -206,7 +206,7 @@ type Provider struct {
 	Socket   bool                                                    // steps go over the session's WebSocket, see Conn: the openai envelope at OpenAI's own endpoint
 	// Run, if set, makes the step instead of an HTTP request: claude-code's
 	// process. It retries what it can itself.
-	Run func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record)) (statefile.Header, error)
+	Run func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error)
 	// ContextLimit is a session's on a model the catalog does not have; 0 is
 	// unset.
 	ContextLimit int
@@ -317,7 +317,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 	}
 	if p.Run != nil {
 		sent := time.Now().UTC().Truncate(time.Millisecond)
-		h, err := p.Run(ctx, body, &cache, emit)
+		h, err := p.Run(ctx, body, &cache, emit, Live{req.Delta, req.Created})
 		if err != nil {
 			return statefile.Header{}, err
 		}

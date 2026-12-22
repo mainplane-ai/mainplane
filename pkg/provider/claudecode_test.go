@@ -65,12 +65,16 @@ case "$*" in *--resume*)
 	echo '{"type":"result","subtype":"error_during_execution","is_error":true}'
 	exit 1
 esac
+case "$*" in *--include-partial-messages*)
+	echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"p"}}}'
+esac
 echo '{"type":"assistant","uuid":"u2","message":{"content":[{"type":"text","text":"d"}]}}'
 echo '{"type":"result","subtype":"success","session_id":"s2","stop_reason":"end_turn","usage":{}}'
 `
 
 // A turn claude does not find in its transcript is replayed whole in the same
-// step and not kept; after any other error it is kept for the next try.
+// step and not kept; after any other error it is kept for the next try. claude
+// streams pieces only to a caller with Delta.
 func TestClaudeCodeResume(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake claude is a shell script")
@@ -87,7 +91,16 @@ func TestClaudeCodeResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for stderr, replays := range map[string]bool{noTurn + "u1": true, "overloaded": false} {
+	var pieces string
+	delta := func(s string) { pieces += s }
+	for _, c := range []struct {
+		stderr  string
+		replays bool
+		live    Live
+		pieces  string
+	}{{noTurn + "u1", true, Live{}, ""}, {noTurn + "u1", true, Live{Delta: delta}, "p"}, {"overloaded", false, Live{Delta: delta}, ""}} {
+		stderr, replays := c.stderr, c.replays
+		pieces = ""
 		dir := t.TempDir()
 		turn, old := filepath.Join(dir, "turns", key), filepath.Join(dir, "projects", "p", "s1.jsonl")
 		for p, b := range map[string]string{
@@ -103,11 +116,11 @@ func TestClaudeCodeResume(t *testing.T) {
 			}
 		}
 		var got strings.Builder
-		_, err := runClaude(context.Background(), dir, body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) })
+		_, err := runClaude(context.Background(), dir, body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) }, c.live)
 		_, noTurnFile := os.Stat(turn)
 		_, noTranscript := os.Stat(old)
-		if (err == nil) != replays || (got.String() == "d") != replays || (noTurnFile != nil) != replays || (noTranscript != nil) != replays {
-			t.Fatalf("%s: err %v, got %q, turn %v, transcript %v", stderr, err, got.String(), noTurnFile, noTranscript)
+		if (err == nil) != replays || (got.String() == "d") != replays || (noTurnFile != nil) != replays || (noTranscript != nil) != replays || pieces != c.pieces {
+			t.Fatalf("%s: err %v, got %q, pieces %q, turn %v, transcript %v", stderr, err, got.String(), pieces, noTurnFile, noTranscript)
 		}
 	}
 }

@@ -235,6 +235,7 @@ type anthEvent struct {
 }
 
 type anthStart struct {
+	ID    string          `json:"id"`
 	Usage json.RawMessage `json:"usage"` // the only one that splits cache writes by TTL
 }
 
