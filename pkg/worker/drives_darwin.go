@@ -48,14 +48,16 @@ const (
 // Linux. resvport: a Linux export takes only a port below 1024, which the
 // Linux client uses and the macOS one only when asked. inet6: only the
 // mesh address, never another the server's name resolves to, such as its
-// Tailscale IPv4 address. An address the server does not export to makes
-// the macOS 26 kernel panic when the client then moves on to the next one.
+// Tailscale IPv4 address. port, retrycnt=0: a mount connects once, and the
+// next round is the retry. The macOS kernel panics when a mount whose first
+// call failed, as on a server that does not export to this Mac yet, connects
+// again: to a next address, after asking the portmapper, or on its own retry.
 // nocallback: the server never connects back to the Mac, so the Mac gets no
 // delegations and opens no callback socket. The macOS kernel frees a callback
 // socket without first removing the upcall on it, so a late upcall runs on
 // freed memory: this panicked M6 Macs in nfs4_cb_rcv. A Mac asleep for over
 // 20s loses its open state on the server; that is the lease, by design.
-const mountOpts = "vers=4.0,hard,intr,actimeo=1,resvport,inet6,nocallback"
+const mountOpts = "vers=4.0,hard,intr,actimeo=1,resvport,inet6,port=" + nfsPort + ",retrycnt=0,nocallback"
 
 // The macOS client marks a mount not responding after this many seconds
 // without a reply, and macOS then offers Disconnect All, which drops unsaved
