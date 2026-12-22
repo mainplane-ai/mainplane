@@ -26,7 +26,7 @@ addEventListener("message", e => {
   if (e.source !== parent) return
   const w = waiting.get(e.data.id)
   if (w) { waiting.delete(e.data.id); "error" in e.data ? w.reject(new Error(e.data.error)) : w.resolve(e.data.result) }
-  if (e.data.event === "changed") show()
+  if (e.data.event === "changed") { e.data.changed.forEach(f => pictures.delete(f.name)); show() }
 })
 
 // Data, one small file per item:
@@ -68,10 +68,20 @@ function lane(l) {
   return s
 }
 
-async function card(c) {
+// A picture is read when it comes near the screen, and once: the page waits for none.
+const pictures = new Map() // file name -> blob: URL
+const near = new IntersectionObserver(seen => seen.filter(e => e.isIntersecting).forEach(async ({ target: img }) => {
+  near.unobserve(img)
+  const name = img.dataset.file
+  if (!pictures.has(name)) pictures.set(name, URL.createObjectURL(new Blob([await call("read", { name })], { type: "image/" + name.split(".").pop().replace("jpg", "jpeg").replace("svg", "svg+xml") }))) // typed, so Open image in new tab shows it
+  img.src = pictures.get(name)
+}), { root: document, rootMargin: "600px", scrollMargin: "600px" })
+
+function card(c) {
   const div = el("div", "card " + (c.image ? "image" : "metric"))
   if (c.image) {
-    const img = el("img"); img.alt = ""; img.src = URL.createObjectURL(new Blob([await call("read", { name: c.image })], { type: "image/" + c.image.split(".").pop().replace("jpg", "jpeg").replace("svg", "svg+xml") })) // typed, so Open image in new tab shows it
+    const img = el("img"); img.alt = ""; img.dataset.file = c.image
+    if (pictures.has(c.image)) img.src = pictures.get(c.image); else near.observe(img)
     const body = el("div", "body"); body.append(el("h3", "", c.title), el("p", "", c.detail || ""))
     div.append(img, body)
   } else div.append(el("div", "date", c.date ? short(c.date) : ""), el("div", "value", c.value), el("h3", "", c.title), el("div", "label", c.detail || ""))

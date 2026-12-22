@@ -123,6 +123,11 @@ func handler(api http.Handler) http.Handler {
 			serveDS(w, r, name, etag)
 			return
 		}
+		if r.URL.Path == "/web/logout" { // what the browser kept of the projects' files ends with the login
+			h.Set("Clear-Site-Data", `"cache"`)
+			h.Set("Cache-Control", "no-store")
+			return
+		}
 		if name, ok := strings.CutPrefix(r.URL.Path, "/web/"); ok {
 			b, ok := asset(assets, root, name)
 			if !ok {

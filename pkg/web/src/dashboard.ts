@@ -6,6 +6,7 @@ import { path, paths, type AgentInfo } from "./api.gen"
 
 export const frameURL = new URL("frame.html", import.meta.url).href
 type Stored = { name: string; size: number; modified: string; body?: string }
+const version = (f: Stored) => f.modified + "." + f.size
 const bare = (f: Stored) => ({ name: f.name, size: f.size, modified: f.modified })
 // tail is how many of an agent's last records a dashboard is told of: what the agent does now, not its history.
 const tail = 20
@@ -50,21 +51,22 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
   let page: string | undefined, ready = false, counter = p.counter
   // The store's list comes with what is in its small files, so a page and its data are one call.
   let store: Promise<Stored[]>, was = new Map<string, string>()
+  const list = () => (store = get<Stored[]>(files + "?bodies=1", signal))
   const read = async (name: string) => {
     const f = (await store).find(f => f.name === name)
-    return f?.body === undefined ? file(p.id, name, signal) : Uint8Array.from(atob(f.body), c => c.charCodeAt(0)).buffer
+    return f?.body === undefined ? file(p.id, name, signal, f && version(f)) : Uint8Array.from(atob(f.body), c => c.charCodeAt(0)).buffer
   }
 
   const write = () => ready && page !== undefined && tell({ html: page, inset: [matchMedia("(max-width: 700px)").matches ? 60 : 0, 80] })
   const load = async () => {
     // The page and the design system are asked for beside the list, not after it: a page over the size
     // that comes inside the list would be a second round trip, and a page read before is not modified (304).
-    store = get<Stored[]>(files + "?bodies=1", signal)
+    void list()
     const html = file(p.id, "index.html", signal)
     void assets().catch(() => {})
     const next = await system(text(new Uint8Array(await html)))
     const now = await store, old = was
-    was = new Map(now.map(f => [f.name, f.modified + f.size]))
+    was = new Map(now.map(f => [f.name, version(f)]))
     // A page that stays is told which files are new or changed and which are gone.
     if (next === page) return tell({ event: "changed", changed: now.filter(f => old.get(f.name) !== was.get(f.name)).map(bare), deleted: [...old.keys()].filter(n => !was.has(n)) })
     const first = page === undefined
@@ -95,7 +97,7 @@ export function dashboard(p: Project, signal: AbortSignal): HTMLElement {
     read: d => read(String(d.name)),
     write: d => {
       if (typeof d.body !== "string" && !(d.body instanceof ArrayBuffer) && !(d.body instanceof Blob)) throw new Error("body: a string, an ArrayBuffer or a Blob")
-      return api(files + named(d.name), { method: "PUT", body: d.body }).then(acted)
+      return api(files + named(d.name), { method: "PUT", body: d.body }).then(() => { void list(); acted() }) // the page may read back what it wrote
     },
     delete: d => api(files + named(d.name), { method: "DELETE" }).then(acted),
     send: d => api(`${path(paths.AgentRecords, p.orchestrator)}?via=web`, { text: d.data === undefined ? String(d.text) : JSON.stringify(d.data) }).then(acted),
