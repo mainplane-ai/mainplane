@@ -18,6 +18,14 @@ const app = ([["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"]].fin
 let refused = false
 const micOff = "The microphone is off for this site. " + (ios ? `Reload to be asked again, or allow it in Settings > Apps > ${app} > Microphone. The keyboard's mic works too` : "Allow it in the site settings next to the address, then reload")
 
+// gap is the space between two pieces of dictated text: none where one is there, after an opening bracket or
+// quote, before punctuation, or next to a script written without spaces.
+const unspaced = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\uff00-\uffef]/u
+const gap = (a: string, b: string) => {
+  const l = a.match(/[^\s\p{Ps}\p{Pi}]$/u), r = b.match(/^[^\s.,!?;:…\p{Pe}\p{Pf}]/u)
+  return l && r && !unspaced.test(l[0] + r[0]) ? " " : ""
+}
+
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
 // limit is the harness's bound on one post (harness.MaxPost).
 const limit = 8 << 20
@@ -238,12 +246,14 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     // anywhere else keeps all that is there, and what is heard next goes in at the caret.
     let at = box.selectionStart, len = 0, from = 0, cut = at, hold = -1, size = box.value.length
     let results: ArrayLike<Result> = []
-    const words = (l: Result[]) => l.map(x => x[0].transcript).join("").trim()
+    // Chrome starts a later result with a space, Safari does not: gap alone decides.
+    const words = (l: Result[]) => l.map(x => x[0].transcript.replace(/^ +| +$/g, "")).reduce((a, t) => a + gap(a, t) + t, "").trim()
     const put = (upto: number) => {
       const list = Array.from(results).slice(from, upto), fin = list.filter(x => x.isFinal).length // results are final in order
-      const head = box.value.slice(0, at), tail = box.value.slice(at + len), pad = /\S$/.test(head) ? " " : ""
+      const head = box.value.slice(0, at), tail = box.value.slice(at + len)
       let heard = words(list)
-      if (heard) heard = pad + heard + (/^\S/.test(tail) ? " " : "") // one space between words
+      const pad = gap(head, heard)
+      if (heard) heard = pad + heard + gap(heard, tail)
       const c = box.selectionStart
       box.value = head + heard + tail
       const to = c >= at + len ? c + heard.length - len : c // the caret stays where it was in the text
