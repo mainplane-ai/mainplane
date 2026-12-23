@@ -9,8 +9,18 @@ import { path, paths } from "./api.gen"
 
 declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
 type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean }
-type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
-const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
+type Recognition = { lang: string; processLocally?: boolean; unspokenPunctuation?: boolean; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
+type Model = { langs: string[]; processLocally: true }
+type Engine = { new (): Recognition; available?(m: Model): Promise<string>; install?(m: Model): Promise<boolean> }
+const Speech = (window as unknown as { SpeechRecognition?: Engine }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: Engine }).webkitSpeechRecognition
+// Chrome on a computer hears on the device once it has the language's model (about 220 MB, once per browser), with
+// punctuation. Google's service gives none, and falls behind by a minute when speech goes on with no pause. The first
+// dictation gets the model, and uses the service until it is there.
+const model: Model = { langs: [navigator.language], processLocally: true }
+let local = false
+const ready = async () => (local = (await Speech?.available?.(model)) === "available")
+ready().catch(() => {})
+const install = async () => local || (await ready()) || ((await Speech?.install?.(model)) && (await ready()))
 // Where the microphone is turned on: iOS has it per browser app in Settings, other browsers per site.
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 const app = ([["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"]].find(([k]) => navigator.userAgent.includes(k)) ?? ["", "Safari"])[1]
@@ -215,6 +225,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // on a hard error, with its chat not shown or the page in the background, and when 3 in a row end in under a
   // second with no words (a loop). One recognition hears at most 40 s, and it ends at the first pause after 15 s:
   // Safari's slows down as it goes, and after about a minute it hears nothing more, with no end and no error.
+  // On the device (local) it needs no such end, and each one can cost words.
   // One that sends no words for 8 s after it heard some is taken for stuck, and a new one starts.
   let on = false, quick = 0, idle = 0, last = ""
   const wait = () => (clearTimeout(idle), (idle = setTimeout(() => (say("Dictation stopped after 2 minutes with no words"), end()), 120e3)))
@@ -225,21 +236,23 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (!isSecureContext) return say("Dictation works only on an https page")
     ;(on = true), (quick = 0), (note.hidden = true), wait()
     listen()
+    install().catch(() => {}) // with no model it stays with the service
   }
   const listen = () => {
-    const r = new Speech!(), began = Date.now()
+    const r = new Speech!(), began = Date.now(), here = local
     let heard = false, changed = began, stopped = 0
     const tick = setInterval(() => {
       const now = Date.now(), quiet = now - changed, age = now - began
       if (!on) stopped ||= now // a tap on stop
       if ((heard && quiet > 8e3) || (stopped && now - stopped > 3e3)) return over()
-      if (!stopped && (age > 40e3 || (age > 15e3 && heard && quiet > 1e3))) (stopped = now), r.stop() // its last words come final, then its end
+      if (!stopped && !here && (age > 40e3 || (age > 15e3 && heard && quiet > 1e3))) (stopped = now), r.stop() // its last words come final, then its end
     }, 250)
     // over ends one that does not end by itself: what it heard stays in the box.
     const over = () => ((r.onresult = r.onerror = r.onend = null), r.abort(), ended())
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
+    if (here) r.processLocally = r.unspokenPunctuation = true
     // What is heard goes in at the caret: the box shows results from from on at at..at+len, and cut is where
     // the first one not yet final starts. A key typed after them keeps what is final; the one still changing
     // is held where it is until it is final, and what is heard after it goes in at the caret then. A key typed
