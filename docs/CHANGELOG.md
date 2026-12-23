@@ -5,7 +5,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 ## v0.6.15
 
 - Providers: `openai` and `chatgpt` send the system prompt as a developer message at the start of the input, so GPT-6.2 and later (Sol, Astra) read it from the cache. Before, these models billed the whole system prompt uncached on every step. An `openai` provider with a URL of its own is unchanged
-- Providers: after the update, an idle agent on `openai` or `chatgpt` continues in a new session at its next message. Other sessions on GPT-6.2 and later write the cache once at their next step
+- Providers: after the update, an idle agent on `openai` or `chatgpt` continues in a new session at its next message. Other sessions on GPT-6.2 and later write the cache once at their next step, and OpenAI drops their earlier hidden reasoning once (tested on Sol; Astra is assumed to do the same). Their messages and tool results stay
 - Providers: `Request.Delta` gets the reply text from claude-code as it streams. `Provider.Run` has a new last parameter, `live Live`: a program that sets its own `Run` must add it
 - Drives: a macOS worker mounts a drive with `port=2049` and `retrycnt=0`, so a first mount that the server refuses ends with its error instead of a second try that can panic the kernel
 - Catalog: Claude Opus 5.6 and Sonnet 5.6 on Bedrock, and Kimi K3.2 Flash on OpenCode Go
