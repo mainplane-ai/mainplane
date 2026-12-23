@@ -150,11 +150,11 @@ func defaultConf(cat *catalog.Catalog, ps []api.ProviderInfo, newest []api.Info)
 	return cf, nil
 }
 
-// price is the cost of a config: its preset's, else the preset of its
-// model's; unknown is free.
+// price is the cost of a config: its preset's when that is of its model, else
+// the preset of its model's; unknown is free.
 func price(cat *catalog.Catalog, cf statefile.Conf) catalog.Cost {
 	for _, id := range []string{cf.Preset, cf.Model} {
-		if p, ok := cat.Presets[id]; ok {
+		if p, ok := cat.Presets[id]; ok && p.Provider+"/"+p.Model == cf.Model {
 			return p.Cost
 		}
 	}

@@ -23,7 +23,7 @@ import (
 
 // cacheV is the cache's format. Bump it when what infoOf, Derive, LastStep or
 // lost make of a file changes: a cache of another format is not used. Info.Long
-// came without a bump, which costs a read of every file: an entry from before it
+// came without a bump, to save a read of every file: an entry from before it
 // is priced at the base rates until its session is read again.
 const cacheV = 3
 
