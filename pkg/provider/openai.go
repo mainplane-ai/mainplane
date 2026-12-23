@@ -38,7 +38,7 @@ func OpenAI(url, key string) Provider {
 // minutes and rarely past 25, grok-4.7 to 10 minutes and rarely past 20 (see
 // grok47TTL); clock not measured. ChatGPT's is its own, below.
 var respCache = map[string]openai{
-	openaiURL:                {ttl: 1800, anchor: "start", options: true},
+	openaiURL:                {ttl: 1800, anchor: "start", options: true, developer: true},
 	"https://api.meta.ai/v1": {ttl: 1800, anchor: "start", likely: true},
 	"https://api.x.ai/v1":    {ttl: 1200, likely: true},
 }
@@ -59,11 +59,15 @@ func bearer(r *http.Request, key string) {
 // openai is the Responses envelope. ttl, anchor and likely are its vendor's
 // cache, as Cache has them. options sends prompt_cache_options, which only
 // OpenAI's own API takes: ChatGPT answers 400, and Meta and xAI ignore it.
+// developer sends the system prompt as a developer message at the start of
+// input: from GPT-6.2 on, OpenAI puts instructions after input, where no
+// cache reaches them. Meta and xAI cache instructions.
 type openai struct {
-	ttl     int
-	anchor  string
-	likely  bool
-	options bool
+	ttl       int
+	anchor    string
+	likely    bool
+	options   bool
+	developer bool
 }
 
 // respOptions makes OpenAI report cache writes by TTL in usage; the TTL is
@@ -148,6 +152,10 @@ func (e openai) Compile(req Request) ([]byte, Cache, error) {
 	}
 	if e.options {
 		body.CacheOptions = respOptions
+	}
+	if e.developer && body.Instructions != "" {
+		body.Input = append(body.Input, respMessage{Role: "developer", Content: []respPart{{Type: "input_text", Text: body.Instructions}}})
+		body.Instructions = ""
 	}
 	for _, t := range req.Tools {
 		body.Tools = append(body.Tools, respTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: t.Schema})
