@@ -2,6 +2,13 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.6.15
+
+- Providers: `openai` and `chatgpt` send the system prompt as a developer message at the start of the input, so GPT-6.2 and later (Sol, Astra) read it from the cache. Before, these models billed the whole system prompt uncached on every step. An `openai` provider with a URL of its own is unchanged
+- Providers: after the update, an idle agent on `openai` or `chatgpt` continues in a new session at its next message. Other sessions on GPT-6.2 and later write the cache once at their next step
+- Providers: `Request.Delta` gets the reply text from claude-code as it streams. `Provider.Run` has a new last parameter, `live Live`: a program that sets its own `Run` must add it
+- Catalog: Claude Opus 5.6 and Sonnet 5.6 on Bedrock, and Kimi K3.2 Flash on OpenCode Go
+
 ## v0.6.14
 
 - Web: a project's dashboard shows at once, and its pictures load as they come near the screen. The page reads an unchanged file once and keeps it, until Log Out clears it. An existing project keeps its own `index.html`: its first visit still waits for its pictures, and later visits are faster. `files/?bodies=1` no longer carries pictures
