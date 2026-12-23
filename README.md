@@ -136,7 +136,7 @@ T3 Code and Orca are apps that run other coding agents, such as Claude Code and 
 <details>
 <summary>How is it different from Grok Bot or Dots?</summary>
 
-Grok Bot and Dots are hosted services: each bot works on its own cloud computer with that company's models. Mainplane is open source, runs on machines you own, and lets you choose the model from a Claude, ChatGPT, or OpenCode Go plan, an API key, or a local model. Mainplane agents can use any machine you connect.
+Grok Bot and Dots are hosted services. Mainplane is open source, runs on your own machines, and works with your Claude, ChatGPT, or OpenCode Go plan, an API key, or a local model.
 </details>
 
 <details>
