@@ -96,7 +96,7 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   // and against a chat that has just grown (new records, a relayout) the end would read as scrolled up and stop following.
   // One out of view has no height, and one just shown has a height not handled yet: neither scroll is the user's.
   let end = true, seen = [0, 0]
-  const toEnd = () => (log.scrollTop = log.scrollHeight)
+  const toEnd = () => ((seen = [log.scrollHeight, log.clientHeight]), (log.scrollTop = seen[0]))
   log.addEventListener("scroll", () => { if (log.clientHeight && log.clientHeight === seen[1]) end = seen[0] - log.scrollTop - seen[1] < 40 }, { passive: true })
   const keep = new ResizeObserver(() => { if (end) toEnd(); seen = [log.scrollHeight, log.clientHeight] })
   keep.observe(thread, { box: "border-box" }) // border-box: the composer growing pads the thread
