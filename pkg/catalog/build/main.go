@@ -261,10 +261,10 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 }
 
 // cost is c, a model's models.dev price, as preset s pays it. models.dev has
-// Claude's 5-minute cache write, 1.25x input; the anthropic and bedrock
-// envelopes write Claude's cache for 1 hour, which costs 2x.
+// the 5-minute cache write; every envelope writes Claude's cache for 1 hour, and
+// so does openai-chat Kimi K3's on Moonshot's own API, which costs 2x input.
 func cost(s sourcePreset, c catalog.Cost) catalog.Cost {
-	if (s.Provider == "anthropic" || s.Provider == "bedrock") && strings.Contains(s.Model, "claude") {
+	if strings.Contains(s.Model, "claude") || s.Provider == "moonshot" && strings.HasPrefix(s.Model, "kimi-k3") {
 		c.CacheWrite = 2 * c.Input
 	}
 	return c
