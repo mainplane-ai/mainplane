@@ -208,14 +208,9 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 		return catalog.Preset{}, fmt.Errorf("%s/%s: deprecated in models.dev %s", s.Provider, s.Model, p.ModelsDev)
 	}
 	envelope := provider.Shapes[p.Shape](provider.Config{}).Envelope
-	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: s.Tools, ContextLimit: min(contextLimit, m.Limit.Context), Input: []string{}, Cost: m.Cost}
+	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: s.Tools, ContextLimit: min(contextLimit, m.Limit.Context), Input: []string{}, Cost: cost(s, m.Cost)}
 	if p.Plan {
 		pr.Cost = catalog.Cost{}
-	}
-	// models.dev has Claude's 5-minute write, 1.25x input. The anthropic and
-	// bedrock envelopes write Claude's cache for 1 hour, which costs 2x.
-	if (s.Provider == "anthropic" || s.Provider == "bedrock") && strings.Contains(s.Model, "claude") {
-		pr.Cost.CacheWrite = 2 * pr.Cost.Input
 	}
 	if pr.Tools == "" {
 		pr.Tools = "default"
@@ -263,6 +258,16 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	pr.Params = raw(merge(params, s.Params))
 	return pr, nil
+}
+
+// cost is c, a model's models.dev price, as preset s pays it. models.dev has
+// Claude's 5-minute cache write, 1.25x input; the anthropic and bedrock
+// envelopes write Claude's cache for 1 hour, which costs 2x.
+func cost(s sourcePreset, c catalog.Cost) catalog.Cost {
+	if (s.Provider == "anthropic" || s.Provider == "bedrock") && strings.Contains(s.Model, "claude") {
+		c.CacheWrite = 2 * c.Input
+	}
+	return c
 }
 
 // effortAs is the params an effort is for preset s: its own, else its
