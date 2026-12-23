@@ -32,8 +32,8 @@ var anthLimits = Limits{Side: 2576, Pixels: 3_700_000, Bytes: 10 << 20 * 3 / 4, 
 // request that writes or reads it.
 const anthCacheTTL = 3600
 
-// claude reports whether a model takes Claude's cache marks. Only Claude
-// does: MiniMax behind the anthropic shape ignores them.
+// claude reports whether a model takes Claude's 1 hour cache marks. Behind the
+// anthropic shape Qwen takes qwenMark, and MiniMax ignores marks.
 func claude(model string) bool { return strings.Contains(model, "claude") }
 
 func Anthropic(url, key string) Provider {
@@ -113,15 +113,18 @@ func (e anthropic) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
 	rest = fit(e, rest, anthLimits)
 	body := anthReq{Model: req.Model, Stream: true, Messages: []anthMsg{}}
-	mark := claude(req.Model)
 	var cache Cache
-	if mark {
-		cache = Cache{TTL: anthCacheTTL, Anchor: "start"}
+	var mark *anthCache
+	switch {
+	case claude(req.Model):
+		mark, cache = ephemeral, Cache{TTL: anthCacheTTL, Anchor: "start"}
+	case strings.Contains(req.Model, "qwen"):
+		mark, cache = qwenMark, Cache{TTL: qwenCacheTTL, Anchor: "end"}
 	}
 	if len(system) > 0 {
 		body.System = []anthBlock{{Type: "text", Text: systemText(system)}}
-		if mark {
-			body.System[0].CacheControl = ephemeral
+		if mark != nil {
+			body.System[0].CacheControl = mark
 			cache.Marks = append(cache.Marks, system[len(system)-1].ID)
 		}
 	}
@@ -140,8 +143,8 @@ func (e anthropic) Compile(req Request) ([]byte, Cache, error) {
 			continue
 		}
 		blocks := anthUser(t.Records)
-		if mark && slices.Contains(marked, i) {
-			blocks[len(blocks)-1].CacheControl = ephemeral
+		if mark != nil && slices.Contains(marked, i) {
+			blocks[len(blocks)-1].CacheControl = mark
 			cache.Marks = append(cache.Marks, t.Records[len(t.Records)-1].ID)
 		}
 		body.Messages = append(body.Messages, anthMsg{Role: "user", Content: blocks})
