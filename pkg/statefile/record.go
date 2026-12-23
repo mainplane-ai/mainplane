@@ -67,6 +67,7 @@ type Header struct {
 
 	Step     string `json:"step,omitempty"`     // text, thinking, call: the step that closes it
 	Provider string `json:"provider,omitempty"` // thinking: who signed it. step: who served it
+	Phase    string `json:"phase,omitempty"`    // text: OpenAI's commentary or final_answer
 
 	For        string `json:"for,omitempty"`         // result, error: the record it answers
 	Exit       *int   `json:"exit,omitempty"`        // result of run

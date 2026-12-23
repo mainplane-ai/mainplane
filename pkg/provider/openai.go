@@ -38,8 +38,8 @@ func OpenAI(url, key string) Provider {
 // minutes and rarely past 25, grok-4.7 to 10 minutes and rarely past 20 (see
 // grok47TTL); clock not measured. ChatGPT's is its own, below.
 var respCache = map[string]openai{
-	openaiURL:                {ttl: 1800, anchor: "start", options: true, developer: true},
-	"https://api.meta.ai/v1": {ttl: 1800, anchor: "start", likely: true},
+	openaiURL:                {ttl: 1800, anchor: "start", options: true, developer: true, phase: true},
+	"https://api.meta.ai/v1": {ttl: 1800, anchor: "start", likely: true, phase: true},
 	"https://api.x.ai/v1":    {ttl: 1200, likely: true},
 }
 
@@ -61,13 +61,16 @@ func bearer(r *http.Request, key string) {
 // OpenAI's own API takes: ChatGPT answers 400, and Meta and xAI ignore it.
 // developer sends the system prompt as a developer message at the start of
 // input: from GPT-6.2 on, OpenAI puts instructions after input, where no
-// cache reaches them. Meta and xAI cache instructions.
+// cache reaches them. Meta and xAI cache instructions. phase sends a reply
+// text's phase back: without it, from GPT-6.2 on, OpenAI drops the reasoning
+// that followed the text. Grok has returned none.
 type openai struct {
 	ttl       int
 	anchor    string
 	likely    bool
 	options   bool
 	developer bool
+	phase     bool
 }
 
 // respOptions makes OpenAI report cache writes by TTL in usage; the TTL is
@@ -122,6 +125,7 @@ type respPart struct {
 
 type respMessage struct {
 	Role    string     `json:"role"`
+	Phase   string     `json:"phase,omitempty"`
 	Content []respPart `json:"content"`
 }
 
@@ -244,7 +248,11 @@ func (e openai) assistant(recs []statefile.Record) ([]any, error) {
 	for _, r := range recs {
 		switch r.Kind {
 		case statefile.Text:
-			items = append(items, respMessage{Role: "assistant", Content: []respPart{{Type: "output_text", Text: string(r.Body)}}})
+			m := respMessage{Role: "assistant", Content: []respPart{{Type: "output_text", Text: string(r.Body)}}}
+			if e.phase {
+				m.Phase = r.Phase
+			}
+			items = append(items, m)
 		case statefile.Thinking:
 			if r.Provider == e.Name() {
 				items = append(items, json.RawMessage(r.Body))
@@ -294,6 +302,7 @@ type respItem struct {
 	CallID    string     `json:"call_id"`
 	Name      string     `json:"name"`
 	Arguments string     `json:"arguments"`
+	Phase     string     `json:"phase"`
 	Content   []respPart `json:"content"`
 }
 
@@ -311,7 +320,7 @@ func respRecord(raw json.RawMessage) (statefile.Record, bool, error) {
 		if len(r.Body) == 0 {
 			return r, false, nil
 		}
-		r.Kind, r.Type = statefile.Text, "text/plain"
+		r.Kind, r.Type, r.Phase = statefile.Text, "text/plain", item.Phase
 	// Persistent reasoning's timing items: OpenAI refuses a request that
 	// does not replay them, so they go back raw with the reasoning.
 	case "reasoning", "reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output":
