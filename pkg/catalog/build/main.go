@@ -212,6 +212,11 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	if p.Plan {
 		pr.Cost = catalog.Cost{}
 	}
+	// models.dev has Claude's 5-minute write, 1.25x input. The anthropic and
+	// bedrock envelopes write Claude's cache for 1 hour, which costs 2x.
+	if (s.Provider == "anthropic" || s.Provider == "bedrock") && strings.Contains(s.Model, "claude") {
+		pr.Cost.CacheWrite = 2 * pr.Cost.Input
+	}
 	if pr.Tools == "" {
 		pr.Tools = "default"
 	}
