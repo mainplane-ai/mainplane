@@ -386,9 +386,10 @@ function keep(p: Project) {
     head.hidden = tabs.hidden = !on
     dash.hidden = !on || sub === "chat" || sub === "files"
     write.hidden = !on || sub === "files"
-    log.style.cssText = sub === "chat" ? "" : skip
+    const back = chatting && log.style.cssText // the chat comes into view: at its end on a phone, else where it was
+    log.style.cssText = chatting ? "" : skip
     ;["", "chat"].forEach((name, i) => (tabs.children[i].ariaSelected = String(sub === name)))
-    log.scrollTop = top
+    if (back) matchMedia("(max-width: 700px)").matches ? log.dispatchEvent(new Event("show")) : (log.scrollTop = top)
     // The agents are counted again behind each view shown.
     if (on) void get<AgentInfo[]>(at + "/agents", signal).then(list => (count.textContent = String(list.length)), () => {})
   }

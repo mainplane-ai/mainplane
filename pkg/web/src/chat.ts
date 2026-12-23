@@ -94,12 +94,17 @@ export function chat(id: string, signal: AbortSignal, on = () => true): HTMLElem
   // It stays where it is while the user has scrolled up to read.
   // A scroll is measured against the size the observer last handled: a frame runs scroll events before the observer,
   // and against a chat that has just grown (new records, a relayout) the end would read as scrolled up and stop following.
+  // One out of view has no height, and one just shown has a height not handled yet: neither scroll is the user's.
   let end = true, seen = [0, 0]
-  const toEnd = () => (log.scrollTop = log.scrollHeight)
-  log.addEventListener("scroll", () => (end = seen[0] - log.scrollTop - seen[1] < 40), { passive: true })
+  const toEnd = () => ((seen = [log.scrollHeight, log.clientHeight]), (log.scrollTop = seen[0]))
+  log.addEventListener("scroll", () => { if (log.clientHeight && log.clientHeight === seen[1]) end = seen[0] - log.scrollTop - seen[1] < 40 }, { passive: true })
   const keep = new ResizeObserver(() => { if (end) toEnd(); seen = [log.scrollHeight, log.clientHeight] })
   keep.observe(thread, { box: "border-box" }) // border-box: the composer growing pads the thread
   keep.observe(log) // a phone's keyboard coming up makes the chat shorter
+  // On a phone, coming back to the chat shows its end: from another view (its project says show), or from another app.
+  const back = () => ((end = true), toEnd())
+  log.addEventListener("show", back)
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && on() && matchMedia("(max-width: 700px)").matches && back(), { signal })
   // A call and its result may come in different pages: a result whose call is not drawn yet waits for it.
   const calls = new Map<string, HTMLElement>(), results = new Map<string, string>()
   // The user's pictures show as in Messages: those in a row are one strip to swipe through, and a tap shows one large.
