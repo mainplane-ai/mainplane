@@ -45,6 +45,7 @@ type Info struct {
 	N           int              `json:"n"`
 	ContextUsed int              `json:"context_used"`
 	Usage       statefile.Usage  `json:"usage"`
+	Long        []statefile.Long `json:"long,omitempty"` // the part of Usage over each size that has any, smallest first
 	Cache       Cache            `json:"cache,omitzero"`
 }
 

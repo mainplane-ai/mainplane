@@ -161,11 +161,6 @@ func price(cat *catalog.Catalog, cf statefile.Conf) catalog.Cost {
 	return catalog.Cost{}
 }
 
-// costOf is what usage cost at c, in USD.
-func costOf(c catalog.Cost, u statefile.Usage) float64 {
-	return (float64(u.Input)*c.Input + float64(u.Output)*c.Output + float64(u.CacheRead)*c.CacheRead + float64(u.CacheWrite)*c.CacheWrite) / 1e6
-}
-
 // merge is patch over params: an object into an object, key by key; any
 // other value replaces.
 func merge(params, patch map[string]json.RawMessage) map[string]json.RawMessage {

@@ -350,10 +350,7 @@ func (h *Harness) agentInfo(a api.Agent) (api.AgentInfo, error) {
 		if perr != nil {
 			continue // deleted through /sessions: what it cost is no longer known
 		}
-		info.Usage.Input += past.Usage.Input
-		info.Usage.Output += past.Usage.Output
-		info.Usage.CacheRead += past.Usage.CacheRead
-		info.Usage.CacheWrite += past.Usage.CacheWrite
+		info.Usage.Add(past.Usage)
 	}
 	return info, err
 }

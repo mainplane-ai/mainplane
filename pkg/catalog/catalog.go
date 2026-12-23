@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
 // URL is the published catalog. v1 changes only with a change that breaks
@@ -127,12 +129,45 @@ type Preset struct {
 	Settings     []Setting                  `json:"settings,omitempty"`
 }
 
-// Cost is USD per million tokens.
-type Cost struct {
+// Rates is USD per million tokens.
+type Rates struct {
 	Input      float64 `json:"input"`
 	Output     float64 `json:"output"`
 	CacheRead  float64 `json:"cache_read"`
 	CacheWrite float64 `json:"cache_write"`
+}
+
+// Cost is a model's rates, and the tiers of a model that costs more on long
+// prompts, by size.
+type Cost struct {
+	Rates
+	Tiers []Tier `json:"tiers,omitempty"`
+}
+
+// Tier is the rates of a whole step whose prompt is over a size, one of
+// statefile.LongPrompts.
+type Tier struct {
+	Over int `json:"over"`
+	Rates
+}
+
+func (r Rates) of(u statefile.Usage) float64 {
+	return (float64(u.Input)*r.Input + float64(u.Output)*r.Output + float64(u.CacheRead)*r.CacheRead + float64(u.CacheWrite)*r.CacheWrite) / 1e6
+}
+
+// Of is what a session's usage cost in USD, long the part of it over each
+// size: every step at the rates of the highest tier its prompt is over.
+func (c Cost) Of(u statefile.Usage, long []statefile.Long) float64 {
+	usd, below := c.of(u), c.Rates
+	for _, t := range c.Tiers {
+		for _, l := range long {
+			if l.Over == t.Over {
+				usd += t.of(l.Usage) - below.of(l.Usage)
+				below = t.Rates
+			}
+		}
+	}
+	return usd
 }
 
 // Setting is one choice a connector may offer, such as effort. Each value is

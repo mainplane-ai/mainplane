@@ -11,6 +11,7 @@
 package main
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/mainplane-ai/mainplane/pkg/catalog"
 	"github.com/mainplane-ai/mainplane/pkg/provider"
+	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
 const (
@@ -84,11 +86,23 @@ type model struct {
 	Modalities struct {
 		Input []string `json:"input"`
 	} `json:"modalities"`
-	Cost      catalog.Cost `json:"cost"`
+	Cost      devCost `json:"cost"`
 	Reasoning []struct {
 		Type   string   `json:"type"`
 		Values []string `json:"values"`
 	} `json:"reasoning_options"`
+}
+
+// devCost is a price in models.dev, which writes a tier's size otherwise.
+type devCost struct {
+	catalog.Rates
+	Tiers []struct {
+		catalog.Rates
+		Tier struct {
+			Type string `json:"type"`
+			Size int    `json:"size"`
+		} `json:"tier"`
+	} `json:"tiers"`
 }
 
 func main() {
@@ -113,7 +127,7 @@ func run() error {
 	}
 	for id, c := range peak {
 		if m, ok := dev["openrouter"].Models[id]; ok {
-			m.Cost = c
+			m.Cost = devCost{Rates: c}
 			dev["openrouter"].Models[id] = m
 		}
 	}
@@ -163,7 +177,7 @@ func get(url string, v any) error {
 
 // peakPrices are OpenRouter's models whose price changes by time of day, each
 // at its dearest window: a cheaper one is an off-peak discount.
-func peakPrices() (map[string]catalog.Cost, error) {
+func peakPrices() (map[string]catalog.Rates, error) {
 	var or struct {
 		Data []struct {
 			ID      string `json:"id"`
@@ -183,11 +197,11 @@ func peakPrices() (map[string]catalog.Cost, error) {
 		return nil, err
 	}
 	perM := func(v float64) float64 { return math.Round(v*1e12) / 1e6 } // OpenRouter prices a token
-	peak := map[string]catalog.Cost{}
+	peak := map[string]catalog.Rates{}
 	for _, m := range or.Data {
 		for _, o := range m.Pricing.Overrides {
 			if (o.Start != nil || o.Days != nil) && perM(o.Prompt) >= peak[m.ID].Input {
-				peak[m.ID] = catalog.Cost{Input: perM(o.Prompt), Output: perM(o.Completion), CacheRead: perM(o.CacheRead), CacheWrite: perM(o.CacheWrite)}
+				peak[m.ID] = catalog.Rates{Input: perM(o.Prompt), Output: perM(o.Completion), CacheRead: perM(o.CacheRead), CacheWrite: perM(o.CacheWrite)}
 			}
 		}
 	}
@@ -208,13 +222,15 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 		return catalog.Preset{}, fmt.Errorf("%s/%s: deprecated in models.dev %s", s.Provider, s.Model, p.ModelsDev)
 	}
 	envelope := provider.Shapes[p.Shape](provider.Config{}).Envelope
-	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: s.Tools, ContextLimit: min(contextLimit, m.Limit.Context), Input: []string{}, Cost: cost(s, m.Cost)}
 	if p.Plan {
-		pr.Cost = catalog.Cost{}
+		m.Cost = devCost{}
 	}
-	if pr.Tools == "" {
-		pr.Tools = "default"
+	limit := min(contextLimit, m.Limit.Context)
+	price, err := cost(s, m.Cost, limit)
+	if err != nil {
+		return catalog.Preset{}, err
 	}
+	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: cmp.Or(s.Tools, "default"), ContextLimit: limit, Input: []string{}, Cost: price}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
 			if listed(envelope, p.Shape, t, s.Audio) {
@@ -227,9 +243,6 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	if s.Variant != "" {
 		pr.Name += " " + strings.ToUpper(s.Variant[:1]) + s.Variant[1:]
-		times := func(v float64) float64 { return math.Round(v*s.Price*1e6) / 1e6 } // 0.1*6 is 0.6000000000000001
-		c := pr.Cost
-		pr.Cost = catalog.Cost{Input: times(c.Input), Output: times(c.Output), CacheRead: times(c.CacheRead), CacheWrite: times(c.CacheWrite)}
 	}
 	params := merge(map[string]any{}, src.Params[s.Provider])
 	if s.Effort != "" {
@@ -260,14 +273,39 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	return pr, nil
 }
 
-// cost is c, a model's models.dev price, as preset s pays it. models.dev has
-// the 5-minute cache write; every envelope writes Claude's cache for 1 hour, and
-// so does openai-chat Kimi K3's on Moonshot's own API, which costs 2x input.
-func cost(s sourcePreset, c catalog.Cost) catalog.Cost {
-	if strings.Contains(s.Model, "claude") || s.Provider == "moonshot" && strings.HasPrefix(s.Model, "kimi-k3") {
-		c.CacheWrite = 2 * c.Input
+// cost is c, a model's models.dev price, as preset s pays it, limit its
+// context_limit. A tier of a size harnesses do not count is an error when a
+// step can reach it, else left out.
+func cost(s sourcePreset, c devCost, limit int) (catalog.Cost, error) {
+	out := catalog.Cost{Rates: rates(s, c.Rates)}
+	if s.Variant == "persistent" {
+		return out, nil // a step is several requests, each priced by its own prompt
 	}
-	return c
+	for _, t := range c.Tiers {
+		known := t.Tier.Type == "context" && slices.Contains(statefile.LongPrompts, t.Tier.Size)
+		if !known && t.Tier.Size < limit {
+			return out, fmt.Errorf("%s/%s: price tier %s %d is not in statefile.LongPrompts", s.Provider, s.Model, t.Tier.Type, t.Tier.Size)
+		}
+		if known {
+			out.Tiers = append(out.Tiers, catalog.Tier{Over: t.Tier.Size, Rates: rates(s, t.Rates)})
+		}
+	}
+	slices.SortFunc(out.Tiers, func(a, b catalog.Tier) int { return a.Over - b.Over })
+	return out, nil
+}
+
+// rates is r as preset s pays it. models.dev has the 5-minute cache write;
+// every envelope writes Claude's cache for 1 hour, and so does openai-chat Kimi
+// K3's on Moonshot's own API, which costs 2x input. A variant pays its multiple.
+func rates(s sourcePreset, r catalog.Rates) catalog.Rates {
+	if strings.Contains(s.Model, "claude") || s.Provider == "moonshot" && strings.HasPrefix(s.Model, "kimi-k3") {
+		r.CacheWrite = 2 * r.Input
+	}
+	if s.Variant == "" {
+		return r
+	}
+	times := func(v float64) float64 { return math.Round(v*s.Price*1e6) / 1e6 } // 0.1*6 is 0.6000000000000001
+	return catalog.Rates{Input: times(r.Input), Output: times(r.Output), CacheRead: times(r.CacheRead), CacheWrite: times(r.CacheWrite)}
 }
 
 // effortAs is the params an effort is for preset s: its own, else its

@@ -55,6 +55,23 @@ func (u *Usage) Prompt() int {
 	return (u.Input + u.CacheRead + u.CacheWrite) / max(u.Samples, 1)
 }
 
+// Add adds u's counts to t.
+func (t *Usage) Add(u Usage) {
+	t.Input += u.Input
+	t.Output += u.Output
+	t.CacheRead += u.CacheRead
+	t.CacheWrite += u.CacheWrite
+}
+
+// LongPrompts are the prompt sizes over which some model costs more.
+var LongPrompts = []int{100_000, 128_000, 200_000, 256_000, 272_000, 512_000}
+
+// Long is the usage of the steps whose prompt is over a size of LongPrompts.
+type Long struct {
+	Over  int   `json:"over"`
+	Usage Usage `json:"usage"`
+}
+
 // Header is the JSON line before every body. Fields beyond the first six
 // belong to particular kinds and are omitted otherwise.
 type Header struct {

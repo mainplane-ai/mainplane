@@ -53,6 +53,7 @@ func infoOf(id string, st statefile.Status, chain []statefile.Record) (api.Info,
 	}
 	tip := chain[len(chain)-1]
 	info := api.Info{ID: id, Via: chain[0].Via, Status: st, Config: conf, Created: chain[0].Time, N: tip.N, ContextUsed: statefile.ContextUsed(chain)}
+	long := make([]statefile.Usage, len(statefile.LongPrompts))
 	for _, r := range chain {
 		if r.Kind == statefile.Name {
 			info.Name = string(r.Body)
@@ -60,13 +61,20 @@ func infoOf(id string, st statefile.Status, chain []statefile.Record) (api.Info,
 			info.Updated = r.Time
 		}
 		if r.Kind == statefile.Step && r.Usage != nil {
-			info.Usage.Input += r.Usage.Input
-			info.Usage.Output += r.Usage.Output
-			info.Usage.CacheRead += r.Usage.CacheRead
-			info.Usage.CacheWrite += r.Usage.CacheWrite
+			info.Usage.Add(*r.Usage)
+			for i, over := range statefile.LongPrompts {
+				if r.Usage.Prompt() > over {
+					long[i].Add(*r.Usage)
+				}
+			}
 		}
 		if c, ok := cacheOf(r); ok {
 			info.Cache = c
+		}
+	}
+	for i, u := range long {
+		if u.Prompt() > 0 {
+			info.Long = append(info.Long, statefile.Long{Over: statefile.LongPrompts[i], Usage: u})
 		}
 	}
 	return info, nil
