@@ -150,20 +150,15 @@ func defaultConf(cat *catalog.Catalog, ps []api.ProviderInfo, newest []api.Info)
 	return cf, nil
 }
 
-// price is the cost of a config: its preset's, else the preset of its
-// model's; unknown is free.
+// price is the cost of a config: its preset's when that is of its model, else
+// the preset of its model's; unknown is free.
 func price(cat *catalog.Catalog, cf statefile.Conf) catalog.Cost {
 	for _, id := range []string{cf.Preset, cf.Model} {
-		if p, ok := cat.Presets[id]; ok {
+		if p, ok := cat.Presets[id]; ok && p.Provider+"/"+p.Model == cf.Model {
 			return p.Cost
 		}
 	}
 	return catalog.Cost{}
-}
-
-// costOf is what usage cost at c, in USD.
-func costOf(c catalog.Cost, u statefile.Usage) float64 {
-	return (float64(u.Input)*c.Input + float64(u.Output)*c.Output + float64(u.CacheRead)*c.CacheRead + float64(u.CacheWrite)*c.CacheWrite) / 1e6
 }
 
 // merge is patch over params: an object into an object, key by key; any

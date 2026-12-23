@@ -22,7 +22,9 @@ import (
 // its file has the stamp it was read at.
 
 // cacheV is the cache's format. Bump it when what infoOf, Derive, LastStep or
-// lost make of a file changes: a cache of another format is not used.
+// lost make of a file changes: a cache of another format is not used. Info.Long
+// came without a bump, to save a read of every file: an entry from before it
+// is priced at the base rates until its session is read again.
 const cacheV = 3
 
 // cacheEvery is how often a running harness saves the cache, so a start

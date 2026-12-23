@@ -918,10 +918,7 @@ func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 	}
 	add := func(s *Spend, billing string, cost float64, u statefile.Usage) {
 		s.Cost += cost
-		s.Tokens.Input += u.Input
-		s.Tokens.Output += u.Output
-		s.Tokens.CacheRead += u.CacheRead
-		s.Tokens.CacheWrite += u.CacheWrite
+		s.Tokens.Add(u)
 		if s.Billing != "tokens" && billing != "none" {
 			s.Billing = billing
 		}
@@ -940,7 +937,7 @@ func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 				out.Since = i.Created
 			}
 			prov, _, _ := strings.Cut(i.Config.Model, "/")
-			name, billing, cost := price(cat, i.Config, i.Usage)
+			name, billing, cost := price(cat, i)
 			m := models[i.Config.Model]
 			if m == nil {
 				m = &Spend{ID: i.Config.Model, Name: name, Provider: cmp.Or(cat.Providers[prov].Name, prov), Billing: "none"}
@@ -965,7 +962,8 @@ func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 
 // price is the name of a session's model, its billing and its cost at the
 // catalog's list price.
-func price(cat catalog.Catalog, c statefile.Conf, u statefile.Usage) (name, billing string, cost float64) {
+func price(cat catalog.Catalog, i api.Info) (name, billing string, cost float64) {
+	c := i.Config
 	prov, name, _ := strings.Cut(c.Model, "/")
 	// a config's preset only names it: it prices the session only when it is of the session's model
 	pr, priced := cat.Presets[c.Preset]
@@ -978,9 +976,8 @@ func price(cat catalog.Catalog, c statefile.Conf, u statefile.Usage) (name, bill
 	switch {
 	case slices.Contains(plans, cat.Providers[prov].Shape):
 		return name, "subscription", 0
-	case priced && pr.Cost != catalog.Cost{}:
-		k := pr.Cost
-		return name, "tokens", (float64(u.Input)*k.Input + float64(u.Output)*k.Output + float64(u.CacheRead)*k.CacheRead + float64(u.CacheWrite)*k.CacheWrite) / 1e6
+	case priced && pr.Cost.Rates != catalog.Rates{}:
+		return name, "tokens", pr.Cost.Of(i.Usage, i.Long)
 	}
 	return name, "none", 0
 }

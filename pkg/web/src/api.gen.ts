@@ -3,8 +3,9 @@
 export type Worker = { name: string }
 export type Conf = { model: string; tools: string; workers: Worker[] | null; context_limit: number; input?: string[]; params?: Record<string, unknown>; preset?: string }
 export type Usage = { input: number; output: number; cache_read?: number; cache_write?: number; vendor?: unknown; samples?: number }
+export type Long = { over: number; usage: Usage }
 export type Cache = { until: string; likely?: boolean }
-export type Info = { id: string; name?: string; via?: string; status: string; config: Conf; created: string; updated: string; n: number; context_used: number; usage: Usage; cache?: Cache }
+export type Info = { id: string; name?: string; via?: string; status: string; config: Conf; created: string; updated: string; n: number; context_used: number; usage: Usage; long?: Long[]; cache?: Cache }
 export type AgentConfig = { model: string; tools: string; workers: Worker[] | null; context_limit: number; input?: string[]; params?: Record<string, unknown>; preset?: string; cold_limit?: number }
 export type AgentInfo = { id: string; name?: string; via?: string; created: string; config: AgentConfig; apps: string[] | null; instructions?: string; sessions: string[] | null; updated: string; status: string; current_session: string; context_used: number; usage: Usage }
 export type AgentCreate = { name?: string; config?: AgentConfig; apps?: string[]; instructions?: string; session?: string }

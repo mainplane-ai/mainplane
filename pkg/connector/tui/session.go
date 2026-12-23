@@ -276,11 +276,11 @@ func tokens(n int) string {
 func (s *session) cost() (float64, bool) {
 	switch {
 	case s.price != nil:
-		return costOf(*s.price, s.info.Usage), true
+		return s.price.Of(s.info.Usage, s.info.Long), true
 	case s.list.cat == nil:
 		return 0, false
 	}
-	return costOf(price(s.list.cat, s.info.Config), s.info.Usage), true
+	return price(s.list.cat, s.info.Config).Of(s.info.Usage, s.info.Long), true
 }
 
 // busyLine is what the session is busy with, over the input, or nothing.
