@@ -123,7 +123,7 @@ func (p Provider) socket(ctx context.Context, c *Conn, url, session, key string,
 			return s.header(), emitted, err
 		}
 	}
-	items, err := openai{}.assistant(out)
+	items, err := p.Envelope.(openai).assistant(out)
 	if err != nil {
 		return h, emitted, err
 	}
