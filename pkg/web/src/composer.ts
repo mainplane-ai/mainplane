@@ -11,6 +11,9 @@ declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
 type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean }
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
+// overlap is a browser that hears with a new recognition while a stopped one still sends its last words: Chrome
+// and Edge on a computer. In Safari a start aborts the other one.
+const overlap = !!Speech && "available" in Speech && !/Android/.test(navigator.userAgent)
 // Where the microphone is turned on: iOS has it per browser app in Settings, other browsers per site.
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 const app = ([["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"]].find(([k]) => navigator.userAgent.includes(k)) ?? ["", "Safari"])[1]
@@ -213,78 +216,92 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // Dictation listens until a tap on stop, a send, or 2 minutes with no words. A browser ends recognition after
   // a pause or a while (iOS, Android): a new one starts at once, and what it hears goes on at the caret. It ends
   // on a hard error, with its chat not shown or the page in the background, and when 3 in a row end in under a
-  // second with no words (a loop). One recognition hears at most 40 s, and it ends at the first pause after 15 s:
-  // Safari's slows down as it goes, and after about a minute it hears nothing more, with no end and no error.
-  // One that sends no words for 8 s after it heard some is taken for stuck, and a new one starts.
+  // second with no words (a loop). An engine falls behind as speech goes on with no pause (Chrome's by 4 s after
+  // 40 s, by a minute after 100 s), and Safari's hears nothing after about a minute: one recognition hears at most
+  // 20 s, and it ends at the first pause after 10 s (40 s and 15 s with no overlap, where a cut costs a word). The next one starts as it stops, not at its end, where
+  // the browser can (overlap): its last words can take 10 s. One that sends no words for 8 s after it heard some is taken for stuck, and a new one starts.
   let on = false, quick = 0, idle = 0, last = ""
+  let live: Recognition[] = [] // the one that listens, and stopped ones whose last words are still to come
   const wait = () => (clearTimeout(idle), (idle = setTimeout(() => (say("Dictation stopped after 2 minutes with no words"), end()), 120e3)))
-  const end = (now = false) => ((on = false), clearTimeout(idle), now ? listening?.abort() : listening?.stop())
+  const drop = () => live.splice(0).forEach(r => ((r.onresult = r.onerror = null), r.abort()))
+  const end = (now = false) => ((on = false), clearTimeout(idle), now ? drop() : listening?.stop())
   document.addEventListener("visibilitychange", () => document.hidden && end(true))
+  // What is heard goes in at the caret: the box shows results from from on at at..at+len, and cut is where
+  // the first one not yet final starts. A key typed after them keeps what is final; the one still changing
+  // is held where it is until it is final, and what is heard after it goes in at the caret then. A key typed
+  // anywhere else keeps all that is there, and what is heard next goes in at the caret.
+  let at = 0, len = 0, from = 0, cut = 0, hold = -1, chars = 0
+  let heard: Result[][] = [] // the results of each recognition
+  // Chrome starts a later result with a space, Safari does not: gap alone decides.
+  const words = (l: Result[]) => l.map(x => x[0].transcript.replace(/^ +| +$/g, "")).reduce((a, t) => a + gap(a, t) + t, "").trim()
+  const put = (upto: number) => {
+    const list = heard.flat().slice(from, upto), open = list.findIndex(x => !x.isFinal), fin = open < 0 ? list.length : open
+    const head = box.value.slice(0, at), tail = box.value.slice(at + len)
+    let text = words(list)
+    const pad = gap(head, text)
+    if (text) text = pad + text + gap(text, tail)
+    const c = box.selectionStart
+    box.value = head + text + tail
+    const to = c >= at + len ? c + text.length - len : c // the caret stays where it was in the text
+    box.setSelectionRange(to, to)
+    len = text.length
+    cut = fin < list.length && fin ? at + pad.length + words(list.slice(0, fin)).length : fin ? at + len : at
+    chars = box.value.length
+  }
+  const hear = (i: number, list: Result[]) => {
+    const next = heard.slice(0, i + 1).flat().length, more = i < heard.length - 1 ? list.length - heard[i].length : 0
+    if (from >= next) from += more
+    if (hold >= next) hold += more
+    heard[i] = list
+    if (hold >= 0 && heard.flat()[hold]?.isFinal) {
+      put(hold + 1)
+      ;(from = hold + 1), (at = box.selectionStart), (len = 0), (hold = -1)
+    }
+    put(heard.flat().length)
+    update()
+  }
+  box.addEventListener("input", () => {
+    if (!live.length) return
+    const d = box.value.length - chars, c = box.selectionStart, all = heard.flat(), k = all.findIndex((x, i) => i >= from && !x.isFinal)
+    if (c - Math.max(d, 0) >= at + len && k >= 0) (hold = from = k), (len = at + len - cut), (at = cut)
+    else (from = all.length), (at = c), (len = 0), (hold = -1)
+    chars = box.value.length
+  })
   const dictate = () => {
-    if (listening) return end()
+    if (listening) return end(!on) // a second tap does not wait for the last words
     if (!isSecureContext) return say("Dictation works only on an https page")
+    drop()
     ;(on = true), (quick = 0), (note.hidden = true), wait()
+    ;(at = cut = box.selectionStart), (len = from = 0), (hold = -1), (heard = []), (chars = box.value.length)
     listen()
   }
   const listen = () => {
-    const r = new Speech!(), began = Date.now()
-    let heard = false, changed = began, stopped = 0
+    const r = new Speech!(), began = Date.now(), i = heard.push([]) - 1
+    let changed = began, stopped = 0
     const tick = setInterval(() => {
-      const now = Date.now(), quiet = now - changed, age = now - began
+      const now = Date.now(), quiet = now - changed, age = now - began, some = heard[i]?.length
       if (!on) stopped ||= now // a tap on stop
-      if ((heard && quiet > 8e3) || (stopped && now - stopped > 3e3)) return over()
-      if (!stopped && (age > 40e3 || (age > 15e3 && heard && quiet > 1e3))) (stopped = now), r.stop() // its last words come final, then its end
+      if (stopped ? now - stopped > (on && overlap ? 15e3 : 5e3) : some && quiet > 8e3) return over()
+      if (!stopped && (age > (overlap ? 20e3 : 40e3) || (age > (overlap ? 10e3 : 15e3) && some && quiet > 1e3))) (stopped = now), r.stop(), overlap && listen()
     }, 250)
     // over ends one that does not end by itself: what it heard stays in the box.
     const over = () => ((r.onresult = r.onerror = r.onend = null), r.abort(), ended())
     r.lang = navigator.language
     r.interimResults = true
     r.continuous = true
-    // What is heard goes in at the caret: the box shows results from from on at at..at+len, and cut is where
-    // the first one not yet final starts. A key typed after them keeps what is final; the one still changing
-    // is held where it is until it is final, and what is heard after it goes in at the caret then. A key typed
-    // anywhere else keeps all that is there, and what is heard next goes in at the caret.
-    let at = box.selectionStart, len = 0, from = 0, cut = at, hold = -1, size = box.value.length
-    let results: ArrayLike<Result> = []
-    // Chrome starts a later result with a space, Safari does not: gap alone decides.
-    const words = (l: Result[]) => l.map(x => x[0].transcript.replace(/^ +| +$/g, "")).reduce((a, t) => a + gap(a, t) + t, "").trim()
-    const put = (upto: number) => {
-      const list = Array.from(results).slice(from, upto), fin = list.filter(x => x.isFinal).length // results are final in order
-      const head = box.value.slice(0, at), tail = box.value.slice(at + len)
-      let heard = words(list)
-      const pad = gap(head, heard)
-      if (heard) heard = pad + heard + gap(heard, tail)
-      const c = box.selectionStart
-      box.value = head + heard + tail
-      const to = c >= at + len ? c + heard.length - len : c // the caret stays where it was in the text
-      box.setSelectionRange(to, to)
-      len = heard.length
-      cut = fin < list.length && fin ? at + pad.length + words(list.slice(0, fin)).length : fin ? at + len : at
-      size = box.value.length
-    }
     r.onresult = e => {
       if (form.hidden || !form.isConnected) return end(true) // its chat is no longer shown
-      ;(heard = true), (changed = Date.now()), wait()
-      results = e.results
-      if (hold >= 0 && results[hold].isFinal) {
-        put(hold + 1)
-        ;(from = hold + 1), (at = box.selectionStart), (len = 0), (hold = -1)
-      }
-      put(results.length)
-      update()
+      ;(changed = Date.now()), wait()
+      hear(i, Array.from(e.results))
     }
-    const typed = () => {
-      const d = box.value.length - size, c = box.selectionStart, k = Array.from(results).findIndex((x, i) => i >= from && !x.isFinal)
-      if (c - Math.max(d, 0) >= at + len && k >= 0) (hold = from = k), (len = at + len - cut), (at = cut)
-      else (from = results.length), (at = c), (len = 0), (hold = -1)
-      size = box.value.length
-    }
-    box.addEventListener("input", typed)
     const ended = () => {
       clearInterval(tick)
-      box.removeEventListener("input", typed)
+      if (live.includes(r)) {
+        live = live.filter(x => x !== r)
+        hear(i, heard[i].map(x => ({ 0: x[0], length: 1, isFinal: true }))) // nothing in it changes now
+      }
       if (listening !== r) return
-      quick = !heard && Date.now() - began < 1000 ? quick + 1 : 0
+      quick = !heard[i]?.length && Date.now() - began < 1000 ? quick + 1 : 0
       if (on && quick < 3 && !document.hidden && !form.hidden && form.isConnected) return listen()
       if (on && quick >= 3) say(why[last] ?? "Dictation keeps stopping")
       ;(on = false), clearTimeout(idle), (listening = null)
@@ -293,6 +310,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     r.onend = ended
     // Safari ends with an error and no end event when it is not allowed; Chrome sends both.
     r.onerror = e => {
+      if (listening !== r) return r.onend?.() // a new one listens
       const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
       if (off) refused = true
       last = e.error
@@ -303,6 +321,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
       r.onend?.()
     }
     listening = r
+    live.push(r)
     r.start()
     update()
   }
