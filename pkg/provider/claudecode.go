@@ -115,11 +115,15 @@ const stopHook = `{"continue":false,"stopReason":"mainplane runs tools","hookSpe
 // reply that came whole, as after its fallback from a failed stream.
 const noTurn = "No message found with message.uuid of: "
 
+// errAgain fails a step whose reply claude starts over, streaming or not,
+// after a piece of it went to Request.Delta: the caller would get text twice.
+var errAgain = errors.New("claude-code: the reply broke off after some of its text was out, and Claude Code started it over")
+
 func ClaudeCode(dir string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
-		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record)) (statefile.Header, error) {
-			return runClaude(ctx, dir, body, cache, emit)
+		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
+			return runClaude(ctx, dir, body, cache, emit, live)
 		},
 	}
 }
@@ -337,7 +341,7 @@ func dropTranscript(dir string, turn ccTurn) error {
 
 // runClaude is one step: claude installed, the inert MCP server and the hook
 // on a loopback port, the frames replayed, the stream read to its result.
-func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit func(statefile.Record)) (_ statefile.Header, err error) {
+func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (_ statefile.Header, err error) {
 	var req ccReq
 	if err := json.Unmarshal(body, &req); err != nil {
 		return statefile.Header{}, err
@@ -387,12 +391,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		"--system-prompt-file", sys.Name(), "--tools", "", "--strict-mcp-config", "--mcp-config", mcp, "--settings", settings,
 		"--allowedTools", claudePrefix + "*", "--setting-sources", "", "--disable-slash-commands", "--max-turns", "1",
 	}
-	if resumed.Session != "" {
-		args = append(args, "--resume", resumed.Session, "--resume-session-at", resumed.UUID, "--fork-session")
-	}
-	if req.Effort != "" {
-		args = append(args, "--effort", req.Effort)
-	}
+	args = append(args, claudeOptions(req, resumed, live)...)
 	run, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	cmd := exec.CommandContext(run, bin, args...)
@@ -414,7 +413,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 	defer timer.Stop()
 	out := bufio.NewReader(idleReader{stdout, timer})
 	var recs []statefile.Record
-	h, end, err := replay(stdin, out, frames, cache, func(r statefile.Record) { recs = append(recs, r); emit(r) })
+	h, end, err := replay(stdin, out, frames, cache, func(r statefile.Record) { recs = append(recs, r); emit(r) }, live)
 	if err != nil {
 		cancel(err)
 	}
@@ -427,7 +426,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		if err := dropTranscript(dir, resumed); err != nil {
 			return statefile.Header{}, err
 		}
-		return runClaude(ctx, dir, body, cache, emit)
+		return runClaude(ctx, dir, body, cache, emit, live)
 	}
 	var exit *exec.ExitError
 	if err == nil && werr != nil && (!end.exit1 || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
@@ -442,10 +441,25 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 	return h, keepTurn(dir, req, recs, end, resumed)
 }
 
+// claudeOptions are the flags only some steps have.
+func claudeOptions(req ccReq, resumed ccTurn, live Live) []string {
+	var args []string
+	if resumed.Session != "" {
+		args = append(args, "--resume", resumed.Session, "--resume-session-at", resumed.UUID, "--fork-session")
+	}
+	if req.Effort != "" {
+		args = append(args, "--effort", req.Effort)
+	}
+	if live.Delta != nil {
+		args = append(args, "--include-partial-messages")
+	}
+	return args
+}
+
 // replay sends the frames one by one, waiting for claude to take each
 // shouldQuery false frame before the next, or they merge into the query;
 // then it reads the step.
-func replay(stdin io.WriteCloser, out *bufio.Reader, frames []ccFrame, cache *Cache, emit func(statefile.Record)) (statefile.Header, ccTurn, error) {
+func replay(stdin io.WriteCloser, out *bufio.Reader, frames []ccFrame, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, ccTurn, error) {
 	for _, f := range frames {
 		b, err := marshal(f)
 		if err != nil {
@@ -474,7 +488,7 @@ func replay(stdin io.WriteCloser, out *bufio.Reader, frames []ccFrame, cache *Ca
 	if err := stdin.Close(); err != nil {
 		return statefile.Header{}, ccTurn{}, err
 	}
-	return claudeStream(out, cache, emit)
+	return claudeStream(out, cache, emit, live)
 }
 
 type ccEvent struct {
@@ -487,19 +501,63 @@ type ccEvent struct {
 	Stop    string          `json:"stop_reason"`
 	Usage   json.RawMessage `json:"usage"`
 	Message json.RawMessage `json:"message"`
+	Event   anthEvent       `json:"event"`
 }
 
 // Stream reads claude's stream-json: an assistant event per finished block,
 // then the result with the request's usage. Blocks are kept as claude gave
-// them.
-func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), _ Live) (statefile.Header, error) {
-	h, _, err := claudeStream(resp, cache, emit)
+// them. With --include-partial-messages the API's own events come too, as
+// stream_event; only the pieces of reply text are read from them.
+func (claudeCode) Stream(resp io.Reader, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
+	h, _, err := claudeStream(resp, cache, emit, live)
 	return h, err
 }
 
+// claudeReply is the message that streams and whether a piece of it is out.
+type claudeReply struct {
+	id    string
+	piece bool
+}
+
+// message fails if claude goes on to another message after a piece is out.
+func (r *claudeReply) message(id string) error {
+	if r.piece && id != r.id {
+		return errAgain
+	}
+	r.id = id
+	return nil
+}
+
+func (r *claudeReply) event(v anthEvent, live Live) error {
+	if v.Type == "message_start" {
+		return r.message(v.Message.ID)
+	}
+	if live.Delta != nil && v.Delta != nil && v.Delta.Type == "text_delta" {
+		live.Delta(v.Delta.Text)
+	}
+	return nil
+}
+
+func (r *claudeReply) assistant(e ccEvent, end *ccTurn, cache *Cache, emit func(statefile.Record)) error {
+	var m struct {
+		ID    string `json:"id"`
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(e.Message, &m) == nil && m.Model == "<synthetic>" { // claude's own error text, not the model's
+		return nil
+	}
+	if err := r.message(m.ID); err != nil {
+		return err
+	}
+	end.UUID = e.UUID
+	return claudeMessage(e.Message, cache, emit)
+}
+
 // claudeStream is Stream and where the turn ends in claude's transcript.
-func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (statefile.Header, ccTurn, error) {
+func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, ccTurn, error) {
 	var end ccTurn
+	var reply claudeReply
+	live = live.pieces(&reply.piece)
 	r := bufio.NewReader(resp)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -514,15 +572,12 @@ func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record)) (st
 			return statefile.Header{}, ccTurn{}, fmt.Errorf("claude-code: %w: %.200s", err, line)
 		}
 		switch e.Type {
+		case "stream_event":
+			if err := reply.event(e.Event, live); err != nil {
+				return statefile.Header{}, ccTurn{}, err
+			}
 		case "assistant":
-			var m struct {
-				Model string `json:"model"`
-			}
-			if json.Unmarshal(e.Message, &m) == nil && m.Model == "<synthetic>" { // claude's own error text, not the model's
-				continue
-			}
-			end.UUID = e.UUID
-			if err := claudeMessage(e.Message, cache, emit); err != nil {
+			if err := reply.assistant(e, &end, cache, emit); err != nil {
 				return statefile.Header{}, ccTurn{}, err
 			}
 		case "result":

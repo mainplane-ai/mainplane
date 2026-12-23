@@ -59,7 +59,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, dir: t.TempDir(), started: make(chan struct{}, 1), release: make(chan struct{})}
 	r.step = func(string) turn { return turn{input: 10} }
 	p := provider.Anthropic("", "k")
-	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		if err := ctx.Err(); err != nil {
 			return statefile.Header{}, err
 		}
@@ -1437,7 +1437,7 @@ func TestContinueAgentStops(t *testing.T) {
 	p := r.h.Providers["fake"]
 	run, n := p.Run, 0
 	stepping, cut := make(chan struct{}), make(chan bool, 1)
-	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		if n++; n == 3 { // the next session's first step
 			close(stepping)
 			select {
@@ -1448,7 +1448,7 @@ func TestContinueAgentStops(t *testing.T) {
 			}
 			return statefile.Header{}, context.Cause(ctx)
 		}
-		return run(ctx, body, cache, emit)
+		return run(ctx, body, cache, emit, live)
 	}
 	r.h.Providers["fake"] = p
 	ctx, stop := context.WithCancel(context.Background())
@@ -1488,7 +1488,7 @@ func TestConnectHelloTimeout(t *testing.T) {
 func TestProviderGaveUp(t *testing.T) {
 	r := newRig(t)
 	p := r.h.Providers["fake"]
-	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		emit(statefile.Record{Header: statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}, Body: []byte("fake: no answer for 1m0s; retry 2 of 6")})
 		return statefile.Header{}, errors.New("fake: no answer for 1m0s (gave up after 5m30s, attempt 5 of 6)")
 	}

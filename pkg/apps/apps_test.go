@@ -98,7 +98,7 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(cancel)
 	_, k, _ := ed25519.GenerateKey(nil)
 	p := provider.Anthropic("", "k")
-	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		emit(statefile.Record{Header: statefile.Header{Kind: statefile.Text, Type: "text/plain"}, Body: []byte("ok")})
 		return statefile.Header{Stop: "end_turn", Usage: &statefile.Usage{Input: 10}}, nil
 	}
@@ -257,9 +257,9 @@ func (r *rig) told(id string) []string {
 // failOn is p, but a step whose request has word fails.
 func failOn(p provider.Provider, word string) provider.Provider {
 	run := p.Run
-	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record)) (statefile.Header, error) {
+	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		if !strings.Contains(string(body), word) {
-			return run(ctx, body, cache, emit)
+			return run(ctx, body, cache, emit, live)
 		}
 		return statefile.Header{}, errors.New("overloaded " + strings.Repeat("x", 200))
 	}
