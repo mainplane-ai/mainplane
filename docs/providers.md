@@ -8,6 +8,7 @@ one. This document lists the providers and the easiest way to connect each.
 | Subscriptions | Claude, ChatGPT, X Subscription (Grok), OpenCode Go | `mainplane signin` or a key |
 | API keys | Anthropic, OpenAI, Google, Amazon Bedrock, OpenRouter, and more | a key |
 | Your own model server | Ollama, vLLM, LM Studio, llama.cpp | a URL |
+| LLM gateway | A company's LiteLLM or a similar proxy | a URL and a key |
 
 A subscription is usually the best value. An API key is the fastest start.
 
@@ -128,5 +129,36 @@ A provider in the config has a free name and a `shape`, the API it speaks:
 ```
 
 `mainplane provider <name> <shape> <url> [key]` adds one from the CLI.
+
+## LLM gateways
+
+A gateway is a server between Mainplane and the model vendors. It holds the
+vendor keys and gives its users a URL and a key of its own. To Mainplane it is
+a custom provider. Mainplane contains no gateway code and installs none.
+
+One gateway can be several providers, one for each shape it speaks. Tested with
+LiteLLM 1.114.2, with Claude, GPT and Gemini models behind it:
+
+| Shape | URL | Behavior |
+|---|---|---|
+| `anthropic` | `https://gateway.example.com` | Claude, GPT and Gemini work. The API requires `max_tokens` in a session's `params`. Claude reasoning is kept between steps |
+| `openai` | `https://gateway.example.com/v1` | GPT works and keeps its reasoning. Gemini works. Claude works, but nothing is cached |
+| `openai-chat` | `https://gateway.example.com/v1` | Claude and Gemini work. Claude reasoning is not kept. GPT-6.2 Sol works only in a session whose `params` set `reasoning_effort`, and its reasoning is not kept |
+
+- LiteLLM 1.114.2 refuses the `prompt_cache_key` field, which `openai` and
+  `openai-chat` send, for Claude and Gemini, unless its config has
+  `drop_params: true`. The `anthropic` shape does not send the field.
+- Claude caches only what a request marks. Mainplane sends the marks when the
+  model name contains `claude`. Under another name, such as `team-smart`, each
+  step pays the full input price.
+- The web UI and the terminal app list the models of an `openai-chat` provider.
+  A session on one of them has no `params`, no image input, and the provider's
+  `context_limit`, or 30,000 tokens. The CLI sets all three:
+
+  ```shell
+  echo '{"model":"gateway/claude-haiku-5-5","context_limit":200000,"input":["image/png","image/jpeg"],"params":{"max_tokens":32000},"workers":[{"name":"admin"}]}' | mainplane new
+  ```
+
+- The catalog has no price for a gateway's models, so their cost is not counted.
 
 Code: the `Provider` type in `pkg/server/server.go`.

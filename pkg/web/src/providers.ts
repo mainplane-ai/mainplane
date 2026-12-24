@@ -1,6 +1,6 @@
 // The Providers tab of Settings: what is connected, and Add Provider (the terminal app's /providers).
 // Its pages push inside the tab (iOS Settings > Mail > Accounts): the list, Add Provider, then a key,
-// a sign-in or a local server, and a provider's page with its models and Disconnect.
+// a sign-in or a custom server, and a provider's page with its models and Disconnect.
 
 import { type Model, api, get, h, icon } from "./api"
 import { path, paths } from "./api.gen"
@@ -67,7 +67,7 @@ export function providersPanel(host?: Host): HTMLElement {
     }
     return out
   }
-  const kind = (c: Connected) => (c.offer ? (c.offer.sign_in ? "Subscription" : "API key") : "Local server · " + hostOf(c.info.url))
+  const kind = (c: Connected) => (c.offer ? (c.offer.sign_in ? "Subscription" : "API key") : "Custom server · " + hostOf(c.info.url))
 
   // list is the tab's first page: the connected providers, then Add Provider.
   const list = () => {
@@ -85,10 +85,10 @@ export function providersPanel(host?: Host): HTMLElement {
       const s = q.value.trim().toLowerCase()
       const shown = offers.filter(o => o.name.toLowerCase().includes(s))
       const names = [...new Set(shown.map(o => o.section))]
-      const local = !s || "local server ollama lm studio vllm".includes(s)
+      const local = !s || "custom local server ollama lm studio vllm llm gateway proxy litellm".includes(s)
       sections.replaceChildren(...names.flatMap(n => group(n, ...shown.filter(o => o.section === n).map(o =>
         nav(o.name, Object.keys(o.keyed).some(k => infos.some(i => i.name === k)) ? "Connected" : "", () => (o.sign_in ? signin(o) : keyPage(o)))))),
-        ...group("Your Own", ...(local ? [nav("Local Server", "Ollama, LM Studio, vLLM", localPage)] : [])))
+        ...group("Your Own", ...(local ? [nav("Custom Server", "Ollama, vLLM, LLM gateway", localPage)] : [])))
     }
     q.oninput = draw
     draw()
@@ -189,7 +189,7 @@ export function providersPanel(host?: Host): HTMLElement {
     const k = input({ type: "password", placeholder: "Optional", ariaLabel: "API key", autocomplete: "new-password" })
     const limit = input({ type: "number", placeholder: "30000", ariaLabel: "Context limit", min: "1000" })
     const form = h("form", null, h("div", { className: "form" }, field("Name", name), field("Address", url), field("API Key", k), field("Context Limit", limit)),
-      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, at an address the Mainplane server can reach. Its models show under Custom."))
+      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, such as a local model server or a company's LLM gateway, at an address the Mainplane server can reach. Its models show under Custom."))
     const go = connect(form, () => !!name.value.trim() && !!url.value.trim())
     form.onsubmit = e => {
       e.preventDefault()
@@ -199,7 +199,7 @@ export function providersPanel(host?: Host): HTMLElement {
       api(path(paths.Provider, n), { method: "PUT", json: { shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
         .then(load).then(() => (host ? host.done() : detail(connected().find(c => c.name === n)!)), e => { go.disabled = false; fail(e) })
     }
-    show("Local Server", add, [form], go)
+    show("Custom Server", add, [form], go)
     name.focus()
   }
 
@@ -213,7 +213,7 @@ export function providersPanel(host?: Host): HTMLElement {
       Promise.all(c.names.map(n => api(path(paths.Provider, n), { method: "DELETE" }))).then(reload, e => { out.disabled = false; fail(e) })
     }
     show(c.name, list, [h("div", { className: "form" },
-      h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Type")), h("span", { className: "value" }, c.offer ? kind(c) : "Local server")),
+      h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Type")), h("span", { className: "value" }, c.offer ? kind(c) : "Custom server")),
       ...(c.offer ? [] : [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Address")), h("span", { className: "value" }, c.info.url.replace(/\/chat\/completions$/, "")))])), models, out])
     const names = c.offer
       ? get<Model[]>("/models").then(ms => ms.filter(m => c.names.includes(m.config.model.split("/")[0])).map(m => m.name))
