@@ -6,7 +6,8 @@
 // source.json gives with its source, since models.dev lists none. An
 // OpenRouter model whose price changes by time of day costs its peak price,
 // from OpenRouter, since models.dev holds whichever price held when it looked.
-// DeepSeek's own models cost their peak price too, twice what models.dev has.
+// DeepSeek's models on its own API and on OpenCode Go cost their peak price too,
+// twice what models.dev has.
 //
 //	go run ./pkg/catalog/build > catalog.json
 package main
@@ -298,14 +299,15 @@ func cost(s sourcePreset, c devCost, limit int) (catalog.Cost, error) {
 // rates is r as preset s pays it. models.dev has the 5-minute cache write;
 // every envelope writes Claude's cache for 1 hour, and so does openai-chat Kimi
 // K3's on Moonshot's own API, which costs 2x input. A variant pays its multiple.
-// models.dev has DeepSeek's own off-peak price, half of the peak one, and a
-// preset has the peak price, as with peakPrices.
+// models.dev has the off-peak price of DeepSeek's own API and of OpenCode Go's
+// DeepSeek models, half of the peak one, and a preset has the peak price, as
+// with peakPrices.
 func rates(s sourcePreset, r catalog.Rates) catalog.Rates {
 	if strings.Contains(s.Model, "claude") || s.Provider == "moonshot" && strings.HasPrefix(s.Model, "kimi-k3") {
 		r.CacheWrite = 2 * r.Input
 	}
 	price := cmp.Or(s.Price, 1)
-	if s.Provider == "deepseek" {
+	if s.Provider == "deepseek" || s.Provider == "opencode-go" && strings.HasPrefix(s.Model, "deepseek") {
 		price *= 2
 	}
 	times := func(v float64) float64 { return math.Round(v*price*1e6) / 1e6 } // 0.1*6 is 0.6000000000000001
