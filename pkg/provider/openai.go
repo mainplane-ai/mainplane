@@ -20,10 +20,14 @@ import (
 var respLimits = Limits{Side: 65535, Pixels: 28_000_000, Bytes: 50_000_000, Count: 1500, Request: 300_000_000}
 
 func OpenAI(url, key string) Provider {
+	cache, ok := respCache[base(url, openaiURL)]
+	if !ok {
+		cache = respGateway
+	}
 	return Provider{
 		URL:      base(url, openaiURL) + "/responses",
 		Key:      key,
-		Envelope: respCache[base(url, openaiURL)],
+		Envelope: cache,
 		Headers:  bearer,
 		Socket:   base(url, openaiURL) == openaiURL,
 	}
@@ -41,7 +45,14 @@ var respCache = map[string]openai{
 	openaiURL:                {ttl: 1800, anchor: "start", options: true, developer: true, phase: true},
 	"https://api.meta.ai/v1": {ttl: 1800, anchor: "start", likely: true, phase: true},
 	"https://api.x.ai/v1":    {ttl: 1200, likely: true},
+	// unchanged: it serves GPT-6 Luna and Grok, and none from GPT-6.2 on
+	"https://opencode.ai/inference/go/openai/v1": {},
 }
+
+// respGateway is a url with no entry, such as a company's LLM gateway. What
+// is behind it is not known, and OpenAI's models are the ones that lose
+// without developer and phase. Its cache time is not measured.
+var respGateway = openai{developer: true, phase: true}
 
 const grok47TTL = 600
 
