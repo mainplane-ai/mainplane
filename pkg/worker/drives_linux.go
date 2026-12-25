@@ -52,6 +52,14 @@ lease-time=20
 grace-time=20
 `
 
+// needrestart (run by unattended-upgrades) restarts services after library
+// updates. A restart of smbd, or of nfsd, which both nfs-mountd and fsidd take
+// down with them, loses the files Windows and macOS clients hold open.
+const (
+	drivesNeedrestartPath = "/etc/needrestart/conf.d/mainplane-drives.conf"
+	drivesNeedrestartConf = "$nrconf{override_rc}{qr(^(mainplane-smbd|nfs-mountd|fsidd)\\.service$)} = 0;\n"
+)
+
 // Windows workers mount over SMB from an smbd of our own, with its config,
 // state, passwords and unit apart from a Samba the machine may have, so
 // removing them undoes it. Its users are marked by smbComment.
@@ -457,8 +465,7 @@ func nfsServer() error {
 			return err
 		}
 	}
-	// Here too, not only at install: an update does not run the install.
-	if err := write(needrestartPath, needrestartConf, "true"); err != nil {
+	if err := write(drivesNeedrestartPath, drivesNeedrestartConf, "true"); err != nil {
 		return err
 	}
 	a, err := mesh.Addr()
@@ -652,6 +659,9 @@ func unmount(p string, force bool) error {
 // something else by then. The file is emptied first and removed only once
 // exportfs took that, so a failed exportfs is tried again next round.
 func unexport() error {
+	if err := os.Remove(drivesNeedrestartPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	if _, err := os.Stat(exportsFile); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
