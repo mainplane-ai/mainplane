@@ -11,9 +11,11 @@ const (
 	stateDir = "/var/lib/mainplane"
 	unitPath = "/etc/systemd/system/mainplaned.service"
 	// needrestart (run by unattended-upgrades) restarts services after
-	// library updates; a mainplaned restart kills every run and job.
+	// library updates; a mainplaned restart kills every run and job. A restart
+	// of smbd, or of nfsd, which both nfs-mountd and fsidd take down with them,
+	// loses the files and locks Windows and macOS clients hold open.
 	needrestartPath = "/etc/needrestart/conf.d/mainplane.conf"
-	needrestartConf = "$nrconf{override_rc}{qr(^mainplaned\\.service$)} = 0;\n"
+	needrestartConf = "$nrconf{override_rc}{qr(^(mainplaned|mainplane-smbd|nfs-mountd|fsidd)\\.service$)} = 0;\n"
 )
 
 const unit = `[Unit]

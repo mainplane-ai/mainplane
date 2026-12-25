@@ -457,6 +457,10 @@ func nfsServer() error {
 			return err
 		}
 	}
+	// Here too, not only at install: an update does not run the install.
+	if err := write(needrestartPath, needrestartConf, "true"); err != nil {
+		return err
+	}
 	a, err := mesh.Addr()
 	if err != nil {
 		return err
