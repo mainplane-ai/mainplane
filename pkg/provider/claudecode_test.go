@@ -14,9 +14,38 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
+
+// TestClaudeEnds reads the files claude writes: a login, one Anthropic refused
+// before its date, one with no date, and none, as with the macOS Keychain.
+func TestClaudeEnds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".credentials.json")
+	wrote := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	if got := claudeEnds(dir); !got.IsZero() {
+		t.Errorf("no file: %s", got)
+	}
+	for file, want := range map[string]time.Time{
+		`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","refreshTokenExpiresAt":1800736230883}}`: time.UnixMilli(1800736230883),
+		`{"claudeAiOauth":{"accessToken":"","refreshToken":"","refreshTokenExpiresAt":1800736348814}}`:   wrote,
+		`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}`:                                       {},
+		`{}`: {},
+		``:   {},
+	} {
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, wrote, wrote); err != nil {
+			t.Fatal(err)
+		}
+		if got := claudeEnds(dir); !got.Equal(want) {
+			t.Errorf("%s: %s, want %s", file, got, want)
+		}
+	}
+}
 
 // An image of 4 MB, under the Messages API's limit but over the 5 MiB of
 // base64 claude -p takes, goes re-encoded under it.

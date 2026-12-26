@@ -105,12 +105,14 @@ type AgentCreate struct {
 	Session      string       `json:"session,omitempty"`
 }
 
-// ProviderInfo is a provider as GET /providers shows it: no key.
+// ProviderInfo is a provider as GET /providers shows it: no key. SignInEnds is
+// when a subscription's sign-in ends, where the harness knows it.
 type ProviderInfo struct {
-	Name         string `json:"name"`
-	Shape        string `json:"shape"`
-	URL          string `json:"url"`
-	ContextLimit int    `json:"context_limit,omitempty"`
+	Name         string    `json:"name"`
+	Shape        string    `json:"shape"`
+	URL          string    `json:"url"`
+	ContextLimit int       `json:"context_limit,omitempty"`
+	SignInEnds   time.Time `json:"sign_in_ends,omitzero"`
 }
 
 // Listed is a worker as GET /workers shows it: its hello, and why its last

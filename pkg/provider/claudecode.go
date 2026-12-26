@@ -36,8 +36,9 @@ import (
 // step, which makes one request with its own login. The harness keeps the
 // loop. The context goes in as stream-json frames, the tools as an MCP server
 // that runs nothing, and a PreToolUse hook stops claude at the first tool
-// call, so the call comes back to the harness unrun. The harness never sees
-// the login: claude keeps it in the provider's dir, its CLAUDE_CONFIG_DIR.
+// call, so the call comes back to the harness unrun. The harness never uses
+// the login: claude keeps it in the provider's dir, its CLAUDE_CONFIG_DIR, and
+// claudeEnds reads there only when it ends.
 //
 // The request hash covers what the harness hands claude (model, effort,
 // system prompt, tools, frames), not the wire bytes: claude adds its own
@@ -122,6 +123,7 @@ var errAgain = errors.New("claude-code: the reply broke off after some of its te
 func ClaudeCode(dir string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
+		Ends:     func() time.Time { return claudeEnds(dir) },
 		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
 			return runClaude(ctx, dir, body, cache, emit, live)
 		},
@@ -911,6 +913,38 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 			return nil
 		}
 	}
+}
+
+// claudeEnds is when the login in dir ends, by the file claude keeps it in:
+// the date the sign-in gave, about four weeks on, which no use and no renewal
+// moves. When Anthropic refuses the login before that, claude empties its
+// tokens in the file and keeps the date, so the login ended when the file was
+// written. No error text tells this: claude has the same 401 for an expired
+// access token when only its renewal failed, which the next step mends. It is
+// zero with no such file: a harness run by hand in a Mac's desktop session has
+// claude keep the login in the Keychain. An installed one, a daemon, has the file.
+func claudeEnds(dir string) time.Time {
+	path := filepath.Join(dir, ".credentials.json")
+	var file struct {
+		Login *struct {
+			Access  string `json:"accessToken"`
+			Refresh string `json:"refreshToken"`
+			Ends    int64  `json:"refreshTokenExpiresAt"` // Unix milliseconds
+		} `json:"claudeAiOauth"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &file) != nil || file.Login == nil {
+		return time.Time{}
+	}
+	if file.Login.Access == "" && file.Login.Refresh == "" {
+		if st, err := os.Stat(path); err == nil {
+			return st.ModTime().UTC()
+		}
+	}
+	if file.Login.Ends == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(file.Login.Ends).UTC()
 }
 
 // claudeCallback hands claude's callback the address the browser landed on,

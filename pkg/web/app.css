@@ -121,9 +121,14 @@ main:has(> .composer:not([hidden])) .thread { padding-bottom: calc(var(--compose
 .sidebar > .bar > .mark { flex: 1; min-width: 0; display: flex; justify-content: center; height: var(--control-lg); color: var(--color-text) }
 .sidebar > .bar > .mark > svg { height: 100%; width: auto; max-width: 100% }
 .sidebar > .bar > .filter.on { color: var(--color-accent) }
-/* An update waiting marks Settings with a red dot (iOS badge), on the gear and its Update tab; the version in General links there. */
-.gear:not(.update) > .badge { display: none }
+/* An update waiting marks Settings with a red dot (iOS badge), on the gear and its Update tab; the version in General links there.
+   A login about to end does so on the gear, the Providers tab and the provider's row. */
+:is(.gear:not(.update), [role=tab][value=providers]:not(.ending)) > .badge { display: none }
 [role=tab] > .badge.dot { align-self: flex-start; width: 7px; height: 7px; margin: 1px 0 0 -2px } /* top-right of the label, as a superscript */
+.form-row b > .badge.dot { width: 7px; height: 7px; margin-left: 4px; vertical-align: super }
+.form-row small.soon { color: var(--color-danger-ink) }
+.form-row.nav > button.row-main { all: unset; flex: 1; min-width: 0; display: grid; gap: 1px }
+.form-row.nav > button.row-main:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; border-radius: 4px }
 a.value.update { color: var(--color-accent); text-decoration: none }
 .sidebar a.row { color: inherit; text-decoration: none }
 .thread { padding: 16px; min-height: 100%; box-sizing: border-box; justify-content: flex-end } /* a short chat sits on the composer, as in Messages */
