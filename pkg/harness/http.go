@@ -361,7 +361,11 @@ func (h *Harness) ProviderInfos() ([]api.ProviderInfo, error) {
 			return nil, err
 		}
 		u.User, u.RawQuery = nil, "" // where a URL may carry a secret
-		out = append(out, api.ProviderInfo{Name: name, Shape: ps[name].Envelope.Name(), URL: u.String(), ContextLimit: ps[name].ContextLimit})
+		info := api.ProviderInfo{Name: name, Shape: ps[name].Envelope.Name(), URL: u.String(), ContextLimit: ps[name].ContextLimit}
+		if ps[name].Ends != nil {
+			info.SignInEnds = ps[name].Ends()
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }

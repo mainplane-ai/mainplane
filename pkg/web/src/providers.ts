@@ -3,16 +3,15 @@
 // a sign-in or a local server, and a provider's page with its models and Disconnect.
 
 import { type Model, api, get, h, icon } from "./api"
-import { path, paths } from "./api.gen"
+import { type ProviderInfo, path, paths } from "./api.gen"
 import codeMotion from "./signin-claude.svg"
 import addressMotion from "./signin-chatgpt.svg"
 
-type Info = { name: string; shape: string; url: string; context_limit?: number }
 type Cat = { name: string; shape: string; url?: string; session?: string }
 type Offer = { id: string; name: string; section: string; sign_in?: boolean; keyed: Record<string, Cat> }
 type Login = { state: string; error?: string; text: string; url: string; code?: string; paste?: boolean }
 // Connected is a provider as the list shows it: a catalog one (its group once), or the user's own server.
-type Connected = { name: string; offer?: Offer; names: string[]; info: Info }
+type Connected = { name: string; offer?: Offer; names: string[]; info: ProviderInfo }
 
 // keyPages are where a provider's key is made.
 const keyPages: Record<string, string> = {
@@ -32,18 +31,39 @@ const input = (props: Partial<HTMLInputElement>) => h("input", { className: "inp
 const group = (label: string, ...rows: HTMLElement[]) => [h("p", { className: "section-l", hidden: !rows.length }, label), h("div", { className: "form", hidden: !rows.length }, ...rows)]
 const hostOf = (url: string) => { try { return new URL(url).host } catch { return url } }
 
+// expires is a login's end in words, by the calendar, and whether it is time to sign in again.
+export function expires(ends: string) {
+  const end = new Date(ends), days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)
+  return { text: +end <= Date.now() ? "Expired" : days < 1 ? "Expires today" : days === 1 ? "Expires in 1 day" : `Expires in ${days} days`, soon: days <= 3 }
+}
+export const dot = () => h("span", { className: "badge dot danger" })
+
 // Host is a flow that shows the pages in its own frame (the onboarding): from Add Provider on, with its own
 // Back and its own button for each page's go, and done once a provider is connected.
 export type Host = { show: (title: string, back: (() => void) | null, nodes: Node[], go: HTMLButtonElement | null) => void; done: () => void }
 
-export function providersPanel(host?: Host): HTMLElement {
+// The page tells of the providers as it reads them (the event "providers"), and the list or a provider's page in
+// view follows, until signal.
+export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
   const panel = h("div", { className: "providers" })
   let offers: Offer[] = []
-  let infos: Info[] = []
+  let infos: ProviderInfo[] = []
+  // redraw draws the page in view again, for one that shows the providers, and drawn is what it said of them.
+  let redraw: (() => void) | null = null, drawn = ""
+  const said = () => JSON.stringify(infos.map(i => [i, i.sign_in_ends && expires(i.sign_in_ends).text]))
+  if (!host) addEventListener("providers", e => {
+    infos = (e as CustomEvent<ProviderInfo[]>).detail
+    if (!redraw || said() === drawn) return
+    const body = panel.closest(".body"), top = body?.scrollTop ?? 0
+    redraw()
+    body?.scrollTo(0, top)
+  }, { signal })
 
   // show puts a page in the tab; a page under the list has the way back to the page it came from. A page's go
   // button (Connect) goes under it, gray until what it needs is filled in (iOS).
   const show = (title: string, back: (() => void) | null, nodes: Node[], go: HTMLButtonElement | null = null) => {
+    redraw = null
+    drawn = said()
     if (host) return host.show(title, back, nodes, go)
     panel.replaceChildren(...(back ? [h("div", { className: "page-head" },
       h("button", { className: "btn plain sm up", type: "button", onclick: back }, icon("chevron-left"), "Back"), h("h3", null, title))] : []), ...nodes,
@@ -56,7 +76,7 @@ export function providersPanel(host?: Host): HTMLElement {
     return go
   }
   const succeed = () => (host ? host.done() : void reload())
-  const load = async () => ([offers, infos] = await Promise.all([get<Offer[]>("/catalog/providers"), get<Info[]>(paths.Providers)]))
+  const load = async () => ([offers, infos] = await Promise.all([get<Offer[]>("/catalog/providers"), get<ProviderInfo[]>(paths.Providers)]))
   const connected = (): Connected[] => {
     const out: Connected[] = []
     for (const info of infos) {
@@ -69,13 +89,22 @@ export function providersPanel(host?: Host): HTMLElement {
   }
   const kind = (c: Connected) => (c.offer ? (c.offer.sign_in ? "Subscription" : "API key") : "Local server · " + hostOf(c.info.url))
 
+  // A login that ends says when, with Sign in again beside it for one of the catalog's.
+  const login = (ends: string) => h("small", { className: expires(ends).soon ? "soon" : "" }, expires(ends).text)
+  const again = (c: Connected) => (c.offer ? [h("button", { className: "btn sm", type: "button", onclick: e => { e.stopPropagation(); signin(c.offer!, list) } }, "Sign in again")] : [])
+  const entry = (c: Connected) => !c.info.sign_in_ends ? nav(c.name, kind(c), () => detail(c)) :
+    h("div", { className: "form-row nav", onclick: () => detail(c) },
+      h("button", { className: "row-main", type: "button" }, h("b", null, c.name, ...(expires(c.info.sign_in_ends).soon ? [dot()] : [])), login(c.info.sign_in_ends)),
+      ...again(c), Object.assign(icon("chevron-right"), { className: "chev" }))
+
   // list is the tab's first page: the connected providers, then Add Provider.
   const list = () => {
     const cs = connected()
-    show("", null, [...(cs.length ? group("Connected", ...cs.map(c => nav(c.name, kind(c), () => detail(c)))) : [h("div", { className: "empty compact" }, h("h3", null, "No Providers"), h("p", null, "Connect a provider to use its models."))]),
+    show("", null, [...(cs.length ? group("Connected", ...cs.map(entry)) : [h("div", { className: "empty compact" }, h("h3", null, "No Providers"), h("p", null, "Connect a provider to use its models."))]),
       h("div", { className: "form add" }, nav("Add Provider", "", add, icon("plus")))])
+    redraw = list
   }
-  const reload = async () => { await load(); list() }
+  const reload = async () => { await load(); list(); dispatchEvent(new CustomEvent("providers", { detail: infos })) }
 
   // add is the catalog in the terminal app's sections, with search, then the user's own server.
   const add = () => {
@@ -87,7 +116,7 @@ export function providersPanel(host?: Host): HTMLElement {
       const names = [...new Set(shown.map(o => o.section))]
       const local = !s || "local server ollama lm studio vllm".includes(s)
       sections.replaceChildren(...names.flatMap(n => group(n, ...shown.filter(o => o.section === n).map(o =>
-        nav(o.name, Object.keys(o.keyed).some(k => infos.some(i => i.name === k)) ? "Connected" : "", () => (o.sign_in ? signin(o) : keyPage(o)))))),
+        nav(o.name, Object.keys(o.keyed).some(k => infos.some(i => i.name === k)) ? "Connected" : "", () => (o.sign_in ? signin(o, add) : keyPage(o)))))),
         ...group("Your Own", ...(local ? [nav("Local Server", "Ollama, LM Studio, vLLM", localPage)] : [])))
     }
     q.oninput = draw
@@ -118,7 +147,7 @@ export function providersPanel(host?: Host): HTMLElement {
   // signin runs a subscription's sign-in: open the vendor's page, then paste back what it ends on.
   // The words tell what each kind of ending looks like: a code on the vendor's page, or a page that does not load.
   // A device sign-in (no paste) shows its code to confirm there and ends by itself.
-  const signin = (o: Offer) => {
+  const signin = (o: Offer, back: () => void) => {
     const [id, p] = Object.entries(o.keyed)[0]
     const status = h("p", { className: "note" }, "Starting the sign-in...")
     const steps = h("ol", { className: "steps" })
@@ -134,7 +163,7 @@ export function providersPanel(host?: Host): HTMLElement {
       status.textContent = st.error ?? "The sign-in failed."
       form.hidden = open.hidden = go.hidden = motion.hidden = true
       steps.replaceChildren()
-      status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o) }, "Try Again")))
+      status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
     }
     // The harness may end it with no paste (a browser on its own machine): watch it the whole time.
     const watch = async () => {
@@ -152,7 +181,7 @@ export function providersPanel(host?: Host): HTMLElement {
       status.textContent = "Signing in..."
       api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = false; status.textContent = ""; fail(e) })
     }
-    show("Sign in to " + o.name, add, [motion, steps, open, form, status], go)
+    show("Sign in to " + o.name, back, [motion, steps, open, form, status], go)
     api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } }).then(r => r.json() as Promise<Login>).then(st => {
       if (st.state !== "pending") return end(st)
       const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
@@ -214,7 +243,9 @@ export function providersPanel(host?: Host): HTMLElement {
     }
     show(c.name, list, [h("div", { className: "form" },
       h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Type")), h("span", { className: "value" }, c.offer ? kind(c) : "Local server")),
+      ...(c.info.sign_in_ends ? [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Login"), login(c.info.sign_in_ends)), ...again(c))] : []),
       ...(c.offer ? [] : [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Address")), h("span", { className: "value" }, c.info.url.replace(/\/chat\/completions$/, "")))])), models, out])
+    redraw = () => { const now = connected().find(x => x.name === c.name); now ? detail(now) : list() }
     const names = c.offer
       ? get<Model[]>("/models").then(ms => ms.filter(m => c.names.includes(m.config.model.split("/")[0])).map(m => m.name))
       : get<string[]>(path(paths.ProviderModels, c.info.name))

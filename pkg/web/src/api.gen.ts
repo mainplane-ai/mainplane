@@ -10,7 +10,7 @@ export type AgentConfig = { model: string; tools: string; workers: Worker[] | nu
 export type AgentInfo = { id: string; name?: string; via?: string; created: string; config: AgentConfig; apps: string[] | null; instructions?: string; sessions: string[] | null; updated: string; status: string; current_session: string; context_used: number; usage: Usage }
 export type AgentCreate = { name?: string; config?: AgentConfig; apps?: string[]; instructions?: string; session?: string }
 export type Create = { from?: string; n?: number; model?: string; context_limit?: number; workers?: Worker[]; tools?: string; input?: string[]; params?: Record<string, unknown>; preset?: string; name?: string }
-export type ProviderInfo = { name: string; shape: string; url: string; context_limit?: number }
+export type ProviderInfo = { name: string; shape: string; url: string; context_limit?: number; sign_in_ends?: string }
 
 // The paths of the HTTP API; fill one with path.
 export const paths = {

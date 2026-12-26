@@ -8,10 +8,10 @@ import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
 import { drawer } from "./drawer"
-import { providersPanel } from "./providers"
+import { dot, expires, providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
-import { path, paths, type AgentInfo, type Conf } from "./api.gen"
+import { path, paths, type AgentInfo, type Conf, type ProviderInfo } from "./api.gen"
 declare const MPMenu: { open: (menu: HTMLElement, at: Element | { x: number; y: number }, target?: Element) => void }
 
 const statuses = ["open", "waiting", "closed"]
@@ -29,18 +29,28 @@ const list = h("div", { className: "list side separated", role: "listbox", ariaL
 const pins = h("div", { className: "pins" })
 const pinned = () => JSON.parse(localStorage.getItem("pins") ?? "[]") as string[]
 const pin = (id: string) => localStorage.setItem("pins", JSON.stringify(pinned().includes(id) ? pinned().filter(x => x !== id) : [...pinned(), id]))
-// The list's bar (Messages): Settings, with a dot while an update waits (iOS); the filter shows one status.
+// The list's bar (Messages): Settings, with a dot while an update waits (iOS) or a subscription's login is about to end; the filter shows one status.
 let only = ""
 // mark is the Mainplane icon and wordmark, its ink in the text color so it shows in dark too.
 const mark = () => Object.assign(h("span", { className: "mark" }), { innerHTML: lockup })
 const menuButton = (button: HTMLElement, menu: HTMLElement) => (button.onclick = () => MPMenu.open(menu, button), [button, menu])
 const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"), h("span", { className: "badge dot danger corner" }))
 const waiting = (v: Settings["version"]) => !!v.latest && v.latest !== v.current
-const updated = (v: Settings["version"]) => { gear.classList.toggle("update", waiting(v)); gear.ariaLabel = waiting(v) ? "Settings, update available" : "Settings" }
+let update = false, ending = false
+const mind = () => {
+  gear.classList.toggle("update", update || ending)
+  gear.ariaLabel = ["Settings", update && "update available", ending && "sign in again"].filter(Boolean).join(", ")
+  document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", ending)
+}
+const updated = (v: Settings["version"]) => { update = waiting(v); mind() }
+addEventListener("providers", e => { ending = (e as CustomEvent<ProviderInfo[]>).detail.some(p => p.sign_in_ends && expires(p.sign_in_ends).soon); mind() })
+const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: await get<ProviderInfo[]>(paths.Providers) })) }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {
-  if (key()) get<Settings>(paths.Settings).then(s => { checked = true; updated(s.version) }, () => {}) // one that failed is asked again at the next view
+  if (!key()) return
+  void logins().catch(() => {})
+  get<Settings>(paths.Settings).then(s => { checked = true; updated(s.version) }, () => {}) // one that failed is asked again at the next view
 }
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
@@ -161,7 +171,7 @@ let reading = false
 const quietly = () => {
   if (document.visibilityState !== "visible" || reading) return
   reading = true
-  void refresh().catch(() => {}).finally(() => { reading = false })
+  void Promise.all([refresh(), logins()]).catch(() => {}).finally(() => { reading = false })
 }
 setInterval(quietly, 5000)
 document.addEventListener("visibilitychange", quietly)
@@ -283,7 +293,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kind === "settings") {
     const to = projects.find(p => p.id === localStorage.getItem(last))
     if (to && !kept.has(to.id)) keep(to)
-    return [...(to ? [] : [none]), await harnessSettings(id ?? "")]
+    return [...(to ? [] : [none]), await harnessSettings(id ?? "", signal)]
   }
   if (kind === "agents" && id) return agentView(id, `/agents/${id}`, sub, signal)
   if (kind === "projects" && sub === "agents" && agent) return agentView(agent, `/projects/${id}/agents/${agent}`, more, signal, `/projects/${id}/agents`)
@@ -725,7 +735,7 @@ function usageView(u: Usage): HTMLElement[] {
 // harnessSettings is what is about the harness, not one project: its network and the login, its version,
 // providers, the instructions every session gets, and data sharing. Each part saves on its own (iOS Settings).
 type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
-async function harnessSettings(tab: string): Promise<HTMLElement> {
+async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLElement> {
   const [st, root] = await Promise.all([get<Settings>(paths.Settings), get<{ name: string; version: string }>(paths.Root)])
   const post = (body: object) => api(paths.Settings, { method: "POST", json: body })
   const value = (v: string) => h("span", { className: "value" }, v)
@@ -774,7 +784,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
       h("div", { className: "form-row foot" }, ...(notes ? [more] : []), now)), line)
   }
 
-  const provs = providersPanel()
+  const provs = providersPanel(undefined, signal)
 
   // Instructions: the lines every new session gets after the system prompt.
   const box = h("textarea", { className: "input textarea", rows: 16, value: st.prompt.lines.join("\n"), ariaLabel: "Instructions" })
@@ -856,7 +866,10 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
   const head = toolbar("Settings", "", null)
   head.querySelector(".avatar")!.remove()
   const s = tabbed("Settings", "/settings", "/", [["general", "General", general], ["update", "Update", update], ["providers", "Providers", provs], ["workers", "Workers", workers], ["devices", "Devices", devices], ["instructions", "Instructions", told], ["privacy", "Privacy", privacy]], tab, [], [], [], head)
-  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(h("span", { className: "badge dot danger" }))
+  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(dot())
+  const subs = s.querySelector("[role=tab][value=providers]")!
+  subs.append(dot())
+  subs.classList.toggle("ending", ending)
   return s
 }
 
