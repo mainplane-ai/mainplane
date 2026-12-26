@@ -921,8 +921,8 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 // tokens in the file and keeps the date, so the login ended when the file was
 // written. No error text tells this: claude has the same 401 for an expired
 // access token when only its renewal failed, which the next step mends. It is
-// zero with no such file, as on a Mac, where claude keeps the login in the
-// Keychain.
+// zero with no such file: a harness run by hand in a Mac's desktop session has
+// claude keep the login in the Keychain. An installed one, a daemon, has the file.
 func claudeEnds(dir string) time.Time {
 	path := filepath.Join(dir, ".credentials.json")
 	var file struct {

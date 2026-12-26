@@ -20,7 +20,7 @@ import (
 )
 
 // TestClaudeEnds reads the files claude writes: a login, one Anthropic refused
-// before its date, one with no date, and none, as with a Mac's Keychain.
+// before its date, one with no date, and none, as with the macOS Keychain.
 func TestClaudeEnds(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".credentials.json")
