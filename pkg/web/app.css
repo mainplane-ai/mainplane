@@ -127,7 +127,7 @@ main:has(> .composer:not([hidden])) .thread { padding-bottom: calc(var(--compose
 [role=tab] > .badge.dot { align-self: flex-start; width: 7px; height: 7px; margin: 1px 0 0 -2px } /* top-right of the label, as a superscript */
 .form-row b > .badge.dot { width: 7px; height: 7px; margin-left: 4px; vertical-align: super }
 .form-row small.soon { color: var(--color-danger-ink) }
-.form-row.nav > button.row-main { all: unset; flex: 1; min-width: 0; display: grid }
+.form-row.nav > button.row-main { all: unset; flex: 1; min-width: 0; display: grid; gap: 1px }
 .form-row.nav > button.row-main:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; border-radius: 4px }
 a.value.update { color: var(--color-accent); text-decoration: none }
 .sidebar a.row { color: inherit; text-decoration: none }
