@@ -114,6 +114,7 @@
     {"provider": "openrouter", "model": "x-ai/grok-4.7", "effort": "high"},
     {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro-0813", "effort": "high"},
     {"provider": "openrouter", "model": "moonshotai/kimi-k3.1-pro", "effort": "max"},
+    {"provider": "openrouter", "model": "moonshotai/kimi-k3.2-flash", "effort": "max"},
     {"provider": "openrouter", "model": "z-ai/glm-5.4", "effort": "max"},
     {"provider": "openrouter", "model": "z-ai/glm-5.3", "effort": "max"},
     {"provider": "openrouter", "model": "qwen/qwen4-max", "effort": "xhigh"},
