@@ -11,7 +11,7 @@ One section per release, newest first. An `-rc` tag ships the section of the rel
 - Providers: OpenAI, ChatGPT and Meta get the `phase` of each earlier reply back, so GPT-6.2 and later keep their reasoning, and the prompt cache, from one run to the next. Replies saved before the update have no phase
 - Providers: Qwen in the anthropic shape gets cache marks, so each step reads almost all of the earlier prompt from the cache. After the update, an idle agent on such a model continues in a new session at its next message
 - Usage: the web and the TUI price a step with a long prompt at the model's higher tier, such as Claude Haiku 5.5 over 100k tokens and Grok 4.7 over 200k. A catalog preset's `cost` may have `tiers`, and session info has the usage of those steps as `long`
-- Catalog: Kimi K3.2 Flash on OpenRouter. Claude cache writes are priced at the 1-hour rate, also at resellers, and so are Kimi's where they apply. DeepSeek has its peak price, on its own API and on OpenCode Go, and GPT-6.2 Ultrafast its promotional price
+- Catalog: Kimi K3.2 Flash on OpenRouter. Cache writes are priced at the 1-hour rate for Claude on every provider and for Kimi K3.1 Pro on Moonshot. DeepSeek has its peak price, on its own API and on OpenCode Go, and GPT-6.2 Ultrafast its promotional price
 - Web: the message box no longer has a dictation button
 
 ## v0.6.15
