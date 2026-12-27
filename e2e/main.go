@@ -257,8 +257,8 @@ foreach ($u in '%[1]s', '%[2]s') {
 	$held += Start-Process $m -WindowStyle Hidden -PassThru
 	Start-Sleep 5
 	& "$env:ProgramFiles\mainplane\mainplane-server.exe" update $u *> $null
-	for ($i = 0; $i -lt 180 -and ((& $m version) -ne $u -or (Get-Service mainplaned).Status -ne 'Running'); $i++) { Start-Sleep 1 }
-	"$u $(& $m version) $((Get-Service mainplaned).Status) $(@($held | Where-Object { !$_.HasExited }).Count)"
+	for ($i = 0; $i -lt 180; $i++) { $v = & $m version; $s = (Get-Service mainplaned).Status; if ($v -eq $u -and $s -eq 'Running') { break }; Start-Sleep 1 }
+	"$u $v $s $(@($held | Where-Object { !$_.HasExited }).Count)"
 }
 $kids = Get-CimInstance Win32_Process | Where-Object { $held.Id -contains $_.ParentProcessId } | ForEach-Object ProcessId
 $held.Id + $kids | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }`
