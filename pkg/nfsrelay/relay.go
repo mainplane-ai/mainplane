@@ -180,10 +180,13 @@ func (r *Relay) answer(c *call) []byte {
 		k.union |= o.want &^ unread
 		names += string(o.name)
 	}
-	tried := map[need]int{}
+	tried := map[need]bool{}
 	for try := 0; try < 64; try++ {
 		out, n := k.eval(c)
 		if out != nil {
+			if l := c.ops[len(c.ops)-1]; l.code == opReaddir { // the Mac still lists
+				k.scan[string(c.ops[0].fh)] = time.Now()
+			}
 			if !k.scanned(c) && !k.freeSpace(c) {
 				return nil
 			}
@@ -199,9 +202,10 @@ func (r *Relay) answer(c *call) []byte {
 		if n.list {
 			k.scan[n.fh] = time.Now()
 		}
-		if tried[n]++; tried[n] > 2 { // it changes faster than it can be read
+		if tried[n] { // it changed while it was read
 			return nil
 		}
+		tried[n] = true
 		f := r.fly(n, c.cred)
 		r.mu.Unlock()
 		<-f.done

@@ -359,6 +359,9 @@ pages:
 			b = more
 		}
 		if p == nil && len(b) == start {
+			if i > 0 { // one read for a listing: from inside a page the server goes on
+				return &need{}
+			}
 			return &need{kind: 'd', fh: w.cur, page: at, list: true}
 		}
 		if p == nil { // send what there is; the Mac asks for the rest
@@ -379,10 +382,10 @@ pages:
 // those c looks up.
 func (r *cache) better(n need, c *call, names string) (need, bool) {
 	if last := c.ops[len(c.ops)-1]; n.kind == 'a' && last.code == opReaddir && n.fh == string(c.ops[0].fh) {
-		n = need{kind: 'd', fh: n.fh, list: true} // the Mac lists: a page brings the folder's attributes too
-		if r.dirs[n.fh][last.cookie] != nil {
-			n.page = last.cookie
+		if last.cookie != 0 && r.dirs[n.fh][last.cookie] == nil {
+			return need{}, false // inside a page, as in readdir
 		}
+		n = need{kind: 'd', fh: n.fh, page: last.cookie, list: true} // the Mac lists: a page brings the folder's attributes too
 	} else if h, ok := r.home[n.fh]; n.kind == 'a' && ok {
 		if r.walks(h.dir, n.fh) {
 			n = need{kind: 'd', fh: h.dir, page: h.page}
