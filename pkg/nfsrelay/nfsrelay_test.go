@@ -254,6 +254,48 @@ func TestCrossedChange(t *testing.T) {
 	}
 }
 
+// A page is on its way for long, and an answer that overtakes it is too old
+// before it comes. If both are of one state the page's is taken, with its own
+// times: one from before a change of the Mac's own stays unusable.
+func TestOvertakenPage(t *testing.T) {
+	const wants = wants | 1<<aMode | 1<<aNumLinks | 1<<aOwner | 1<<aGroup | 1<<aTimeMetadata | 1<<aTimeModify
+	now := time.Now()
+	of := func(size, mtime uint64, mode uint32) *attrs {
+		v := popaque(p64(p64(p32(nil, 2), 7), size), []byte("d"))
+		v = popaque(popaque(p32(p32(v, mode), 1), []byte("u")), []byte("g"))
+		v = p32(p64(p32(p64(v, 1), 0), mtime), 0)
+		return parseAttrs(&rd{b: popaque(pbitmap(nil, wants), v)})
+	}
+	bare := parseAttrs(&rd{b: file(2, 7, 1, "d")})
+	page := known{now.Add(-2 * time.Second), now, wants, of(1, 1, 0o755)}
+	for _, x := range []struct {
+		what  string
+		a     *attrs
+		age   time.Duration
+		taken bool
+	}{
+		{"one state", of(1, 1, 0o755), time.Second, true},
+		{"the kept one still young", of(1, 1, 0o755), 0, false},
+		{"another size", of(2, 1, 0o755), time.Second, false},
+		{"another time", of(1, 2, 0o755), time.Second, false},
+		{"another mode", of(1, 1, 0o700), time.Second, false},
+		{"no times to compare", bare, time.Second, false},
+	} {
+		c := newCache()
+		c.store("d", known{now.Add(-x.age - time.Millisecond), now.Add(-x.age), wants, x.a})
+		c.store("d", page)
+		if got := c.objs["d"] == page; got != x.taken {
+			t.Errorf("%s: taken %v", x.what, got)
+		}
+		if x.taken {
+			c.evicted["d"] = now.Add(-time.Second)
+			if c.attrsOf("d", wants) != nil {
+				t.Error("used after a change of the Mac's own")
+			}
+		}
+	}
+}
+
 // A small call that asks for a large answer goes to the server.
 func TestLargeAnswer(t *testing.T) {
 	b := popaque(p32(nil, opPutfh), make([]byte, pageSize/4))

@@ -56,8 +56,8 @@ func pbitmap(b []byte, m uint64) []byte { return p32(p32(p32(b, 2), uint32(m)), 
 // Attribute numbers of NFSv4.0 (RFC 7530 5.6, 5.7).
 const (
 	aType, aChange, aSize, aReadError, aHandle = 1, 3, 4, 11, 19
-	aFileID, aMode, aOwner, aGroup             = 20, 33, 36, 37
-	aSpaceFree                                 = 43
+	aFileID, aMode, aNumLinks, aOwner, aGroup  = 20, 33, 35, 36, 37
+	aSpaceFree, aTimeMetadata, aTimeModify     = 43, 52, 53
 )
 
 // unread is fs_locations, which parseAttrs does not read and the relay does not ask for.

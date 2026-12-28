@@ -166,12 +166,13 @@ func (r *cache) attrsOf(fh string, want uint64) *attrs {
 // store keeps the newest answer. Of two on different connections the one sent
 // last may be the older: its change attribute is lower then. A lower one also
 // comes from a drive put back from a backup, and counts once the kept one is
-// too old.
+// too old. So does one of the same state: a page is long on its way, and an
+// answer that overtook it is soon too old.
 func (r *cache) store(fh string, k known) {
 	old := r.objs[fh]
 	if old.a != nil {
 		had, counted := old.a.change()
-		if got, ok := k.a.change(); ok && counted && got > had {
+		if got, ok := k.a.change(); ok && counted && (got > had || got == had && !old.young() && same(old.a, k.a)) {
 			r.objs[fh] = k
 			return
 		} else if ok && got < had && old.young() {
@@ -181,6 +182,14 @@ func (r *cache) store(fh string, k known) {
 	if !old.sent.After(k.sent) {
 		r.objs[fh] = k
 	}
+}
+
+// same is whether two answers with one change attribute are of one state. On
+// some servers it is a coarse time, which two changes can share.
+func same(a, b *attrs) bool {
+	return !slices.ContainsFunc([]int{aSize, aMode, aNumLinks, aOwner, aGroup, aTimeMetadata, aTimeModify}, func(i int) bool {
+		return a.raw(i) == nil || !bytes.Equal(a.raw(i), b.raw(i))
+	})
 }
 
 func (r *cache) pageOf(dir string, start uint64, self *attrs) *page {
