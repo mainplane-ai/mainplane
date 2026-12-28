@@ -211,6 +211,9 @@ func (r *Relay) answer(c *call) []byte {
 		}
 		tried[n] = true
 		f := r.fly(n, c.cred)
+		if n.kind == 'd' && !n.list { // the server says this one sooner than the whole folder
+			return nil
+		}
 		r.mu.Unlock()
 		<-f.done
 		r.mu.Lock()

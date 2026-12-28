@@ -375,14 +375,22 @@ func TestSharedRead(t *testing.T) {
 		})
 		ask(getattr("fh-a"))
 		<-reads
+		select {
+		case a := <-out:
+			if a != nil {
+				t.Fatal("one file answered")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("one file waits for the folder")
+		}
 		if changed {
 			r.locked(func() { r.c.evicted["d"] = time.Now() })
 		}
 		ask(list())
 		check(t, "reads besides the first", len(reads), 0)
 		reply <- true
-		if a, b := <-out, <-out; (a == nil || b == nil) != changed {
-			t.Fatalf("changed %v: %x %x", changed, a, b)
+		if a := <-out; (a == nil) != changed {
+			t.Fatalf("changed %v: %x", changed, a)
 		}
 		check(t, "another read", len(reads), 0)
 	}
@@ -539,10 +547,13 @@ func TestBigFolder(t *testing.T) {
 	})
 	defer r.Close()
 	d := withPage(t, 5).objs["d"].a
-	for i := range steps + 3 {
+	for i := range steps + 2*bigDir {
 		r.locked(func() { r.c.store("d", known{time.Now(), time.Now(), wants, d}) })
 		if out := r.answer(callOf(3, p32(popaque(p32(putfh("d"), opLookup), fmt.Append(nil, "none", i)), opGetfh))); out != nil {
 			t.Fatal("answered")
+		}
+		for busy := true; busy; time.Sleep(time.Millisecond) {
+			r.locked(func() { busy = len(r.flights) > 0 })
 		}
 	}
 	if pages == 0 || pages > bigDir+2 {
