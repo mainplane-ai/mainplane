@@ -79,7 +79,7 @@
     {"provider": "deepseek", "model": "deepseek-flash", "effort": "high", "default": true},
     {"provider": "moonshot", "model": "kimi-k3.1-pro", "effort": "max"},
     {"provider": "moonshot", "model": "kimi-k3.1-pro-highspeed", "effort": "max"},
-    {"provider": "moonshot", "model": "kimi-k3.2-flash", "effort": "max", "default": true},
+    {"provider": "moonshot", "model": "kimi-k3.2-flash", "effort": "high", "default": true},
     {"provider": "zai", "model": "glm-5.4", "effort": "max"},
     {"provider": "zai", "model": "glm-5.3-flash", "effort": "max", "default": true},
     {"provider": "zai", "model": "glm-5.3-flashx", "effort": "max"},
