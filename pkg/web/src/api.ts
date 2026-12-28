@@ -4,6 +4,7 @@
 import { path, paths, type Conf } from "./api.gen"
 
 export type Project = { id: string; name: string; orchestrator: string; status: string; line: string; color?: string; monogram?: string; updated: string; counter: number; working: boolean }
+export type Member = { id: string; name?: string; model: string; status: string; updated: string; sessions: string[] }
 export type Model = { id: string; name: string; provider: string; config: Conf; settings?: { name: string; values: { name: string; params: Record<string, unknown> }[] }[] }
 export type Key = { name: string; created?: string; used?: string; self?: boolean; harness?: boolean }
 export type Rec = { n: number; kind: string; id: string; len: number; type?: string; via?: string; source?: string; for?: string; time: string; body: Uint8Array }

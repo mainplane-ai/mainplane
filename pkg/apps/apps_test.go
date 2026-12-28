@@ -888,7 +888,7 @@ func TestProject(t *testing.T) {
 	}
 	r.want(404, r.key(outsider), "GET", "/apps/project/", "")
 	r.want(404, r.key(outsider), "PUT", "/apps/project/files/x", "x")
-	var members []api.AgentInfo
+	var members []project.Member
 	_ = json.Unmarshal([]byte(r.want(200, "full", "GET", "/projects/"+p.ID+"/agents", "")), &members)
 	if len(members) != 3 || members[0].ID != orch.ID || members[1].ID != child.ID || members[2].ID != grand.ID {
 		t.Fatalf("members: %+v", members)

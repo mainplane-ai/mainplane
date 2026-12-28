@@ -39,6 +39,9 @@ func (h *Harness) Info(id string) (api.Info, error) {
 	}
 	h.lockIndex()
 	if !h.gone[id] { // a read that began before a delete does not bring it back
+		if h.index[id].N > info.N {
+			h.dirty[id] = true // a read that began before a write must not be the last word: the next one reads again
+		}
 		h.index[id] = info
 	}
 	h.imu.Unlock()
