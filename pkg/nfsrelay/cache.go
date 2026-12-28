@@ -1,0 +1,476 @@
+package nfsrelay
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+)
+
+const (
+	// An answer is at most this old, on top of the second the macOS client
+	// keeps its own.
+	ttl = 300 * time.Millisecond
+
+	// One that took longer to come is used for as long as it took, up to this.
+	// Over a slow path a folder would be read again and again for one listing.
+	slowTTL = 3 * time.Second
+
+	// Names are used again while the folder's change attribute is the one they
+	// were read under, for at most this long.
+	namesFor = 10 * time.Second
+
+	// Calls for this many different files of a folder, each at most walk
+	// after the last, are a listing. The Finder has about six calls for a file,
+	// one after another: a second for each on a far server.
+	steps = 3
+	walk  = 3 * time.Second
+
+	// What is not used for keepFor is forgotten. More than maxFiles files
+	// known, about 600 bytes each, and all is: the next call reads again.
+	keepFor  = time.Minute
+	maxFiles = 100_000
+
+	// The Finder looks at the drive's root and at other windows' folders too.
+	recents = 8
+
+	// A lookup in a folder with more pages than this reads no more of it.
+	bigDir = 8
+)
+
+type known struct {
+	sent, recv time.Time
+	asked      uint64
+	a          *attrs
+}
+type entry struct {
+	cookie   uint64
+	name, fh string
+}
+type page struct { // one READDIR reply; pages are keyed by the cookie they start after
+	recv    time.Time
+	change  uint64
+	entries []entry
+	byName  map[string]string
+	last    uint64
+	eof     bool
+}
+type home struct {
+	dir  string
+	page uint64
+}
+type miss struct {
+	at time.Time
+	of string // the file or name missed last
+	n  int    // different ones in a row
+	pg uint64 // the page of the last file
+
+	// Up 2 with a file of another page, down 1 with one of the same. High when
+	// the Mac asks in another order than the server's: a page is then read for
+	// each file.
+	hops int
+}
+type flight struct {
+	done chan struct{}
+	err  error
+}
+type access struct {
+	sent time.Time
+	res  []byte
+}
+type need struct { // what eval misses. kind 0 with a nil answer: forward
+	kind byte // 'a' attributes of fh, 'd' names of folder fh from page, 'p' permission
+	fh   string
+	page uint64
+	acc  string
+	list bool // the Mac itself is listing
+}
+
+// cache is what the server said, and what the Mac is doing. Its rules:
+//  1. One newest answer per file. An older one never replaces it, so the Mac
+//     never sees a file go back in time.
+//  2. Names of a folder count only while its newest change attribute is the
+//     one they were read under.
+//  3. A call that changes, opens or locks a file makes every answer asked for
+//     before its reply too old.
+//  4. Age counts from the arrival of the reply, and on the wall clock too:
+//     the monotonic one stops while a Mac sleeps.
+type cache struct {
+	objs    map[string]known
+	dirs    map[string]map[uint64]*page
+	home    map[string]home
+	misses  map[string]miss      // the last misses under a folder
+	scan    map[string]time.Time // last sign that the Mac lists a folder
+	failed  map[string]time.Time // when a fetch for a folder last failed
+	evicted map[string]time.Time // answers asked for before this are too old
+	flush   time.Time            // same, for everything
+	busy    map[string]int       // calls in flight that change, open or lock it
+	busyAll int
+	union   uint64            // every attribute the Mac asked for
+	access  map[string]access // by caller, mask, type, mode, owner, group
+	recent  []string          // the folders the Mac touched last, newest first
+}
+
+func newCache() *cache {
+	c := &cache{failed: map[string]time.Time{}, evicted: map[string]time.Time{}, busy: map[string]int{}}
+	c.union = 1<<aType | 1<<aChange | 1<<aSize | 1<<aReadError | 1<<aHandle | 1<<aFileID | 1<<aMode | 1<<aOwner | 1<<aGroup
+	c.forget()
+	return c
+}
+
+// forget drops every answer, not what makes one too old.
+func (r *cache) forget() {
+	r.objs, r.dirs, r.home = map[string]known{}, map[string]map[uint64]*page{}, map[string]home{}
+	r.misses, r.scan, r.access = map[string]miss{}, map[string]time.Time{}, map[string]access{}
+}
+
+// purge drops what is too old to use. No fetch takes as long as keepFor, so
+// an older mark has none left to stop.
+func (r *cache) purge() {
+	old := func(_ string, t time.Time) bool { return !within(t, keepFor) }
+	maps.DeleteFunc(r.objs, func(_ string, o known) bool { return !within(o.recv, keepFor) })
+	for _, d := range r.dirs {
+		maps.DeleteFunc(d, func(_ uint64, p *page) bool { return !within(p.recv, keepFor) })
+	}
+	maps.DeleteFunc(r.dirs, func(_ string, d map[uint64]*page) bool { return len(d) == 0 })
+	maps.DeleteFunc(r.misses, func(_ string, m miss) bool { return !within(m.at, keepFor) })
+	maps.DeleteFunc(r.access, func(_ string, a access) bool { return !within(a.sent, keepFor) })
+	maps.DeleteFunc(r.failed, old)
+	maps.DeleteFunc(r.evicted, old)
+	maps.DeleteFunc(r.scan, old)
+	if max(len(r.objs), len(r.home)) > maxFiles {
+		r.forget()
+	}
+}
+
+func within(t time.Time, d time.Duration) bool {
+	wall := time.Now().Round(0).Sub(t.Round(0))
+	return wall >= 0 && wall <= d && time.Since(t) <= d
+}
+
+func (r *cache) attrsOf(fh string, want uint64) *attrs {
+	o, ok := r.objs[fh]
+	if !ok || want&^o.asked != 0 || r.busyAll > 0 || r.busy[fh] > 0 || !within(o.recv, max(ttl, min(o.recv.Sub(o.sent), slowTTL))) || !o.sent.After(r.flush) || !o.sent.After(r.evicted[fh]) {
+		return nil
+	}
+	return o.a
+}
+
+// store keeps the newest answer. Of two on different connections the one sent
+// last may be the older: its change attribute is lower then.
+func (r *cache) store(fh string, k known) {
+	old := r.objs[fh]
+	if old.a != nil {
+		had, _ := old.a.change()
+		if got, ok := k.a.change(); ok && got < had {
+			return
+		}
+	}
+	if !old.sent.After(k.sent) {
+		r.objs[fh] = k
+	}
+}
+
+func (r *cache) pageOf(dir string, start uint64, self *attrs) *page {
+	v, ok := self.change()
+	if p := r.dirs[dir][start]; p != nil && ok && p.change == v && within(p.recv, namesFor) {
+		return p
+	}
+	return nil
+}
+
+// child finds a name in what was last read of a folder, however old.
+func (r *cache) child(dir, name string) string {
+	for _, p := range r.dirs[dir] {
+		if fh := p.byName[name]; fh != "" {
+			return fh
+		}
+	}
+	return ""
+}
+
+// eval answers c from the cache, or says what is missing.
+func (r *cache) eval(c *call) ([]byte, need) {
+	b := p32(nil, c.xid)
+	for _, v := range []uint32{1, 0, 0, 0, 0} {
+		b = p32(b, v)
+	}
+	statusAt := len(b)
+	b = popaque(p32(b, 0), c.tag)
+	countAt := len(b)
+	b = p32(b, 0)
+	count := uint32(0)
+	var cur, saved string
+	res := func(code, st uint32) { b = p32(p32(b, code), st); count++ }
+	for _, o := range c.ops {
+		if len(b) > pageSize { // a small call can ask for a large answer
+			return nil, need{}
+		}
+		switch o.code {
+		case opPutfh:
+			cur = string(o.fh)
+			res(opPutfh, 0)
+		case opSavefh:
+			saved = cur
+			res(opSavefh, 0)
+		case opRestorefh:
+			cur = saved
+			res(opRestorefh, 0)
+		case opGetfh:
+			res(opGetfh, 0)
+			b = popaque(b, []byte(cur))
+		case opGetattr:
+			a := r.attrsOf(cur, o.want)
+			if a == nil {
+				return nil, need{kind: 'a', fh: cur}
+			}
+			res(opGetattr, 0)
+			b = a.put(b, o.want)
+		case opAccess:
+			a := r.attrsOf(cur, 1<<aType|1<<aMode|1<<aOwner|1<<aGroup)
+			if a == nil {
+				return nil, need{kind: 'a', fh: cur}
+			}
+			k := fmt.Sprintf("%x|%d|%x%x%x%x", c.cred, o.cookie, a.raw(aType), a.raw(aMode), a.raw(aOwner), a.raw(aGroup))
+			g := r.access[k]
+			if g.res == nil || !within(g.sent, keepFor) {
+				return nil, need{kind: 'p', fh: cur, acc: k, page: o.cookie}
+			}
+			res(opAccess, 0)
+			b = append(b, g.res...)
+		case opLookup:
+			self := r.attrsOf(cur, 1<<aChange)
+			if self == nil {
+				return nil, need{kind: 'a', fh: cur}
+			}
+			fh, at := "", uint64(0)
+			for i := 0; ; i++ {
+				if i > len(r.dirs[cur]) {
+					return nil, need{} // a bad server's cookies go in a circle
+				}
+				p := r.pageOf(cur, at, self)
+				if p == nil {
+					return nil, need{kind: 'd', fh: cur, page: at}
+				}
+				if fh = p.byName[string(o.name)]; fh != "" || p.eof {
+					break
+				}
+				at = p.last
+			}
+			if fh == "" {
+				res(opLookup, 2)
+				be.PutUint32(b[statusAt:], 2)
+				be.PutUint32(b[countAt:], count)
+				return b, need{}
+			}
+			res(opLookup, 0)
+			cur = fh
+		case opReaddir:
+			self := r.attrsOf(cur, 1<<aChange)
+			if self == nil {
+				return nil, need{kind: 'a', fh: cur}
+			}
+			at, i, ok := r.after(cur, o.cookie)
+			if !ok {
+				return nil, need{}
+			}
+			res(opReaddir, 0)
+			b = p64(b, 0)
+			start, eof := len(b), uint32(0)
+		pages:
+			for {
+				p := r.pageOf(cur, at, self)
+				for ; p != nil && i < len(p.entries); i++ {
+					e := p.entries[i]
+					a := r.attrsOf(e.fh, o.want)
+					if a == nil {
+						p = nil
+						break
+					}
+					more := a.put(popaque(p64(p32(b, 1), e.cookie), []byte(e.name)), o.want)
+					if len(more)-start+16 > int(min(o.maxcount, pageSize)) {
+						if len(b) == start {
+							return nil, need{}
+						}
+						break pages
+					}
+					b = more
+				}
+				if p == nil && len(b) == start {
+					return nil, need{kind: 'd', fh: cur, page: at, list: true}
+				}
+				if p == nil { // send what there is; the Mac asks for the rest
+					break
+				}
+				if p.eof {
+					eof = 1
+					break
+				}
+				at, i = p.last, 0
+			}
+			b = p32(p32(b, 0), eof)
+		}
+	}
+	be.PutUint32(b[countAt:], count)
+	return b, need{}
+}
+
+// after is the page and the place in it that follow a cookie of a folder.
+func (r *cache) after(dir string, cookie uint64) (at uint64, i int, ok bool) {
+	if cookie == 0 || r.dirs[dir][cookie] != nil {
+		return cookie, 0, true
+	}
+	for start, p := range r.dirs[dir] {
+		if j := slices.IndexFunc(p.entries, func(e entry) bool { return e.cookie == cookie }); j >= 0 {
+			return start, j + 1, true
+		}
+	}
+	return 0, 0, false
+}
+
+// begin and settle bracket a forwarded call. m is its reply, or nil if none came.
+func (r *cache) begin(c *call) {
+	c.sent = time.Now()
+	for _, g := range c.gone {
+		if fh := r.child(g[0], g[1]); fh != "" {
+			c.touch = append(c.touch, fh)
+		} else {
+			c.all = true
+		}
+	}
+	if c.all {
+		r.busyAll++
+	}
+	for _, k := range c.touch {
+		r.busy[k]++
+	}
+}
+
+func (r *cache) settle(c *call, m []byte) {
+	now := time.Now()
+	fresh := map[string]known{}
+	if m != nil && !c.all {
+		sent := c.sent
+		if c.barrier >= 0 {
+			sent = now
+		}
+		c.learn(m, func(fh string, want uint64, a *attrs) { fresh[fh] = known{sent, now, want, a} })
+	}
+	for fh, k := range fresh {
+		if t := k.a.raw(aType); t != nil && be.Uint32(t) == 2 {
+			r.recent = slices.DeleteFunc(r.recent, func(d string) bool { return d == fh })
+			r.recent = slices.Insert(r.recent, 0, fh)[:min(len(r.recent)+1, recents)]
+		}
+		if c.barrier >= 0 {
+			// if another such call ended meanwhile, which of the two the server did last is unknown
+			unsure := !r.evicted[fh].Before(c.sent) || !r.flush.Before(c.sent)
+			r.evicted[fh] = now.Add(-1)
+			if unsure {
+				continue
+			}
+		}
+		r.store(fh, k)
+	}
+	if c.all {
+		r.busyAll--
+		r.flush = now.Add(-1)
+	}
+	for _, k := range c.touch {
+		if r.busy[k]--; r.busy[k] <= 0 {
+			delete(r.busy, k)
+		}
+		r.evicted[k] = now.Add(-1)
+	}
+	if _, err := result(m); m != nil && err != nil { // what was known of its files may be wrong
+		for _, o := range c.ops {
+			if _, ok := fresh[string(o.fh)]; o.code == opPutfh && !ok {
+				r.evicted[string(o.fh)] = now
+			}
+		}
+	}
+}
+
+// scanned says whether c belongs to a listing: the folder of its first file is being listed.
+func (r *cache) scanned(c *call) bool {
+	if len(c.ops) == 0 || c.ops[0].code != opPutfh {
+		return false
+	}
+	fh := string(c.ops[0].fh)
+	if within(r.scan[fh], walk) {
+		return true
+	}
+	d := r.home[fh].dir
+	return d != "" && r.walks(d, fh)
+}
+
+// walks notes that the Mac asks for something in a folder and says whether it is walking through it.
+// One file asked for again and again is no walk.
+func (r *cache) walks(dir, of string) bool {
+	m := r.misses[dir]
+	if !within(m.at, walk) {
+		m.n, m.hops = 0, 0
+	}
+	pg := r.home[of].page
+	if m.of != of {
+		m.n++
+		if m.hops = max(m.hops-1, 0); pg != m.pg {
+			m.hops = min(m.hops+3, 8)
+		}
+	}
+	m.at, m.of, m.pg = time.Now(), of, pg
+	r.misses[dir] = m
+	if m.n < steps {
+		return false
+	}
+	r.scan[dir] = m.at
+	return true
+}
+
+// addPage keeps m, the reply to the relay's read of the folder fh from start.
+func (r *cache) addPage(fh string, start, asked uint64, sent time.Time, m []byte) error {
+	v, err := result(m)
+	if err != nil {
+		return err
+	}
+	v.take(16) // PUTFH res, GETATTR op+status
+	self := parseAttrs(v)
+	v.take(16)
+	ver, ok := self.change()
+	if v.bad || !ok {
+		return errors.New("bad folder attributes")
+	}
+	p := &page{recv: time.Now(), change: ver, last: start, byName: map[string]string{}}
+	as := []*attrs{}
+	for v.u32() == 1 && !v.bad {
+		e := entry{cookie: v.u64()}
+		e.name = string(v.opaque())
+		a := parseAttrs(v)
+		if v.bad || a.raw(aHandle) == nil {
+			return errors.New("bad entry")
+		}
+		e.fh = a.fh()
+		p.last, p.byName[e.name] = e.cookie, e.fh
+		p.entries, as = append(p.entries, e), append(as, a)
+	}
+	if p.eof = v.u32() == 1; v.bad || !p.eof && len(as) == 0 {
+		return errors.New("bad listing")
+	}
+	r.store(fh, known{sent, p.recv, asked, self})
+	if r.dirs[fh] == nil {
+		r.dirs[fh] = map[uint64]*page{}
+	}
+	if old := r.dirs[fh][start]; old != nil { // what left the page is no longer looked for in it
+		for _, e := range old.entries {
+			if r.home[e.fh] == (home{fh, start}) {
+				delete(r.home, e.fh)
+			}
+		}
+	}
+	r.dirs[fh][start] = p
+	for i, e := range p.entries {
+		r.store(e.fh, known{sent, p.recv, asked, as[i]})
+		r.home[e.fh] = home{fh, start}
+	}
+	return nil
+}

@@ -1,0 +1,369 @@
+package nfsrelay
+
+import (
+	"bytes"
+	"fmt"
+	"net"
+	"testing"
+	"time"
+)
+
+const wants = 1<<aType | 1<<aChange | 1<<aSize | 1<<aHandle
+
+// file is attributes as a server writes them.
+func file(typ uint32, change, size uint64, fh string) []byte {
+	v := popaque(p64(p64(p32(nil, typ), change), size), []byte(fh))
+	return popaque(pbitmap(nil, wants), v)
+}
+
+func callOf(ops int, body []byte) *call {
+	m := []byte{0, 0, 0, 7}
+	for _, v := range []uint32{0, 2, 100003, 4, 1, 1, 0, 0, 0} {
+		m = p32(m, v)
+	}
+	return parse(append(m, append(compound(uint32(ops)), body...)...))
+}
+
+func replyOf(ops int, body []byte) []byte {
+	m := []byte{0, 0, 0, 7}
+	for _, v := range []uint32{1, 0, 0, 0, 0, 0, 0, uint32(ops)} {
+		m = p32(m, v)
+	}
+	return append(m, body...)
+}
+
+func putfh(fh string) []byte { return popaque(p32(nil, opPutfh), []byte(fh)) }
+func getattr(fh string) *call {
+	return callOf(2, pbitmap(p32(putfh(fh), opGetattr), wants))
+}
+func attrReply(a []byte) []byte {
+	return append(replyOf(2, p32(p32(p32(p32(nil, opPutfh), 0), opGetattr), 0)), a...)
+}
+
+// listed is a reply to the relay's read of folder d with files a, b and c.
+func listed(change, size uint64) []byte {
+	b := append(attrReply(file(2, change, 0, "d")), p32(p32(nil, opReaddir), 0)...)
+	b = p64(b, 0)
+	for i, n := range []string{"a", "b", "c"} {
+		b = append(popaque(p64(p32(b, 1), uint64(i+3)), []byte(n)), file(1, 1, size, "fh-"+n)...)
+	}
+	return p32(p32(b, 0), 1)
+}
+
+func sizeOf(c *cache, fh string) int {
+	a := c.attrsOf(fh, wants)
+	if a == nil {
+		return -1
+	}
+	return int(be.Uint64(a.raw(aSize)))
+}
+
+func check(t *testing.T, what string, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s: got %d, want %d", what, got, want)
+	}
+}
+
+func withPage(t *testing.T, size uint64) *cache {
+	t.Helper()
+	c := newCache()
+	if err := c.addPage("d", 0, wants, time.Now(), listed(1, size)); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestAnswersAreTheServersBytes(t *testing.T) {
+	c := withPage(t, 5)
+	out, n := c.eval(getattr("fh-b"))
+	if want := attrReply(file(1, 1, 5, "fh-b")); !bytes.Equal(out, want) {
+		t.Fatalf("missing %v\n got %x\nwant %x", n, out, want)
+	}
+	// a name is found, and one the folder lacks is not
+	look := func(name string) []byte {
+		out, _ := c.eval(callOf(3, p32(popaque(p32(putfh("d"), opLookup), []byte(name)), opGetfh)))
+		return out
+	}
+	if out := look("c"); !bytes.HasSuffix(out, popaque(nil, []byte("fh-c"))) {
+		t.Fatalf("lookup c: %x", out)
+	}
+	_, st, _ := reply(look("z"))
+	check(t, "lookup z", int(st), 2)
+}
+
+func TestOldAnswerNeverReplacesNew(t *testing.T) {
+	c := newCache()
+	old, now := time.Now().Add(-100*time.Millisecond), time.Now()
+	c.addPage("d", 0, wants, now, listed(2, 9))
+	c.addPage("d", 0, wants, old, listed(1, 5))
+	check(t, "size", sizeOf(c, "fh-a"), 9)
+}
+
+func TestAge(t *testing.T) {
+	c := withPage(t, 5)
+	check(t, "young", sizeOf(c, "fh-a"), 5)
+	time.Sleep(ttl + 10*time.Millisecond)
+	check(t, "old", sizeOf(c, "fh-a"), -1)
+}
+
+func TestNamesNeedTheFoldersChange(t *testing.T) {
+	c := withPage(t, 5)
+	g := getattr("d")
+	c.begin(g)
+	c.settle(g, attrReply(file(2, 2, 0, "d"))) // someone changed the folder
+	if out, n := c.eval(callOf(3, p32(popaque(p32(putfh("d"), opLookup), []byte("a")), opGetfh))); out != nil || n.kind != 'd' {
+		t.Fatalf("answered from old names: %x %v", out, n)
+	}
+}
+
+// A write makes what was asked for before its reply too old, while it is on
+// its way and after, and a page asked for before it cannot bring it back.
+func TestOwnWrite(t *testing.T) {
+	c := withPage(t, 5)
+	asked := time.Now()
+	w := callOf(2, popaque(append(p32(putfh("fh-a"), opWrite), make([]byte, 28)...), []byte("data")))
+	if w.readonly || w.all {
+		t.Fatalf("parsed as %+v", w)
+	}
+	c.begin(w)
+	check(t, "in flight", sizeOf(c, "fh-a"), -1)
+	check(t, "another file", sizeOf(c, "fh-b"), 5)
+	c.settle(w, replyOf(2, append(p32(p32(p32(p32(nil, opPutfh), 0), opWrite), 0), make([]byte, 16)...)))
+	c.addPage("d", 0, wants, asked, listed(1, 5))
+	check(t, "asked before", sizeOf(c, "fh-a"), -1)
+	time.Sleep(time.Millisecond)
+	c.addPage("d", 0, wants, time.Now(), listed(1, 9))
+	check(t, "asked after", sizeOf(c, "fh-a"), 9)
+	if len(c.busy) != 0 {
+		t.Fatalf("still busy: %v", c.busy)
+	}
+}
+
+func TestLostReplySettles(t *testing.T) {
+	c := withPage(t, 5)
+	rm := callOf(2, popaque(p32(putfh("d"), opRemove), []byte("a")))
+	c.begin(rm)
+	check(t, "removed file", sizeOf(c, "fh-a"), -1)
+	c.settle(rm, nil)
+	check(t, "after", sizeOf(c, "fh-a"), -1)
+	if len(c.busy) != 0 || c.busyAll != 0 {
+		t.Fatalf("still busy: %v %d", c.busy, c.busyAll)
+	}
+}
+
+func TestUnknownCallFlushes(t *testing.T) {
+	c := withPage(t, 5)
+	u := callOf(1, p32(nil, 19)) // OPENATTR
+	if !u.all || u.readonly {
+		t.Fatalf("parsed as %+v", u)
+	}
+	c.begin(u)
+	check(t, "in flight", sizeOf(c, "fh-b"), -1)
+	c.settle(u, nil)
+	check(t, "after", sizeOf(c, "fh-b"), -1)
+}
+
+// Only a walk over different files of a folder is a listing.
+func TestScan(t *testing.T) {
+	c := withPage(t, 5)
+	for range 5 {
+		if c.scanned(getattr("fh-a")) {
+			t.Fatal("one file asked for again is no listing")
+		}
+	}
+	c.scanned(getattr("fh-b"))
+	if !c.scanned(getattr("fh-c")) {
+		t.Fatal("three files are")
+	}
+}
+
+func TestBrokenByPanic(t *testing.T) {
+	r := &Relay{broken: make(chan struct{}), c: newCache()}
+	r.safe(func() { r.locked(func() { panic("bug") }) })
+	<-r.Broken()
+	r.locked(func() {})
+}
+
+// Whatever arrives, from the client or the server, nothing panics.
+func FuzzMessages(f *testing.F) {
+	g := getattr("fh-a")
+	w := callOf(2, popaque(append(p32(putfh("fh-a"), opWrite), make([]byte, 28)...), []byte("data")))
+	for _, c := range []*call{g, w, callOf(3, p32(popaque(p32(putfh("d"), opLookup), []byte("a")), opGetfh))} {
+		f.Add(c.raw, attrReply(file(1, 1, 5, "fh-a")))
+		f.Add(c.raw, listed(1, 5))
+	}
+	f.Fuzz(func(t *testing.T, a, b []byte) {
+		if len(a) < 4 || len(b) < 4 {
+			return
+		}
+		k := newCache()
+		k.addPage("d", 0, wants, time.Now(), listed(1, 5))
+		k.addPage("d", 0, wants, time.Now(), b)
+		c := parse(a)
+		k.begin(c)
+		k.settle(c, b)
+		if len(k.busy) != 0 || k.busyAll != 0 {
+			t.Fatal("still busy")
+		}
+		if c.readonly {
+			k.scanned(c)
+			k.eval(c)
+		}
+	})
+}
+
+// A call sent first can be done last: the file does not go back in time.
+func TestOlderChange(t *testing.T) {
+	c, g := newCache(), getattr("fh-a")
+	c.begin(g)
+	time.Sleep(time.Millisecond)
+	sent := time.Now()
+	time.Sleep(time.Millisecond)
+	c.settle(g, attrReply(file(1, 2, 9, "fh-a")))
+	if err := c.addPage("d", 0, wants, sent, listed(1, 5)); err != nil || sizeOf(c, "fh-a") != 9 {
+		t.Error(err, sizeOf(c, "fh-a"))
+	}
+}
+
+// A small call that asks for a large answer goes to the server.
+func TestLargeAnswer(t *testing.T) {
+	b := popaque(p32(nil, opPutfh), make([]byte, pageSize/4))
+	for range 9 {
+		b = p32(b, opGetfh)
+	}
+	if out, _ := newCache().eval(callOf(10, b)); out != nil {
+		t.Error("answered here")
+	}
+}
+
+// A listing goes on from any of the cookies it gave, to its end.
+func TestListing(t *testing.T) {
+	c, got, at := withPage(t, 5), "", uint64(0)
+	for range 3 {
+		b := pbitmap(p32(p32(append(p64(p32(putfh("d"), opReaddir), at), make([]byte, 8)...), 8192), 100), wants)
+		out, n := c.eval(callOf(2, b))
+		if out == nil {
+			t.Fatal("missing", n)
+		}
+		v, err := result(out)
+		if v.take(24); err != nil || v.u32() != 1 {
+			t.Fatalf("no entry after %d: %x", at, out)
+		}
+		at = v.u64()
+		got += string(v.opaque())
+		parseAttrs(v)
+		if more, eof := v.u32(), v.u32() == 1; more != 0 || eof != (at == 5) || v.bad {
+			t.Fatalf("after %d: more %d eof %v", at, more, eof)
+		}
+	}
+	if got != "abc" {
+		t.Fatal(got)
+	}
+}
+
+// Lookups in a folder with very many files soon go to the server.
+func TestBigFolder(t *testing.T) {
+	pages := uint64(0)
+	r := New(func([]int) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			for m, err := readMsg(b); err == nil; m, err = readMsg(b) {
+				pages++
+				out := append(append(p32(nil, be.Uint32(m)), attrReply(file(2, 1, 0, "d"))[4:]...), p32(p32(nil, opReaddir), 0)...)
+				out = p64(out, 0)
+				for i := range uint64(5000) {
+					n := fmt.Sprint(pages, "-", i)
+					out = append(popaque(p64(p32(out, 1), pages*5000+i), []byte(n)), file(1, 1, 5, n)...)
+				}
+				_ = writeMsg(b, p32(p32(out, 0), 0)) // and there are more
+			}
+		}()
+		return a, nil
+	})
+	defer r.Close()
+	d := withPage(t, 5).objs["d"].a
+	for i := range steps + 3 {
+		r.locked(func() { r.c.store("d", known{time.Now(), time.Now(), wants, d}) })
+		if out := r.answer(callOf(3, p32(popaque(p32(putfh("d"), opLookup), fmt.Append(nil, "none", i)), opGetfh))); out != nil {
+			t.Fatal("answered")
+		}
+	}
+	if pages == 0 || pages > bigDir+2 {
+		t.Fatalf("read %d pages", pages)
+	}
+}
+
+// A page for each file is slower than the file alone.
+func TestOrder(t *testing.T) {
+	c := newCache()
+	hops := func(files, step int) int {
+		c.misses["d"] = miss{}
+		for i := range files {
+			fh := fmt.Sprint(i * step % files)
+			c.home[fh] = home{"d", uint64(i * step % files / 100)}
+			c.walks("d", fh)
+		}
+		return c.misses["d"].hops
+	}
+	check(t, "the server's order", hops(1000, 1), 0)
+	check(t, "another", hops(1000, 301), 8)
+}
+
+// A fetch is tried once more if its connection ends.
+func TestDeadConnection(t *testing.T) {
+	dials := 0
+	r := New(func([]int) (net.Conn, error) {
+		dials++
+		a, b := net.Pipe()
+		go func() {
+			defer b.Close()
+			if m, err := readMsg(b); err == nil && dials < 3 { // one reply each, then none
+				_ = writeMsg(b, m)
+				_, _ = readMsg(b)
+			}
+		}()
+		return a, nil
+	})
+	defer r.Close()
+	for i, want := range []int{1, 2, 3} {
+		_, err := r.fetch.call(p64(nil, 0), nil)
+		if dials != want || (err != nil) != (i == 2) {
+			t.Fatalf("call %d: %d dials, %v", i, dials, err)
+		}
+	}
+}
+
+// Large reads have a connection of their own. When it ends with one on its
+// way the client's ends too, and one the server ends idle is made again.
+func TestBulk(t *testing.T) {
+	servers := make(chan net.Conn, 4)
+	r := New(func([]int) (net.Conn, error) {
+		a, b := net.Pipe()
+		servers <- b
+		return a, nil
+	})
+	defer r.Close()
+	mac, cl := net.Pipe()
+	go r.Serve(cl)
+	<-servers
+	read := callOf(2, p32(append(p32(putfh("fh-a"), opRead), make([]byte, 24)...), bulkRead)).raw
+	for range 2 {
+		_ = writeMsg(mac, read)
+		b := <-servers
+		m, _ := readMsg(b)
+		_ = writeMsg(b, replyOf(0, nil))
+		if out, err := readMsg(mac); err != nil || !bytes.Equal(m, read) || !bytes.Equal(out, replyOf(0, nil)) {
+			t.Fatalf("%x %x %v", m, out, err)
+		}
+		b.Close()
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = writeMsg(mac, read)
+	b := <-servers
+	_, _ = readMsg(b)
+	b.Close()
+	if _, err := readMsg(mac); err == nil {
+		t.Fatal("still open")
+	}
+}

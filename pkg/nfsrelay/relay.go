@@ -1,0 +1,567 @@
+// Package nfsrelay stands between the macOS NFS client and a drive's server
+// and makes listings of a far server fast. The client asks for the attributes
+// of each file of a folder on its own, one round trip each, once its listing
+// takes longer than the second it keeps them. The relay sees such a listing,
+// reads the folder whole, and answers from that. Every other call goes to the
+// server byte for byte, and its reply back: opens, locks and writes are the
+// server's and the client's own, and the relay holds no state of theirs.
+package nfsrelay
+
+import (
+	"errors"
+	"io"
+	"log"
+	"net"
+	"runtime/debug"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// The relay's own connections come from [LowPort, HighPort): below 1024, as
+// the server demands, and below the 600 where the macOS client's begin, so
+// the two are told apart.
+const (
+	LowPort  = 560
+	HighPort = 600
+	midPort  = 580 // from here up for the client's calls, below for the relay's reads
+)
+
+const (
+	dialTries = 30 // a second apart
+	fetchWait = 10 * time.Second
+	drainWait = 5 * time.Second // for the replies on their way when the relay ends
+
+	// Larger than any message of the client, whose reads and writes are 1 MiB.
+	maxMsg   = 8 << 20
+	pageSize = 1 << 20
+
+	// Reads this large, the macOS client's usual size, go on a connection of
+	// their own, or the replies to small calls would wait behind theirs.
+	bulkRead = 32 << 10
+)
+
+// Relay carries NFS connections to one server and shares what it learns
+// between them.
+type Relay struct {
+	mu      sync.Mutex
+	c       *cache
+	flights map[need]*flight
+	fetch   upstream
+	dial    func(ports []int) (net.Conn, error)
+
+	done   chan struct{} // closed when it ends
+	end    sync.Once
+	broken chan struct{} // closed at a panic
+	fail   sync.Once
+	conns  atomic.Int64
+}
+
+// New is a relay to the server that dial connects to, from the first free one
+// of ports.
+func New(dial func(ports []int) (net.Conn, error)) *Relay {
+	r := &Relay{c: newCache(), flights: map[need]*flight{}, done: make(chan struct{}), broken: make(chan struct{}), dial: dial}
+	r.fetch.r = r
+	go r.safe(func() {
+		for range time.Tick(10 * time.Second) {
+			r.locked(r.c.purge)
+		}
+	})
+	return r
+}
+
+// dialFrom connects from the first free port in [low, high), always in the
+// same order: a connection made again gets the port it had, also after the
+// worker started again. The server knows a call sent twice, such as a rename,
+// only from the same port.
+func (r *Relay) dialFrom(low, high int) (net.Conn, error) {
+	var ports []int
+	for p := high - 1; p >= low; p-- {
+		ports = append(ports, p)
+	}
+	return r.dial(ports)
+}
+
+// safe runs f. A panic in it breaks the relay and not the worker, which is
+// the network of this machine.
+func (r *Relay) safe(f func()) {
+	defer func() {
+		if e := recover(); e != nil {
+			log.Printf("nfs relay: %v\n%s", e, debug.Stack())
+			r.fail.Do(func() { close(r.broken) })
+		}
+	}()
+	f()
+}
+
+// locked runs f with the cache. A panic in f does not leave it locked.
+func (r *Relay) locked(f func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f()
+}
+
+// Broken is closed once the relay has panicked and is of no more use.
+func (r *Relay) Broken() <-chan struct{} { return r.broken }
+
+// Close ends every connection, each after the replies it waits for: a rename
+// sent again on another connection would fail, since it was done.
+func (r *Relay) Close() {
+	r.end.Do(func() { close(r.done) })
+	for end := time.Now().Add(drainWait + time.Second); r.conns.Load() > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		select {
+		case <-r.broken:
+			return
+		default:
+		}
+	}
+}
+
+// fly starts the fetch of n as the user of cred, unless it is on its way.
+// Call with mu held.
+func (r *Relay) fly(n need, cred []byte) *flight {
+	f := r.flights[n]
+	if f == nil {
+		f = &flight{done: make(chan struct{}), err: errors.New("panic")}
+		r.flights[n] = f
+		go r.safe(func() {
+			defer close(f.done)
+			defer r.locked(func() { delete(r.flights, n) })
+			if f.err = r.get(n, cred); f.err != nil {
+				log.Printf("nfs relay: fetch %c: %v", n.kind, f.err)
+				r.locked(func() { r.c.failed[n.fh] = time.Now() })
+			}
+		})
+	}
+	return f
+}
+
+// get asks the server for n and keeps the answer.
+func (r *Relay) get(n need, cred []byte) error {
+	sent := time.Now()
+	if n.kind == 'p' {
+		m, err := r.fetch.call(cred, p32(p32(popaque(p32(compound(2), opPutfh), []byte(n.fh)), opAccess), uint32(n.page)))
+		if err != nil {
+			return err
+		}
+		v, err := result(m)
+		if err != nil {
+			return err
+		}
+		v.take(16)
+		res := v.take(8)
+		if v.bad {
+			return errors.New("bad access reply")
+		}
+		r.locked(func() { r.c.access[n.acc] = access{sent, res} })
+		return nil
+	}
+	var asked uint64
+	r.locked(func() { asked = r.c.union })
+	b := popaque(p32(compound(3), opPutfh), []byte(n.fh))
+	b = pbitmap(p32(b, opGetattr), asked)
+	b = append(p64(p32(b, opReaddir), n.page), make([]byte, 8)...)
+	b = pbitmap(p32(p32(b, pageSize), pageSize), asked)
+	m, err := r.fetch.call(cred, b)
+	if err != nil {
+		return err
+	}
+	r.locked(func() { err = r.c.addPage(n.fh, n.page, asked, sent, m) })
+	return err
+}
+
+// answer returns the reply to c, or nil to forward it.
+func (r *Relay) answer(c *call) []byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, names := r.c, "" // the names it looks up
+	for _, o := range c.ops {
+		k.union |= o.want &^ unread
+		names += string(o.name)
+	}
+	tried := map[need]int{}
+	for try := 0; try < 64; try++ {
+		out, n := k.eval(c)
+		if out != nil {
+			if !k.scanned(c) {
+				return nil
+			}
+			return out
+		}
+		if n.kind == 0 || n.fh == "" || k.busyAll > 0 || k.busy[n.fh] > 0 {
+			return nil
+		}
+		if last := c.ops[len(c.ops)-1]; n.kind == 'a' && last.code == opReaddir && n.fh == string(c.ops[0].fh) {
+			n = need{kind: 'd', fh: n.fh, list: true} // the Mac lists: a page brings the folder's attributes too
+			if k.dirs[n.fh][last.cookie] != nil {
+				n.page = last.cookie
+			}
+		} else if h, ok := k.home[n.fh]; n.kind == 'a' && ok {
+			if k.walks(h.dir, n.fh) {
+				n = need{kind: 'd', fh: h.dir, page: h.page}
+			}
+		} else if n.kind == 'a' && within(k.scan[n.fh], walk) && k.dirs[n.fh] != nil { // the folder itself: a page brings it too
+			n = need{kind: 'd', fh: n.fh, page: k.misses[n.fh].pg}
+		} else if n.kind == 'a' && !slices.Contains(k.recent, n.fh) && k.walks("", n.fh) {
+			// After a relay's start the Mac still has the names and asks only
+			// for the files: look for this one in the folders it touched.
+			if i := slices.IndexFunc(k.recent, func(dir string) bool { return k.dirs[dir][0] == nil }); i >= 0 {
+				n = need{kind: 'd', fh: k.recent[i]}
+			}
+		} else if n.kind == 'd' && !n.list {
+			if !k.walks(n.fh, names) || len(k.dirs[n.fh]) > bigDir || within(k.evicted[n.fh], walk) {
+				return nil
+			}
+		}
+		if n.kind == 'a' || within(k.failed[n.fh], keepFor) || !n.list && k.misses[n.fh].hops > 3 {
+			return nil // a single file: the reply teaches as much
+		}
+		if n.list {
+			k.scan[n.fh] = time.Now()
+		}
+		if tried[n]++; tried[n] > 2 { // it changes faster than it can be read
+			return nil
+		}
+		f := r.fly(n, c.cred)
+		r.mu.Unlock()
+		<-f.done
+		r.mu.Lock()
+		if f.err != nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+// upstream is the connection of the relay's own reads.
+type upstream struct {
+	r    *Relay
+	mu   sync.Mutex
+	c    net.Conn
+	xid  uint32
+	wait map[uint32]chan []byte
+}
+
+// open connects if there is no connection. Call with mu held.
+func (u *upstream) open() error {
+	if u.c != nil {
+		return nil
+	}
+	c, err := u.r.dialFrom(LowPort, midPort)
+	if err != nil {
+		return err
+	}
+	wait := map[uint32]chan []byte{}
+	u.c, u.wait = c, wait
+	go u.r.safe(func() {
+		defer func() {
+			_ = c.Close()
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			for _, ch := range wait {
+				close(ch)
+			}
+			if u.c == c {
+				u.c = nil
+			}
+		}()
+		for {
+			m, err := readMsg(c)
+			if err != nil {
+				return
+			}
+			u.mu.Lock()
+			if ch := wait[be.Uint32(m)]; ch != nil {
+				delete(wait, be.Uint32(m))
+				ch <- m
+			}
+			u.mu.Unlock()
+		}
+	})
+	return nil
+}
+
+var errEnded = errors.New("connection ended")
+
+// call sends body once more on a new connection if the one it went on ends:
+// the server ends one that is idle, and a sleeping Mac sees that late.
+func (u *upstream) call(cred, body []byte) ([]byte, error) {
+	m, err := u.try(cred, body)
+	if err == errEnded {
+		m, err = u.try(cred, body)
+	}
+	return m, err
+}
+
+func (u *upstream) try(cred, body []byte) ([]byte, error) {
+	u.mu.Lock()
+	if err := u.open(); err != nil {
+		u.mu.Unlock()
+		return nil, err
+	}
+	u.xid++
+	c, ch, m := u.c, make(chan []byte, 1), p32(nil, u.xid)
+	u.wait[u.xid] = ch
+	for _, v := range []uint32{0, 2, 100003, 4, 1} {
+		m = p32(m, v)
+	}
+	if writeMsg(c, append(p64(append(m, cred...), 0), body...)) != nil {
+		_ = c.Close() // its reader closes ch
+	}
+	u.mu.Unlock()
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return nil, errEnded
+		}
+		return m, nil
+	case <-time.After(fetchWait):
+		_ = c.Close()
+		return nil, errors.New("timeout")
+	}
+}
+
+// readMsg reads one RPC message (RFC 5531 11). It is never shorter than its
+// transaction id.
+func readMsg(c io.Reader) ([]byte, error) {
+	var m []byte
+	for {
+		var h [4]byte
+		if _, err := io.ReadFull(c, h[:]); err != nil {
+			return nil, err
+		}
+		n, at := be.Uint32(h[:]), len(m)
+		if at+int(n&0x7fffffff) > maxMsg {
+			return nil, errors.New("message too large")
+		}
+		m = append(m, make([]byte, n&0x7fffffff)...)
+		if _, err := io.ReadFull(c, m[at:]); err != nil {
+			return nil, err
+		}
+		if n>>31 == 1 {
+			if len(m) < 4 {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return m, nil
+		}
+	}
+}
+
+func writeMsg(c net.Conn, m []byte) error {
+	_, err := c.Write(append(p32(make([]byte, 0, len(m)+4), uint32(len(m))|1<<31), m...))
+	return err
+}
+
+// link is one connection of the client and its own to the server.
+type link struct {
+	r        *Relay
+	cl, sv   net.Conn
+	smu, wmu sync.Mutex // writes to the server, writes to the client
+
+	bmu  sync.Mutex // writes to bulk
+	bulk net.Conn   // to the server for large reads, nil while there is none
+	over bool       // no new bulk
+
+	mu      sync.Mutex
+	pending map[uint32]*call
+	ended   bool // nothing more goes to the server
+}
+
+// Serve carries one connection of the client until either side ends. When the
+// server's ends it ends the client's too: the client then connects again,
+// sends what has no reply once more, and checks its state with the server.
+// Left unaware, it would hold on to a client id the server may have lost.
+func (r *Relay) Serve(cl net.Conn) {
+	r.conns.Add(1)
+	defer r.conns.Add(-1)
+	defer cl.Close()
+	r.safe(func() {
+		var sv net.Conn
+		for try := 0; ; try++ {
+			var err error
+			if sv, err = r.dialFrom(midPort, HighPort); err == nil {
+				break
+			}
+			log.Printf("nfs relay: %v", err)
+			if try == dialTries {
+				return
+			}
+			select {
+			case <-r.done:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+		l := &link{r: r, cl: cl, sv: sv, pending: map[uint32]*call{}}
+		over := make(chan struct{})
+		defer close(over)
+		go l.drain(over)
+		go r.safe(func() {
+			defer cl.Close()
+			l.replies(sv)
+		})
+		defer l.stop()
+		l.calls()
+	})
+}
+
+// calls takes the client's calls.
+func (l *link) calls() {
+	for {
+		m, err := readMsg(l.cl)
+		if err != nil {
+			return
+		}
+		c := parse(m)
+		if !c.readonly && !c.bulk {
+			l.forward(c)
+			continue
+		}
+		go l.r.safe(func() {
+			if c.readonly {
+				if out := l.r.answer(c); out != nil {
+					l.wmu.Lock()
+					defer l.wmu.Unlock()
+					_ = writeMsg(l.cl, out) // if it fails, calls sees the end
+					return
+				}
+			}
+			l.forward(c)
+		})
+	}
+}
+
+// replies passes on the server's replies on sv until it ends.
+func (l *link) replies(sv net.Conn) {
+	defer sv.Close()
+	for {
+		m, err := readMsg(sv)
+		if err != nil {
+			return
+		}
+		l.answered(m)
+	}
+}
+
+// answered passes on the server's reply m. Its call is pending until wmu is
+// held, so drain does not close the link between the two.
+func (l *link) answered(m []byte) {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	l.mu.Lock()
+	c := l.pending[be.Uint32(m)]
+	delete(l.pending, be.Uint32(m))
+	l.mu.Unlock()
+	if c != nil {
+		l.r.locked(func() { l.r.c.settle(c, m) })
+		_ = writeMsg(l.cl, m)
+	}
+}
+
+func (l *link) forward(c *call) {
+	l.r.locked(func() { l.r.c.begin(c) })
+	l.mu.Lock()
+	old := c
+	if !l.ended {
+		old = l.pending[c.xid]
+		l.pending[c.xid] = c
+	}
+	l.mu.Unlock()
+	if old != nil {
+		l.r.locked(func() { l.r.c.settle(old, nil) })
+	}
+	if old == c || c.bulk && l.sendBulk(c) {
+		return
+	}
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	if writeMsg(l.sv, c.raw) != nil {
+		_ = l.sv.Close() // replies ends the rest
+	}
+}
+
+// sendBulk is whether c went on the connection for large reads. The client
+// sends a call that depends on another only after that one's reply, so the
+// server has done it whichever connection it came on.
+func (l *link) sendBulk(c *call) bool {
+	l.bmu.Lock()
+	defer l.bmu.Unlock()
+	if l.over {
+		return true
+	}
+	if l.bulk == nil {
+		sv, err := l.r.dialFrom(LowPort, midPort)
+		if err != nil {
+			return false
+		}
+		l.bulk = sv
+		go l.r.safe(func() { l.bulkReplies(sv) })
+	}
+	if writeMsg(l.bulk, c.raw) != nil {
+		_ = l.bulk.Close()
+	}
+	return true
+}
+
+// bulkReplies ends the link with the connection for large reads if one still
+// waits for its reply: the client sends it again. The server ends an idle one.
+func (l *link) bulkReplies(sv net.Conn) {
+	l.replies(sv)
+	l.bmu.Lock()
+	l.bulk = nil
+	l.bmu.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, c := range l.pending {
+		if c.bulk {
+			_ = l.cl.Close()
+		}
+	}
+}
+
+// stop takes no more calls and gives up on those without a reply.
+func (l *link) stop() {
+	_ = l.sv.Close()
+	l.mu.Lock()
+	lost := l.pending
+	l.pending, l.ended = map[uint32]*call{}, true
+	l.mu.Unlock()
+	l.r.locked(func() {
+		for _, c := range lost {
+			l.r.c.settle(c, nil)
+		}
+	})
+	l.bmu.Lock()
+	defer l.bmu.Unlock()
+	if l.over = true; l.bulk != nil {
+		_ = l.bulk.Close()
+	}
+}
+
+// drain ends the link when the relay ends: once every reply is there, and at
+// once if the relay is broken.
+func (l *link) drain(over chan struct{}) {
+	select {
+	case <-over:
+		return
+	case <-l.r.broken:
+	case <-l.r.done:
+		l.mu.Lock()
+		l.ended = true
+		l.mu.Unlock()
+		for end := time.Now().Add(drainWait); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			l.mu.Lock()
+			n := len(l.pending)
+			l.mu.Unlock()
+			if n == 0 {
+				break
+			}
+		}
+	}
+	// The last reply is written: answered holds wmu while it does.
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	_ = l.cl.Close()
+	_ = l.sv.Close()
+}
