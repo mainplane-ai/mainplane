@@ -88,8 +88,8 @@ type need struct { // what eval misses. kind 0 with a nil answer: forward
 }
 
 // cache is what the server said, and what the Mac is doing. Its rules:
-//  1. One newest answer per file. An older one never replaces it, so the Mac
-//     never sees a file go back in time.
+//  1. One newest answer per file. An older one does not replace it while it is
+//     in use, so the Mac does not see a file go back in time.
 //  2. Names of a folder count only while its newest change attribute is the
 //     one they were read under.
 //  3. A call that changes, opens or locks a file makes every answer asked for
@@ -149,21 +149,31 @@ func within(t time.Time, d time.Duration) bool {
 	return wall >= 0 && wall <= d && time.Since(t) <= d
 }
 
+// young is whether an answer is not yet too old.
+func (o known) young() bool {
+	return within(o.recv, max(ttl, min(o.recv.Sub(o.sent), slowTTL)))
+}
+
 func (r *cache) attrsOf(fh string, want uint64) *attrs {
 	o, ok := r.objs[fh]
-	if !ok || want&^o.asked != 0 || r.busyAll > 0 || r.busy[fh] > 0 || !within(o.recv, max(ttl, min(o.recv.Sub(o.sent), slowTTL))) || !o.sent.After(r.flush) || !o.sent.After(r.evicted[fh]) {
+	if !ok || want&^o.asked != 0 || r.busyAll > 0 || r.busy[fh] > 0 || !o.young() || !o.sent.After(r.flush) || !o.sent.After(r.evicted[fh]) {
 		return nil
 	}
 	return o.a
 }
 
 // store keeps the newest answer. Of two on different connections the one sent
-// last may be the older: its change attribute is lower then.
+// last may be the older: its change attribute is lower then. A lower one also
+// comes from a drive put back from a backup, and counts once the kept one is
+// too old.
 func (r *cache) store(fh string, k known) {
 	old := r.objs[fh]
 	if old.a != nil {
-		had, _ := old.a.change()
-		if got, ok := k.a.change(); ok && got < had {
+		had, counted := old.a.change()
+		if got, ok := k.a.change(); ok && counted && got > had {
+			r.objs[fh] = k
+			return
+		} else if ok && got < had && old.young() {
 			return
 		}
 	}

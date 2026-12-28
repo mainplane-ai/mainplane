@@ -227,6 +227,33 @@ func TestOlderChange(t *testing.T) {
 	}
 }
 
+// Of two answers that cross, the one with the higher change wins, whichever
+// call went first. A lower one is taken once the kept one is too old, and
+// those refused before do not make that later.
+func TestCrossedChange(t *testing.T) {
+	c, now := newCache(), time.Now()
+	put := func(sent time.Time, a []byte) { c.store("d", known{sent, now, wants, parseAttrs(&rd{b: a})}) }
+	put(now, file(2, 1, 1, "d"))
+	put(now.Add(-time.Second), file(2, 2, 2, "d"))
+	check(t, "higher, sent first", int(c.objs["d"].a.raw(aSize)[7]), 2)
+	kept := c.objs["d"]
+	now = now.Add(time.Millisecond)
+	put(now, file(2, 1, 1, "d"))
+	if c.objs["d"] != kept {
+		t.Fatal("a lower one replaced it or made it younger")
+	}
+	kept.recv = kept.recv.Add(-slowTTL)
+	c.objs["d"] = kept
+	put(now, file(2, 1, 1, "d"))
+	check(t, "lower, the kept one too old", int(c.objs["d"].a.raw(aSize)[7]), 1)
+	// one without a change says nothing of the order
+	put(now, popaque(pbitmap(nil, 1<<aType), p32(nil, 2)))
+	put(now.Add(-time.Millisecond), file(2, 9, 9, "d"))
+	if c.objs["d"].a.raw(aSize) != nil {
+		t.Fatal("one sent before replaced it")
+	}
+}
+
 // A small call that asks for a large answer goes to the server.
 func TestLargeAnswer(t *testing.T) {
 	b := popaque(p32(nil, opPutfh), make([]byte, pageSize/4))
