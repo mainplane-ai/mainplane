@@ -451,3 +451,25 @@ func TestBulk(t *testing.T) {
 		t.Fatal("still open")
 	}
 }
+
+// The free space of a folder is answered for as long as any answer. Its
+// attributes alone are not, when the Mac lists nothing.
+func TestFreeSpace(t *testing.T) {
+	r := New(nil)
+	defer r.Close()
+	want := uint64(wants | 1<<aSpaceFree)
+	ask := func(want uint64) *call { return callOf(2, pbitmap(p32(putfh("d"), opGetattr), want)) }
+	reply := attrReply(popaque(pbitmap(nil, want), p64(popaque(p64(p64(p32(nil, 2), 1), 0), []byte("d")), 1000)))
+	c := ask(want)
+	r.locked(func() { r.c.begin(c); r.c.settle(c, reply) })
+	if out := r.answer(ask(want)); !bytes.Equal(out, reply) {
+		t.Fatalf("got %x", out)
+	}
+	if r.answer(ask(wants)) != nil {
+		t.Fatal("answered without the free space")
+	}
+	time.Sleep(ttl + 10*time.Millisecond)
+	if r.answer(ask(want)) != nil {
+		t.Fatal("answered from an old one")
+	}
+}

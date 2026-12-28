@@ -184,7 +184,7 @@ func (r *Relay) answer(c *call) []byte {
 	for try := 0; try < 64; try++ {
 		out, n := k.eval(c)
 		if out != nil {
-			if !k.scanned(c) {
+			if !k.scanned(c) && !k.freeSpace(c) {
 				return nil
 			}
 			return out

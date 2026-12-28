@@ -1,6 +1,7 @@
 package nfsrelay
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -482,6 +483,16 @@ func (r *cache) scanned(c *call) bool {
 	}
 	d := r.home[fh].dir
 	return d != "" && r.walks(d, fh)
+}
+
+// freeSpace says whether c asks only for a folder's attributes, the free space
+// among them. The Finder does for each file it shows, of the drive's root.
+func (r *cache) freeSpace(c *call) bool {
+	if len(c.ops) != 2 || c.ops[0].code != opPutfh || c.ops[1].code != opGetattr || c.ops[1].want>>aSpaceFree&1 == 0 {
+		return false
+	}
+	o := r.objs[string(c.ops[0].fh)]
+	return o.a != nil && bytes.Equal(o.a.raw(aType), p32(nil, 2))
 }
 
 // walks notes that the Mac asks for something in a folder and says whether it is walking through it.
