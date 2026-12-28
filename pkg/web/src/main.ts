@@ -368,9 +368,11 @@ function keep(p: Project) {
   const agents = h("a", { href: at + "/agents", className: "btn ghost agents", ariaLabel: "Agents" }, icon("people"), count)
   // The sheet opens on the rows the last read made; a new read changes them in place.
   const members = h("div", null, h("div", { className: "empty" }, h("p", null, "Loading...")))
-  let drawn = ""
+  let drawn = "", asked = 0
   const recount = async () => {
+    const n = ++asked
     const list = (await get<Member[]>(at + "/agents", signal)).filter(a => a.id !== p.orchestrator).sort((a, b) => +new Date(b.updated) - +new Date(a.updated))
+    if (n !== asked) return // a later read has the word
     count.textContent = String(list.length)
     const now = JSON.stringify([cur.color, list])
     if (now === drawn) return // rows that say the same stay: a click may be on one
