@@ -32,10 +32,13 @@ type call struct {
 	barrier   int         // index of the last op that changes, opens or locks something, or -1
 	touch     []string    // the file handles it does that to
 	gone      [][2]string // folder and name of files it removes or replaces
+	opens     bool        // a file by name, and does not create one
 	all       bool        // it may touch anything
 	bulk      bool        // a large read and nothing else
 	raw       []byte
 	sent      time.Time
+	gave      []state // what the relay's answer to it says
+	held      state   // of the file it opened, if the Mac still has another
 }
 
 // parse reads a call. One it does not know may touch anything.
@@ -135,6 +138,7 @@ func parse(msg []byte) (c *call) {
 			if b.u32() != 0 { // claim other than by name
 				return
 			}
+			c.opens = len(c.touch) == 0
 			b.opaque()
 			cur = ""
 		case opWrite:

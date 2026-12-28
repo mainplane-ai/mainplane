@@ -33,6 +33,10 @@ const (
 	keepFor  = time.Minute
 	maxFiles = 100_000
 
+	// How long the macOS client uses attributes: the drive's actimeo of 1 s,
+	// and some more for the way to it.
+	macKeeps = 1100 * time.Millisecond
+
 	// The Finder looks at the drive's root and at other windows' folders too.
 	recents = 8
 
@@ -44,6 +48,11 @@ type known struct {
 	sent, recv time.Time
 	asked      uint64
 	a          *attrs
+}
+type state struct { // attributes of a file as the Mac was told them
+	fh string
+	a  *attrs
+	at time.Time
 }
 type entry struct {
 	cookie   uint64
@@ -97,6 +106,8 @@ type need struct { // what eval misses. kind 0 with a nil answer: forward
 //     before its reply too old.
 //  4. Age counts from the arrival of the reply, and on the wall clock too:
 //     the monotonic one stops while a Mac sleeps.
+//  5. The Mac opens a file it knows by the attributes it has, and does not take
+//     those in the reply. If they differ, the reply waits until it asks again.
 type cache struct {
 	objs    map[string]known
 	dirs    map[string]map[uint64]*page
@@ -109,12 +120,13 @@ type cache struct {
 	busy    map[string]int       // calls in flight that change, open or lock it
 	busyAll int
 	union   uint64            // every attribute the Mac asked for
+	told    map[string]state  // what the Mac was told last
 	access  map[string]access // by caller, mask, type, mode, owner, group
 	recent  []string          // the folders the Mac touched last, newest first
 }
 
 func newCache() *cache {
-	c := &cache{failed: map[string]time.Time{}, evicted: map[string]time.Time{}, busy: map[string]int{}}
+	c := &cache{failed: map[string]time.Time{}, evicted: map[string]time.Time{}, busy: map[string]int{}, told: map[string]state{}}
 	c.union = 1<<aType | 1<<aChange | 1<<aSize | 1<<aReadError | 1<<aHandle | 1<<aFileID | 1<<aMode | 1<<aOwner | 1<<aGroup
 	c.forget()
 	return c
@@ -137,6 +149,7 @@ func (r *cache) purge() {
 	maps.DeleteFunc(r.dirs, func(_ string, d map[uint64]*page) bool { return len(d) == 0 })
 	maps.DeleteFunc(r.misses, func(_ string, m miss) bool { return !within(m.at, keepFor) })
 	maps.DeleteFunc(r.access, func(_ string, a access) bool { return !within(a.sent, keepFor) })
+	maps.DeleteFunc(r.told, func(_ string, s state) bool { return !within(s.at, macKeeps) })
 	maps.DeleteFunc(r.failed, old)
 	maps.DeleteFunc(r.evicted, old)
 	maps.DeleteFunc(r.scan, old)
@@ -221,6 +234,7 @@ type draft struct {
 
 // eval answers c from the cache, or says what is missing.
 func (r *cache) eval(c *call) ([]byte, need) {
+	c.gave = nil
 	b := p32(nil, c.xid)
 	for _, v := range []uint32{1, 0, 0, 0, 0} {
 		b = p32(b, v)
@@ -269,6 +283,7 @@ func (w *draft) op(o op) (uint32, *need) {
 		}
 		w.res(opGetattr, 0)
 		w.b = a.put(w.b, o.want)
+		w.c.gave = append(w.c.gave, state{fh: w.cur, a: a})
 	case opAccess:
 		return 0, w.access(o)
 	case opLookup:
@@ -357,6 +372,7 @@ pages:
 				break pages
 			}
 			b = more
+			w.c.gave = append(w.c.gave, state{fh: e.fh, a: a})
 		}
 		if p == nil && len(b) == start {
 			if i > 0 { // one read for a listing: from inside a page the server goes on
@@ -450,6 +466,7 @@ func (r *cache) settle(c *call, m []byte) {
 		}
 		c.learn(m, func(fh string, want uint64, a *attrs) { fresh[fh] = known{sent, now, want, a} })
 	}
+	r.heard(c, fresh)
 	for fh, k := range fresh {
 		if t := k.a.raw(aType); t != nil && be.Uint32(t) == 2 {
 			r.recent = slices.DeleteFunc(r.recent, func(d string) bool { return d == fh })
@@ -482,6 +499,40 @@ func (r *cache) settle(c *call, m []byte) {
 			}
 		}
 	}
+}
+
+// tell notes that the Mac gets these attributes now.
+func (r *cache) tell(s ...state) {
+	for _, s := range s {
+		s.at = time.Now()
+		r.told[s.fh] = s
+	}
+}
+
+// heard notes what the server's reply to c tells the Mac, and whether the
+// reply has to wait: an open's says nothing to it of the file, nor does the
+// confirmation of one.
+func (r *cache) heard(c *call, fresh map[string]known) {
+	if slices.ContainsFunc(c.ops, func(o op) bool { return o.code == opOpenConfirm }) {
+		return
+	}
+	for fh, k := range fresh {
+		s := state{fh: fh, a: k.a}
+		if !c.opens || fh == string(c.ops[0].fh) {
+			r.tell(s)
+		} else if r.waits(s) > 0 {
+			c.held = s
+		}
+	}
+}
+
+// waits is for how long the Mac still uses other attributes than s.
+func (r *cache) waits(s state) time.Duration {
+	t, ok := r.told[s.fh]
+	if !ok || bytes.Equal(t.a.raw(aChange), s.a.raw(aChange)) {
+		return 0
+	}
+	return time.Until(t.at.Add(macKeeps))
 }
 
 // scanned says whether c belongs to a listing: the folder of its first file is being listed.

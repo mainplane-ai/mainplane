@@ -645,3 +645,166 @@ func TestFreeSpace(t *testing.T) {
 		t.Fatal("answered from an old one")
 	}
 }
+
+func attrsOf(change, size uint64) *attrs { return parseAttrs(&rd{b: file(1, change, size, "fh-a")}) }
+
+// opening is a Mac that opens fh-a through r, whose server says it has change
+// and size 9. The replies the Mac gets come on got.
+func opening(t *testing.T, create uint32) (r *Relay, mac net.Conn, got chan uint32) {
+	t.Helper()
+	b := p32(append(p32(putfh("d"), opOpen), make([]byte, 20)...), 0) // seqid, access, deny, client, owner
+	if b = p32(b, create); create != 0 {
+		b = p32(pbitmap(p32(b, 0), 0), 0) // unchecked, no attributes
+	}
+	b = pbitmap(p32(popaque(p32(b, 0), []byte("a")), opGetattr), wants)
+	open := callOf(3, b)
+	if open.all || open.opens != (create == 0) {
+		t.Fatalf("parsed as %+v", open)
+	}
+	reply := p32(append(p32(p32(p32(p32(nil, opPutfh), 0), opOpen), 0), make([]byte, 40)...), 0)
+	reply = append(p32(p32(p32(reply, 0), opGetattr), 0), file(1, 9, 9, "fh-a")...)
+	r = New(func([]int) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			for m, err := readMsg(b); err == nil; m, err = readMsg(b) {
+				_ = writeMsg(b, append(p32(nil, be.Uint32(m)), replyOf(3, reply)[4:]...))
+			}
+		}()
+		return a, nil
+	})
+	mac, cl := net.Pipe()
+	go r.Serve(cl)
+	got = make(chan uint32, 8)
+	go func() {
+		defer close(got)
+		for m, err := readMsg(mac); err == nil; m, err = readMsg(mac) {
+			got <- be.Uint32(m)
+		}
+	}()
+	time.AfterFunc(20*time.Millisecond, func() { _ = writeMsg(mac, open.raw) })
+	return r, mac, got
+}
+
+// The reply to an open waits while the Mac has another state of the file, and
+// only then. Other replies pass it.
+func TestOpenWaits(t *testing.T) {
+	for _, x := range []struct {
+		what   string
+		told   *attrs
+		age    time.Duration
+		create uint32
+		again  bool // it is told the old state once more meanwhile
+		want   time.Duration
+	}{
+		{"older state", attrsOf(8, 8), 0, 0, false, macKeeps},
+		{"later state, as after a restore", attrsOf(10, 9), 0, 0, false, macKeeps},
+		{"half of the time gone", attrsOf(8, 8), macKeeps / 2, 0, false, macKeeps / 2},
+		{"told again", attrsOf(8, 8), 0, 0, true, macKeeps * 3 / 2},
+		{"same state", attrsOf(9, 9), 0, 0, false, 0},
+		{"never told", nil, 0, 0, false, 0},
+		{"told long ago", attrsOf(8, 8), macKeeps, 0, false, 0},
+		{"it creates", attrsOf(8, 8), 0, 1, false, 0},
+	} {
+		t.Run(x.what, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			r, mac, got := opening(t, x.create)
+			tell := func() { r.locked(func() { r.c.told["fh-a"] = state{"fh-a", x.told, time.Now().Add(-x.age)} }) }
+			if x.told != nil {
+				tell()
+			}
+			if x.again {
+				time.AfterFunc(macKeeps/2, tell)
+			}
+			if x.want > 0 {
+				other := bytes.Clone(getattr("fh-b").raw)
+				be.PutUint32(other, 8)
+				time.AfterFunc(100*time.Millisecond, func() { _ = writeMsg(mac, other) })
+				check(t, "first reply", int(<-got), 8)
+			}
+			check(t, "the open's reply", int(<-got), 7)
+			if d := time.Since(start); d < x.want || d > x.want+400*time.Millisecond {
+				t.Errorf("after %v, want %v", d, x.want)
+			}
+			r.Close()
+		})
+	}
+}
+
+// A relay that ends passes on a reply that waits. One that waits when the
+// Mac's connection ends goes with it.
+func TestOpenWaitsAtTheEnd(t *testing.T) {
+	for _, cut := range []bool{false, true} {
+		r, mac, got := opening(t, 0)
+		r.locked(func() { r.c.tell(state{fh: "fh-a", a: attrsOf(8, 8)}) })
+		time.Sleep(200 * time.Millisecond)
+		if cut {
+			_ = mac.Close()
+		}
+		r.Close()
+		if _, ok := <-got; ok == cut {
+			t.Errorf("cut %v: reply %v", cut, ok)
+		}
+		if n := r.conns.Load(); n != 0 {
+			t.Errorf("%d connections left", n)
+		}
+	}
+}
+
+// Its own write tells the Mac the new state, so an open after it does not wait.
+func TestOpenAfterWrite(t *testing.T) {
+	c := withPage(t, 5)
+	c.tell(state{fh: "fh-a", a: attrsOf(1, 5)})
+	w := callOf(3, pbitmap(p32(popaque(append(p32(putfh("fh-a"), opWrite), make([]byte, 28)...), []byte("data")), opGetattr), wants))
+	c.begin(w)
+	b := append(p32(p32(p32(p32(nil, opPutfh), 0), opWrite), 0), make([]byte, 16)...)
+	c.settle(w, replyOf(3, append(p32(p32(b, opGetattr), 0), file(1, 9, 9, "fh-a")...)))
+	if c.waits(state{fh: "fh-a", a: attrsOf(9, 9)}) != 0 {
+		t.Error("waits after its own write")
+	}
+	if c.waits(state{fh: "fh-a", a: attrsOf(10, 9)}) <= 0 {
+		t.Error("does not wait after another's")
+	}
+}
+
+// The Mac does not take the attributes in the reply that confirms an open: the
+// next open waits as if they never came.
+func TestOpenAfterConfirm(t *testing.T) {
+	c := withPage(t, 5)
+	c.tell(state{fh: "fh-a", a: attrsOf(1, 5)})
+	w := callOf(3, pbitmap(p32(append(p32(putfh("fh-a"), opOpenConfirm), make([]byte, 20)...), opGetattr), wants))
+	if w.all {
+		t.Fatal("not parsed")
+	}
+	c.begin(w)
+	b := append(p32(p32(p32(p32(nil, opPutfh), 0), opOpenConfirm), 0), make([]byte, 16)...)
+	c.settle(w, replyOf(3, append(p32(p32(b, opGetattr), 0), file(1, 2, 9, "fh-a")...)))
+	if w.held.a != nil {
+		t.Error("the confirmation waits")
+	}
+	if c.waits(state{fh: "fh-a", a: attrsOf(2, 9)}) <= 0 {
+		t.Error("the next open does not wait")
+	}
+}
+
+// What the relay answers, a file or a listing, is what the Mac was told.
+func TestTold(t *testing.T) {
+	r := New(nil)
+	defer r.Close()
+	r.c = withPage(t, 5)
+	r.c.scan["d"] = time.Now()
+	list := callOf(2, pbitmap(p32(p32(append(p64(p32(putfh("d"), opReaddir), 0), make([]byte, 8)...), 8192), 8192), wants))
+	if r.answer(list) == nil {
+		t.Fatal("not answered")
+	}
+	check(t, "files told", len(r.c.told), 3)
+	r.c.told = map[string]state{}
+	r.c.misses["d"] = miss{at: time.Now(), n: steps}
+	if r.answer(getattr("fh-b")) == nil {
+		t.Fatal("not answered")
+	}
+	check(t, "files told", len(r.c.told), 1)
+	r.c.told["fh-b"] = state{"fh-b", r.c.told["fh-b"].a, time.Now().Add(-macKeeps)}
+	r.c.purge()
+	check(t, "after a while", len(r.c.told), 0)
+}

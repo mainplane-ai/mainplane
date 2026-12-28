@@ -4,7 +4,9 @@
 // takes longer than the second it keeps them. The relay sees such a listing,
 // reads the folder whole, and answers from that. Every other call goes to the
 // server byte for byte, and its reply back: opens, locks and writes are the
-// server's and the client's own, and the relay holds no state of theirs.
+// server's and the client's own, and the relay holds no state of theirs. Only
+// the reply to an open waits, for about a second at most times, while the
+// client still has older attributes of the file.
 package nfsrelay
 
 import (
@@ -31,6 +33,7 @@ const (
 	dialTries = 30 // a second apart
 	fetchWait = 10 * time.Second
 	drainWait = 5 * time.Second // for the replies on their way when the relay ends
+	holdMax   = 3 * time.Second // for the reply to an open
 
 	// Larger than any message of the client, whose reads and writes are 1 MiB.
 	maxMsg   = 8 << 20
@@ -190,6 +193,7 @@ func (r *Relay) answer(c *call) []byte {
 			if !k.scanned(c) && !k.freeSpace(c) {
 				return nil
 			}
+			k.tell(c.gave...)
 			return out
 		}
 		if n.kind == 0 || n.fh == "" || k.busyAll > 0 || k.busy[n.fh] > 0 {
@@ -348,6 +352,7 @@ type link struct {
 
 	mu      sync.Mutex
 	pending map[uint32]*call
+	held    int  // replies that wait, not in pending
 	ended   bool // nothing more goes to the server
 }
 
@@ -406,7 +411,8 @@ func (l *link) calls() {
 				if out := l.r.answer(c); out != nil {
 					l.wmu.Lock()
 					defer l.wmu.Unlock()
-					_ = writeMsg(l.cl, out) // if it fails, calls sees the end
+					_ = writeMsg(l.cl, out)                      // if it fails, calls sees the end
+					l.r.locked(func() { l.r.c.tell(c.gave...) }) // the write can take long
 					return
 				}
 			}
@@ -436,10 +442,38 @@ func (l *link) answered(m []byte) {
 	c := l.pending[be.Uint32(m)]
 	delete(l.pending, be.Uint32(m))
 	l.mu.Unlock()
-	if c != nil {
-		l.r.locked(func() { l.r.c.settle(c, m) })
-		_ = writeMsg(l.cl, m)
+	if c == nil {
+		return
 	}
+	l.r.locked(func() { l.r.c.settle(c, m) })
+	if c.held.a == nil {
+		_ = writeMsg(l.cl, m)
+		return
+	}
+	l.mu.Lock()
+	l.held++
+	l.mu.Unlock()
+	go l.r.safe(func() { l.hold(c, m) })
+}
+
+// hold passes on m, the reply to the open c, once the Mac has no older
+// attributes of the file: until then it would read what it kept of it. An
+// answer from before the open can still come to it meanwhile.
+func (l *link) hold(c *call, m []byte) {
+	for end := time.Now().Add(holdMax); time.Now().Before(end); {
+		var d time.Duration
+		l.r.locked(func() { d = l.r.c.waits(c.held) })
+		if d <= 0 {
+			break
+		}
+		time.Sleep(d)
+	}
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	_ = writeMsg(l.cl, m) // if the link ended the Mac opens again on the next
+	l.mu.Lock()
+	l.held--
+	l.mu.Unlock()
 }
 
 func (l *link) forward(c *call) {
@@ -535,7 +569,7 @@ func (l *link) drain(over chan struct{}) {
 		l.mu.Unlock()
 		for end := time.Now().Add(drainWait); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 			l.mu.Lock()
-			n := len(l.pending)
+			n := len(l.pending) + l.held
 			l.mu.Unlock()
 			if n == 0 {
 				break
