@@ -184,7 +184,7 @@ func (r *Relay) answer(c *call) []byte {
 	for try := 0; try < 64; try++ {
 		out, n := k.eval(c)
 		if out != nil {
-			if l := c.ops[len(c.ops)-1]; l.code == opReaddir { // the Mac still lists
+			if n := len(c.ops); n > 0 && c.ops[n-1].code == opReaddir { // the Mac still lists
 				k.scan[string(c.ops[0].fh)] = time.Now()
 			}
 			if !k.scanned(c) && !k.freeSpace(c) {

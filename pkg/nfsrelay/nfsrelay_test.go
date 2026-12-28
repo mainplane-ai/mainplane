@@ -297,6 +297,13 @@ func TestOvertakenPage(t *testing.T) {
 	}
 }
 
+// A call of no operations goes to the server.
+func TestEmptyCall(t *testing.T) {
+	if New(nil).answer(callOf(0, nil)) != nil {
+		t.Error("answered here")
+	}
+}
+
 // A small call that asks for a large answer goes to the server.
 func TestLargeAnswer(t *testing.T) {
 	b := popaque(p32(nil, opPutfh), make([]byte, pageSize/4))
@@ -388,105 +395,126 @@ func TestSharedRead(t *testing.T) {
 	}
 	time.Sleep(ttl + 50*time.Millisecond)
 	ask(list())
-	check(t, "reads once it is too old", len(reads), 1)
+	select {
+	case <-reads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not read again when too old")
+	}
 	reply <- true
 	<-out
+}
+
+// folder is a server's, of which files come and go. The even ones stay.
+type folder struct {
+	files  uint64
+	change uint64
+	here   map[uint64]bool // by place
+}
+
+func (d *folder) next(i uint64) uint64 {
+	for i < d.files && !d.here[i] {
+		i++
+	}
+	return i
+}
+
+// serve lists at most n files from a cookie on. That of a file is the place of
+// the next one, as knfsd has it.
+func (d *folder) serve(at uint64, n int) []byte {
+	b := p64(append(attrReply(file(2, d.change, 0, "d")), p32(p32(nil, opReaddir), 0)...), 0)
+	i := d.next(max(at, 3))
+	for ; i < d.files && n > 0; n-- {
+		after := d.next(i + 1)
+		b = append(popaque(p64(p32(b, 1), after), fmt.Append(nil, i)), file(1, 1, 5, fmt.Sprint("fh-", i))...)
+		i = after
+	}
+	if i < d.files {
+		return p32(p32(b, 0), 0)
+	}
+	return p32(p32(b, 0), 1)
+}
+
+// piece is the Mac's call for what follows at, answered by the relay if it can,
+// with pages of at most most files.
+func (d *folder) piece(t *testing.T, c *cache, rnd *rand.Rand, at uint64, most int) (m []byte, relay bool) {
+	b := p32(pbitmap(p32(putfh("d"), opGetattr), wants), opReaddir)
+	ask := callOf(3, pbitmap(p32(p32(append(p64(b, at), make([]byte, 8)...), 8192), 400), wants))
+	m, n := c.eval(ask)
+	if m == nil {
+		if n, ok := c.better(n, ask, ""); ok {
+			if err := c.addPage("d", n.page, wants, time.Now(), d.serve(n.page, most)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if rnd.IntN(4) == 0 {
+			c.evicted["d"] = time.Now()
+		}
+		m, _ = c.eval(ask)
+	}
+	if m != nil {
+		return m, true
+	}
+	m = d.serve(at, 1+rnd.IntN(6))
+	c.begin(ask)
+	c.settle(ask, m)
+	return m, false
+}
+
+// show counts the files in m, the reply for what follows at, and says where it ends.
+func show(t *testing.T, m []byte, at uint64, seen map[uint64]int) (end uint64, eof bool) {
+	v, err := result(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.take(16)
+	parseAttrs(v)
+	for v.take(16); v.u32() == 1; {
+		from, k := at, uint64(0)
+		at = v.u64()
+		if _, err := fmt.Sscan(string(v.opaque()), &k); err != nil || k < from || k >= at {
+			t.Fatalf("%d is not between %d and %d", k, from, at)
+		}
+		seen[k]++
+		parseAttrs(v)
+	}
+	if eof = v.u32() == 1; v.bad {
+		t.Fatal("bad reply")
+	}
+	return at, eof
 }
 
 // A listing whose pieces come from the relay and from the server in turn, while
 // files come, go and are closed, has each file that stays exactly once, in
 // order, and ends where the server's ends.
 func TestMixedListing(t *testing.T) {
-	const files = 60
 	rnd := rand.New(rand.NewPCG(1, 2))
-	change, here := uint64(1), map[uint64]bool{} // by place in the folder; the odd ones come and go
-	for i := uint64(3); i < files; i++ {
-		here[i] = true
+	d := &folder{files: 60, change: 1, here: map[uint64]bool{}}
+	for i := uint64(3); i < d.files; i++ {
+		d.here[i] = true
 	}
-	// serve is the server: most files from a cookie on. That of a file is the
-	// place of the next one, as knfsd has it.
-	serve := func(at uint64, most int) []byte {
-		b := p64(append(attrReply(file(2, change, 0, "d")), p32(p32(nil, opReaddir), 0)...), 0)
-		next := func(i uint64) uint64 {
-			for i < files && !here[i] {
-				i++
-			}
-			return i
-		}
-		i := next(max(at, 3))
-		for n := 0; i < files && n < most; n++ {
-			after := next(i + 1)
-			b = append(popaque(p64(p32(b, 1), after), fmt.Append(nil, i)), file(1, 1, 5, fmt.Sprint("fh-", i))...)
-			i = after
-		}
-		if i < files {
-			return p32(p32(b, 0), 0)
-		}
-		return p32(p32(b, 0), 1)
-	}
-	passed, answered := 0, 0
+	by := map[bool]int{}
 	for round := range 400 {
-		c := newCache()
-		most := files
-		if round%2 == 1 {
-			most = 20 // more than one page
-		}
-		seen, at := map[uint64]int{}, uint64(0)
+		c, seen, at := newCache(), map[uint64]int{}, uint64(0)
 		for eof := false; !eof; {
-			ask := callOf(3, pbitmap(p32(p32(append(p64(p32(pbitmap(p32(putfh("d"), opGetattr), wants), opReaddir), at), make([]byte, 8)...), 8192), 400), wants))
-			m, n := c.eval(ask)
-			if m == nil {
-				if n, ok := c.better(n, ask, ""); ok {
-					if err := c.addPage("d", n.page, wants, time.Now(), serve(n.page, most)); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if rnd.IntN(4) == 0 {
-					c.evicted["d"] = time.Now()
-				}
-				m, _ = c.eval(ask)
-			}
-			if answered++; m == nil {
-				m, passed = serve(at, 1+rnd.IntN(6)), passed+1
-				ask.sent = time.Now()
-				c.begin(ask)
-				c.settle(ask, m)
-			}
-			v, err := result(m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			v.take(16)
-			parseAttrs(v)
-			for v.take(16); v.u32() == 1; {
-				from := at
-				at = v.u64()
-				var k uint64
-				if _, err := fmt.Sscan(string(v.opaque()), &k); err != nil || k < from || k >= at {
-					t.Fatalf("round %d: %d is not between %d and %d", round, k, from, at)
-				}
-				seen[k]++
-				parseAttrs(v)
-			}
-			if eof = v.u32() == 1; v.bad {
-				t.Fatal("bad reply")
-			}
-			if rnd.IntN(3) == 0 { // the server's side changes
-				k := uint64(3 + 2*rnd.IntN((files-3)/2))
-				here[k] = !here[k]
-				change++
+			m, relay := d.piece(t, c, rnd, at, []int{60, 20}[round%2])
+			by[relay]++
+			at, eof = show(t, m, at, seen)
+			if rnd.IntN(3) == 0 {
+				k := 3 + 2*rnd.Uint64N(d.files/2-1)
+				d.here[k] = !d.here[k]
+				d.change++
 				if rnd.IntN(2) == 0 {
 					c.evicted["d"] = time.Now()
 				}
 			}
-			c.evicted[fmt.Sprint("fh-", rnd.IntN(files))] = time.Now() // the Finder closes one
+			c.evicted[fmt.Sprint("fh-", rnd.Uint64N(d.files))] = time.Now() // the Finder closes one
 		}
-		for k := uint64(4); k < files; k += 2 {
+		for k := uint64(4); k < d.files; k += 2 {
 			check(t, fmt.Sprint("round ", round, ", times it showed file ", k), seen[k], 1)
 		}
 	}
-	if passed < 400 || answered-passed < 400 {
-		t.Fatalf("no mix: %d of %d by the server", passed, answered)
+	if min(by[true], by[false]) < 400 {
+		t.Fatal("no mix:", by)
 	}
 }
 
