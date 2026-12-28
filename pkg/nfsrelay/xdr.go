@@ -31,6 +31,7 @@ func (r *rd) opaque() []byte {
 	r.take((4 - n%4) % 4)
 	return v
 }
+
 func (r *rd) bitmap() (m uint64) {
 	n := r.u32()
 	for i := uint32(0); i < n && !r.bad; i++ {

@@ -13,7 +13,6 @@ import (
 	"log"
 	"net"
 	"runtime/debug"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -192,30 +191,9 @@ func (r *Relay) answer(c *call) []byte {
 		if n.kind == 0 || n.fh == "" || k.busyAll > 0 || k.busy[n.fh] > 0 {
 			return nil
 		}
-		if last := c.ops[len(c.ops)-1]; n.kind == 'a' && last.code == opReaddir && n.fh == string(c.ops[0].fh) {
-			n = need{kind: 'd', fh: n.fh, list: true} // the Mac lists: a page brings the folder's attributes too
-			if k.dirs[n.fh][last.cookie] != nil {
-				n.page = last.cookie
-			}
-		} else if h, ok := k.home[n.fh]; n.kind == 'a' && ok {
-			if k.walks(h.dir, n.fh) {
-				n = need{kind: 'd', fh: h.dir, page: h.page}
-			}
-		} else if n.kind == 'a' && within(k.scan[n.fh], walk) && k.dirs[n.fh] != nil { // the folder itself: a page brings it too
-			n = need{kind: 'd', fh: n.fh, page: k.misses[n.fh].pg}
-		} else if n.kind == 'a' && !slices.Contains(k.recent, n.fh) && k.walks("", n.fh) {
-			// After a relay's start the Mac still has the names and asks only
-			// for the files: look for this one in the folders it touched.
-			if i := slices.IndexFunc(k.recent, func(dir string) bool { return k.dirs[dir][0] == nil }); i >= 0 {
-				n = need{kind: 'd', fh: k.recent[i]}
-			}
-		} else if n.kind == 'd' && !n.list {
-			if !k.walks(n.fh, names) || len(k.dirs[n.fh]) > bigDir || within(k.evicted[n.fh], walk) {
-				return nil
-			}
-		}
-		if n.kind == 'a' || within(k.failed[n.fh], keepFor) || !n.list && k.misses[n.fh].hops > 3 {
-			return nil // a single file: the reply teaches as much
+		n, ok := k.better(n, c, names)
+		if !ok {
+			return nil
 		}
 		if n.list {
 			k.scan[n.fh] = time.Now()
@@ -288,7 +266,7 @@ var errEnded = errors.New("connection ended")
 // the server ends one that is idle, and a sleeping Mac sees that late.
 func (u *upstream) call(cred, body []byte) ([]byte, error) {
 	m, err := u.try(cred, body)
-	if err == errEnded {
+	if errors.Is(err, errEnded) {
 		m, err = u.try(cred, body)
 	}
 	return m, err
@@ -375,7 +353,7 @@ type link struct {
 func (r *Relay) Serve(cl net.Conn) {
 	r.conns.Add(1)
 	defer r.conns.Add(-1)
-	defer cl.Close()
+	defer func() { _ = cl.Close() }()
 	r.safe(func() {
 		var sv net.Conn
 		for try := 0; ; try++ {
@@ -398,7 +376,7 @@ func (r *Relay) Serve(cl net.Conn) {
 		defer close(over)
 		go l.drain(over)
 		go r.safe(func() {
-			defer cl.Close()
+			defer func() { _ = cl.Close() }()
 			l.replies(sv)
 		})
 		defer l.stop()
@@ -434,7 +412,7 @@ func (l *link) calls() {
 
 // replies passes on the server's replies on sv until it ends.
 func (l *link) replies(sv net.Conn) {
-	defer sv.Close()
+	defer func() { _ = sv.Close() }()
 	for {
 		m, err := readMsg(sv)
 		if err != nil {

@@ -190,6 +190,15 @@ func (r *cache) child(dir, name string) string {
 	return ""
 }
 
+// draft is an answer to a call in the making.
+type draft struct {
+	r          *cache
+	c          *call
+	b          []byte
+	count      uint32 // operations in it
+	cur, saved string // the call's file handles
+}
+
 // eval answers c from the cache, or says what is missing.
 func (r *cache) eval(c *call) ([]byte, need) {
 	b := p32(nil, c.xid)
@@ -199,121 +208,182 @@ func (r *cache) eval(c *call) ([]byte, need) {
 	statusAt := len(b)
 	b = popaque(p32(b, 0), c.tag)
 	countAt := len(b)
-	b = p32(b, 0)
-	count := uint32(0)
-	var cur, saved string
-	res := func(code, st uint32) { b = p32(p32(b, code), st); count++ }
+	w := &draft{r: r, c: c, b: p32(b, 0)}
 	for _, o := range c.ops {
-		if len(b) > pageSize { // a small call can ask for a large answer
+		if len(w.b) > pageSize { // a small call can ask for a large answer
 			return nil, need{}
 		}
-		switch o.code {
-		case opPutfh:
-			cur = string(o.fh)
-			res(opPutfh, 0)
-		case opSavefh:
-			saved = cur
-			res(opSavefh, 0)
-		case opRestorefh:
-			cur = saved
-			res(opRestorefh, 0)
-		case opGetfh:
-			res(opGetfh, 0)
-			b = popaque(b, []byte(cur))
-		case opGetattr:
-			a := r.attrsOf(cur, o.want)
-			if a == nil {
-				return nil, need{kind: 'a', fh: cur}
-			}
-			res(opGetattr, 0)
-			b = a.put(b, o.want)
-		case opAccess:
-			a := r.attrsOf(cur, 1<<aType|1<<aMode|1<<aOwner|1<<aGroup)
-			if a == nil {
-				return nil, need{kind: 'a', fh: cur}
-			}
-			k := fmt.Sprintf("%x|%d|%x%x%x%x", c.cred, o.cookie, a.raw(aType), a.raw(aMode), a.raw(aOwner), a.raw(aGroup))
-			g := r.access[k]
-			if g.res == nil || !within(g.sent, keepFor) {
-				return nil, need{kind: 'p', fh: cur, acc: k, page: o.cookie}
-			}
-			res(opAccess, 0)
-			b = append(b, g.res...)
-		case opLookup:
-			self := r.attrsOf(cur, 1<<aChange)
-			if self == nil {
-				return nil, need{kind: 'a', fh: cur}
-			}
-			fh, at := "", uint64(0)
-			for i := 0; ; i++ {
-				if i > len(r.dirs[cur]) {
-					return nil, need{} // a bad server's cookies go in a circle
-				}
-				p := r.pageOf(cur, at, self)
-				if p == nil {
-					return nil, need{kind: 'd', fh: cur, page: at}
-				}
-				if fh = p.byName[string(o.name)]; fh != "" || p.eof {
-					break
-				}
-				at = p.last
-			}
-			if fh == "" {
-				res(opLookup, 2)
-				be.PutUint32(b[statusAt:], 2)
-				be.PutUint32(b[countAt:], count)
-				return b, need{}
-			}
-			res(opLookup, 0)
-			cur = fh
-		case opReaddir:
-			self := r.attrsOf(cur, 1<<aChange)
-			if self == nil {
-				return nil, need{kind: 'a', fh: cur}
-			}
-			at, i, ok := r.after(cur, o.cookie)
-			if !ok {
-				return nil, need{}
-			}
-			res(opReaddir, 0)
-			b = p64(b, 0)
-			start, eof := len(b), uint32(0)
-		pages:
-			for {
-				p := r.pageOf(cur, at, self)
-				for ; p != nil && i < len(p.entries); i++ {
-					e := p.entries[i]
-					a := r.attrsOf(e.fh, o.want)
-					if a == nil {
-						p = nil
-						break
-					}
-					more := a.put(popaque(p64(p32(b, 1), e.cookie), []byte(e.name)), o.want)
-					if len(more)-start+16 > int(min(o.maxcount, pageSize)) {
-						if len(b) == start {
-							return nil, need{}
-						}
-						break pages
-					}
-					b = more
-				}
-				if p == nil && len(b) == start {
-					return nil, need{kind: 'd', fh: cur, page: at, list: true}
-				}
-				if p == nil { // send what there is; the Mac asks for the rest
-					break
-				}
-				if p.eof {
-					eof = 1
-					break
-				}
-				at, i = p.last, 0
-			}
-			b = p32(p32(b, 0), eof)
+		st, miss := w.op(o)
+		if miss != nil {
+			return nil, *miss
+		}
+		if st != 0 { // the server too stops at the first that fails
+			be.PutUint32(w.b[statusAt:], st)
+			break
 		}
 	}
-	be.PutUint32(b[countAt:], count)
-	return b, need{}
+	be.PutUint32(w.b[countAt:], w.count)
+	return w.b, need{}
+}
+
+// op answers o. It returns its status, or what is missing; an empty need is
+// for what only the server can answer.
+func (w *draft) op(o op) (uint32, *need) {
+	switch o.code {
+	case opPutfh:
+		w.cur = string(o.fh)
+		w.res(opPutfh, 0)
+	case opSavefh:
+		w.saved = w.cur
+		w.res(opSavefh, 0)
+	case opRestorefh:
+		w.cur = w.saved
+		w.res(opRestorefh, 0)
+	case opGetfh:
+		w.res(opGetfh, 0)
+		w.b = popaque(w.b, []byte(w.cur))
+	case opGetattr:
+		a := w.r.attrsOf(w.cur, o.want)
+		if a == nil {
+			return 0, &need{kind: 'a', fh: w.cur}
+		}
+		w.res(opGetattr, 0)
+		w.b = a.put(w.b, o.want)
+	case opAccess:
+		return 0, w.access(o)
+	case opLookup:
+		return w.lookup(o)
+	case opReaddir:
+		return 0, w.readdir(o)
+	}
+	return 0, nil
+}
+
+func (w *draft) res(code, st uint32) {
+	w.b = p32(p32(w.b, code), st)
+	w.count++
+}
+
+func (w *draft) access(o op) *need {
+	a := w.r.attrsOf(w.cur, 1<<aType|1<<aMode|1<<aOwner|1<<aGroup)
+	if a == nil {
+		return &need{kind: 'a', fh: w.cur}
+	}
+	k := fmt.Sprintf("%x|%d|%x%x%x%x", w.c.cred, o.cookie, a.raw(aType), a.raw(aMode), a.raw(aOwner), a.raw(aGroup))
+	g := w.r.access[k]
+	if g.res == nil || !within(g.sent, keepFor) {
+		return &need{kind: 'p', fh: w.cur, acc: k, page: o.cookie}
+	}
+	w.res(opAccess, 0)
+	w.b = append(w.b, g.res...)
+	return nil
+}
+
+func (w *draft) lookup(o op) (uint32, *need) {
+	self := w.r.attrsOf(w.cur, 1<<aChange)
+	if self == nil {
+		return 0, &need{kind: 'a', fh: w.cur}
+	}
+	fh, at := "", uint64(0)
+	for i := 0; ; i++ {
+		if i > len(w.r.dirs[w.cur]) {
+			return 0, &need{} // a bad server's cookies go in a circle
+		}
+		p := w.r.pageOf(w.cur, at, self)
+		if p == nil {
+			return 0, &need{kind: 'd', fh: w.cur, page: at}
+		}
+		if fh = p.byName[string(o.name)]; fh != "" || p.eof {
+			break
+		}
+		at = p.last
+	}
+	if fh == "" {
+		w.res(opLookup, noEnt)
+		return noEnt, nil
+	}
+	w.res(opLookup, 0)
+	w.cur = fh
+	return 0, nil
+}
+
+func (w *draft) readdir(o op) *need {
+	self := w.r.attrsOf(w.cur, 1<<aChange)
+	if self == nil {
+		return &need{kind: 'a', fh: w.cur}
+	}
+	at, i, ok := w.r.after(w.cur, o.cookie)
+	if !ok {
+		return &need{}
+	}
+	w.res(opReaddir, 0)
+	b := p64(w.b, 0)
+	start, eof := len(b), uint32(0)
+pages:
+	for {
+		p := w.r.pageOf(w.cur, at, self)
+		for ; p != nil && i < len(p.entries); i++ {
+			e := p.entries[i]
+			a := w.r.attrsOf(e.fh, o.want)
+			if a == nil {
+				p = nil
+				break
+			}
+			more := a.put(popaque(p64(p32(b, 1), e.cookie), []byte(e.name)), o.want)
+			if len(more)-start+16 > int(min(o.maxcount, pageSize)) {
+				if len(b) == start {
+					return &need{}
+				}
+				break pages
+			}
+			b = more
+		}
+		if p == nil && len(b) == start {
+			return &need{kind: 'd', fh: w.cur, page: at, list: true}
+		}
+		if p == nil { // send what there is; the Mac asks for the rest
+			break
+		}
+		if p.eof {
+			eof = 1
+			break
+		}
+		at, i = p.last, 0
+	}
+	w.b = p32(p32(b, 0), eof)
+	return nil
+}
+
+// better says what to fetch for n, which is missing for c: a folder's page if
+// c is part of a listing. It is false when c should be forwarded. names are
+// those c looks up.
+func (r *cache) better(n need, c *call, names string) (need, bool) {
+	if last := c.ops[len(c.ops)-1]; n.kind == 'a' && last.code == opReaddir && n.fh == string(c.ops[0].fh) {
+		n = need{kind: 'd', fh: n.fh, list: true} // the Mac lists: a page brings the folder's attributes too
+		if r.dirs[n.fh][last.cookie] != nil {
+			n.page = last.cookie
+		}
+	} else if h, ok := r.home[n.fh]; n.kind == 'a' && ok {
+		if r.walks(h.dir, n.fh) {
+			n = need{kind: 'd', fh: h.dir, page: h.page}
+		}
+	} else if n.kind == 'a' && within(r.scan[n.fh], walk) && r.dirs[n.fh] != nil { // the folder itself: a page brings it too
+		n = need{kind: 'd', fh: n.fh, page: r.misses[n.fh].pg}
+	} else if n.kind == 'a' && !slices.Contains(r.recent, n.fh) && r.walks("", n.fh) {
+		// After a relay's start the Mac still has the names and asks only
+		// for the files: look for this one in the folders it touched.
+		if i := slices.IndexFunc(r.recent, func(dir string) bool { return r.dirs[dir][0] == nil }); i >= 0 {
+			n = need{kind: 'd', fh: r.recent[i]}
+		}
+	} else if n.kind == 'd' && !n.list {
+		if !r.walks(n.fh, names) || len(r.dirs[n.fh]) > bigDir || within(r.evicted[n.fh], walk) {
+			return need{}, false
+		}
+	}
+	if n.kind == 'a' || within(r.failed[n.fh], keepFor) || !n.list && r.misses[n.fh].hops > 3 {
+		return need{}, false // a single file: the reply teaches as much
+	}
+	return n, true
 }
 
 // after is the page and the place in it that follow a cookie of a folder.

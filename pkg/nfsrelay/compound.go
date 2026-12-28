@@ -13,6 +13,8 @@ const (
 	opOpenDowngrade, opPutfh, opRead, opReaddir, opReadlink   = 21, 22, 25, 26, 27
 	opRemove, opRename, opRenew, opRestorefh, opSavefh        = 28, 29, 30, 31, 32
 	opSetattr, opWrite, opReleaseLockowner                    = 34, 38, 39
+
+	noEnt = 2 // the status NFS4ERR_NOENT
 )
 
 type op struct {

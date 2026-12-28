@@ -27,7 +27,8 @@ func Dial(server netip.AddrPort, ports []int) (net.Conn, error) {
 		if !errors.Is(err, unix.EADDRINUSE) && !errors.Is(err, unix.EADDRNOTAVAIL) {
 			break
 		}
-		d := net.Dialer{Timeout: dialWait, LocalAddr: &net.TCPAddr{Port: p},
+		d := net.Dialer{
+			Timeout: dialWait, LocalAddr: &net.TCPAddr{Port: p},
 			KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 10 * time.Second, Interval: 5 * time.Second, Count: 3},
 			Control: func(_, _ string, c syscall.RawConn) error {
 				var err error
@@ -36,7 +37,8 @@ func Dial(server netip.AddrPort, ports []int) (net.Conn, error) {
 						unix.SetsockoptInt(int(fd), unix.IPPROTO_TCP, unix.TCP_RXT_CONNDROPTIME, int(deadAfter/time.Second)))
 				})
 				return cmp.Or(cerr, err)
-			}}
+			},
+		}
 		var c net.Conn
 		if c, err = d.Dial("tcp", server.String()); err != nil {
 			continue

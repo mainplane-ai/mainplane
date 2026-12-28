@@ -36,6 +36,7 @@ func putfh(fh string) []byte { return popaque(p32(nil, opPutfh), []byte(fh)) }
 func getattr(fh string) *call {
 	return callOf(2, pbitmap(p32(putfh(fh), opGetattr), wants))
 }
+
 func attrReply(a []byte) []byte {
 	return append(replyOf(2, p32(p32(p32(p32(nil, opPutfh), 0), opGetattr), 0)), a...)
 }
@@ -95,8 +96,8 @@ func TestAnswersAreTheServersBytes(t *testing.T) {
 func TestOldAnswerNeverReplacesNew(t *testing.T) {
 	c := newCache()
 	old, now := time.Now().Add(-100*time.Millisecond), time.Now()
-	c.addPage("d", 0, wants, now, listed(2, 9))
-	c.addPage("d", 0, wants, old, listed(1, 5))
+	_ = c.addPage("d", 0, wants, now, listed(2, 9))
+	_ = c.addPage("d", 0, wants, old, listed(1, 5))
 	check(t, "size", sizeOf(c, "fh-a"), 9)
 }
 
@@ -130,10 +131,10 @@ func TestOwnWrite(t *testing.T) {
 	check(t, "in flight", sizeOf(c, "fh-a"), -1)
 	check(t, "another file", sizeOf(c, "fh-b"), 5)
 	c.settle(w, replyOf(2, append(p32(p32(p32(p32(nil, opPutfh), 0), opWrite), 0), make([]byte, 16)...)))
-	c.addPage("d", 0, wants, asked, listed(1, 5))
+	_ = c.addPage("d", 0, wants, asked, listed(1, 5))
 	check(t, "asked before", sizeOf(c, "fh-a"), -1)
 	time.Sleep(time.Millisecond)
-	c.addPage("d", 0, wants, time.Now(), listed(1, 9))
+	_ = c.addPage("d", 0, wants, time.Now(), listed(1, 9))
 	check(t, "asked after", sizeOf(c, "fh-a"), 9)
 	if len(c.busy) != 0 {
 		t.Fatalf("still busy: %v", c.busy)
@@ -198,8 +199,8 @@ func FuzzMessages(f *testing.F) {
 			return
 		}
 		k := newCache()
-		k.addPage("d", 0, wants, time.Now(), listed(1, 5))
-		k.addPage("d", 0, wants, time.Now(), b)
+		_ = k.addPage("d", 0, wants, time.Now(), listed(1, 5))
+		_ = k.addPage("d", 0, wants, time.Now(), b)
 		c := parse(a)
 		k.begin(c)
 		k.settle(c, b)
@@ -317,7 +318,7 @@ func TestDeadConnection(t *testing.T) {
 		dials++
 		a, b := net.Pipe()
 		go func() {
-			defer b.Close()
+			defer func() { _ = b.Close() }()
 			if m, err := readMsg(b); err == nil && dials < 3 { // one reply each, then none
 				_ = writeMsg(b, m)
 				_, _ = readMsg(b)
@@ -356,13 +357,13 @@ func TestBulk(t *testing.T) {
 		if out, err := readMsg(mac); err != nil || !bytes.Equal(m, read) || !bytes.Equal(out, replyOf(0, nil)) {
 			t.Fatalf("%x %x %v", m, out, err)
 		}
-		b.Close()
+		_ = b.Close()
 		time.Sleep(20 * time.Millisecond)
 	}
 	_ = writeMsg(mac, read)
 	b := <-servers
 	_, _ = readMsg(b)
-	b.Close()
+	_ = b.Close()
 	if _, err := readMsg(mac); err == nil {
 		t.Fatal("still open")
 	}
