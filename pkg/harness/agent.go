@@ -333,8 +333,8 @@ func (h *Harness) AgentInfo(id string) (api.AgentInfo, error) {
 // however long their chains. Whether the agent steps is asked now: the index
 // has what was so at its last read. A handoff makes the next session live
 // before it kicks it, from inside a step of the session before: until that
-// run ends, the agent is stepping. When another session became the live one under the read, the read is of
-// a session that ended, and is made again.
+// run ends, the agent is stepping. When another session became the live one
+// under the read, the read is of a session that ended, and is made again.
 func (h *Harness) agentInfo(a api.Agent) (api.AgentInfo, error) {
 	i, err := h.cached(a.Live())
 	if h.Working(a) {
