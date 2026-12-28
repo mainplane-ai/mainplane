@@ -290,6 +290,62 @@ func TestListing(t *testing.T) {
 	}
 }
 
+// A listing and a call for one file share a read of the same page. It is no
+// answer for the listing if the Mac changed the folder meanwhile, and is not
+// used for longer than another.
+func TestSharedRead(t *testing.T) {
+	reads, reply := make(chan bool, 8), make(chan bool)
+	r := New(func([]int) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			for m, err := readMsg(b); err == nil; m, err = readMsg(b) {
+				reads <- true
+				go func() {
+					<-reply
+					_ = writeMsg(b, append(p32(nil, be.Uint32(m)), listed(1, 5)[4:]...))
+				}()
+			}
+		}()
+		return a, nil
+	})
+	defer r.Close()
+	list := func() *call {
+		return callOf(2, pbitmap(p32(p32(append(p64(p32(putfh("d"), opReaddir), 0), make([]byte, 8)...), 8192), 8192), wants))
+	}
+	out := make(chan []byte, 2)
+	ask := func(c *call) {
+		go func() { out <- r.answer(c) }()
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, changed := range []bool{false, true} {
+		r.locked(func() {
+			r.c = withPage(t, 5)
+			r.c.objs = map[string]known{}
+			r.c.misses["d"] = miss{at: time.Now(), of: "fh-b", n: steps}
+		})
+		ask(getattr("fh-a"))
+		<-reads
+		if changed {
+			r.locked(func() { r.c.evicted["d"] = time.Now() })
+		}
+		ask(list())
+		check(t, "reads besides the first", len(reads), 0)
+		reply <- true
+		if changed {
+			<-reads
+			reply <- true
+		}
+		if a, b := <-out, <-out; a == nil || b == nil {
+			t.Fatalf("not answered: %x %x", a, b)
+		}
+	}
+	time.Sleep(ttl + 50*time.Millisecond)
+	ask(list())
+	check(t, "reads once it is too old", len(reads), 1)
+	reply <- true
+	<-out
+}
+
 // Lookups in a folder with very many files soon go to the server.
 func TestBigFolder(t *testing.T) {
 	pages := uint64(0)

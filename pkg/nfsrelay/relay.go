@@ -120,6 +120,7 @@ func (r *Relay) Close() {
 // fly starts the fetch of n as the user of cred, unless it is on its way.
 // Call with mu held.
 func (r *Relay) fly(n need, cred []byte) *flight {
+	n.list = false // the read is the same for a listing and a single file
 	f := r.flights[n]
 	if f == nil {
 		f = &flight{done: make(chan struct{}), err: errors.New("panic")}
