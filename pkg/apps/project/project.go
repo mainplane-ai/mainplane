@@ -260,7 +260,7 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 //	                                  open, and posts the orchestrator its first message.
 //	                                  What config leaves out comes from its model's preset
 //	GET    /projects                  -> [Project and "working": an agent of it is stepping]
-//	GET    /projects/{id}/agents      -> [AgentInfo]: the orchestrator, then the agents under it
+//	GET    /projects/{id}/agents      -> [Member]: the orchestrator, then the agents under it
 //	PUT    /projects/{id}/status      {"status","line"}; ?via= required. the orchestrator    -> Project
 //	                                  reads a note of it at its next step, and is not woken
 //	PUT    /projects/{id}/name        {"name"}; ?via= required. the orchestrator reads a note of it -> Project
@@ -397,11 +397,22 @@ func (a *App) members() map[string][]api.Agent {
 	return out
 }
 
-func (a *App) agents(p Project) []api.AgentInfo {
-	out := []api.AgentInfo{}
+// Member is an agent as a list of a project's agents shows it: not its
+// config or instructions, which are most of an AgentInfo's bytes.
+type Member struct {
+	ID       string           `json:"id"`
+	Name     string           `json:"name,omitempty"`
+	Model    string           `json:"model"`
+	Status   statefile.Status `json:"status"`
+	Updated  time.Time        `json:"updated"`
+	Sessions []string         `json:"sessions"`
+}
+
+func (a *App) agents(p Project) []Member {
+	out := []Member{}
 	for _, g := range a.members()[p.ID] {
 		if i, err := a.h.AgentInfo(g.ID); err == nil {
-			out = append(out, i)
+			out = append(out, Member{i.ID, i.Name, i.Config.Model, i.Status, i.Updated, i.Sessions})
 		}
 	}
 	return out

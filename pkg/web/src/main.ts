@@ -1,7 +1,7 @@
 // The page: a list of projects beside the one in view. A project is seen as
 // its dashboard, with the place to write to its orchestrator always there.
 
-import { type Key, type Model, type Project, acted, api, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
+import { type Key, type Member, type Model, type Project, acted, api, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
 import { chat } from "./chat"
 import { rich } from "./rich"
 import { composer } from "./composer"
@@ -80,7 +80,7 @@ let projects: Project[] = []
 // A project visited keeps its views in the page, hidden while another view
 // shows: the way back to one draws nothing and waits for nothing. show takes
 // the view of it to show, null for none.
-type Kept = { nodes: HTMLElement[]; show: (sub: string | null) => void; end: AbortController }
+type Kept = { nodes: HTMLElement[]; agents: HTMLElement; show: (sub: string | null) => void; end: AbortController }
 const kept = new Map<string, Kept>()
 // most is how many projects are kept: each holds a loaded dashboard and a chat.
 const most = 8
@@ -312,7 +312,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kept.get(p.id)?.nodes.some(n => n.querySelector(".error-line, .thread > .error"))) drop(p.id)
   if (!kept.has(p.id)) keep(p)
   if (sub === "files") return [await stored(p, location.pathname.split("/").slice(4).join("/"), signal)]
-  return sub === "settings" ? [await settings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [await agentsSheet(p, signal)] : []
+  return sub === "settings" ? [await settings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [sheet("Agents", `/projects/${p.id}`, [kept.get(p.id)!.agents], [])] : []
 }
 
 // raster is a picture's type, so Open image in new tab shows it. Not SVG: opened in a tab
@@ -354,7 +354,7 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
     void render() // the header and the sheet show the new name
   })
   field.onkeydown = e => e.key === "Enter" && field.blur()
-  return [...view, sheet("Agent", name, at, [h("div", { className: "form" }, row("Name", field)), instructions(a)], [])]
+  return [...view, sheet("Agent", at, [h("div", { className: "form" }, row("Name", field)), instructions(a)], [])]
   return view
 }
 
@@ -363,9 +363,20 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
 function keep(p: Project) {
   const end = new AbortController(), signal = end.signal
   const at = `/projects/${p.id}`
-  // The agents button counts the project's agents; the count comes when the list does.
+  // The agents button counts the agents its sheet lists: not the orchestrator, which is the project's own chat.
   const count = h("span", { className: "count" })
   const agents = h("a", { href: at + "/agents", className: "btn ghost agents", ariaLabel: "Agents" }, icon("people"), count)
+  // The sheet opens on the rows the last read made; a new read changes them in place.
+  const members = h("div", null, h("div", { className: "empty" }, h("p", null, "Loading...")))
+  let drawn = ""
+  const recount = async () => {
+    const list = (await get<Member[]>(at + "/agents", signal)).filter(a => a.id !== p.orchestrator).sort((a, b) => +new Date(b.updated) - +new Date(a.updated))
+    count.textContent = String(list.length)
+    const now = JSON.stringify([cur.color, list])
+    if (now === drawn) return // rows that say the same stay: a click may be on one
+    drawn = now
+    members.replaceChildren(list.length ? h("div", { className: "list side separated" }, ...list.map(a => agentRow(cur, a))) : h("div", { className: "empty" }, h("p", null, "No other agents yet.")))
+  }
   const more = h("a", { href: at + "/settings", className: "btn icon ghost", ariaLabel: "Settings" }, icon("more-vertical"))
   // The star pins the project (Slack's channel star); a phone has Pin in the title's menu instead.
   const star = h("button", { className: "btn icon ghost star", ariaPressed: String(pinned().includes(p.id)), ariaLabel: "Star project", onclick: () => { pin(p.id); drawList(); star.ariaPressed = String(pinned().includes(p.id)) } } as Partial<HTMLButtonElement>, icon("star"))
@@ -400,23 +411,18 @@ function keep(p: Project) {
     log.style.cssText = chatting ? "" : skip
     ;["", "chat"].forEach((name, i) => (tabs.children[i].ariaSelected = String(sub === name)))
     if (back) matchMedia("(max-width: 700px)").matches ? log.dispatchEvent(new Event("show")) : (log.scrollTop = top)
-    // The agents are counted again behind each view shown.
-    if (on) void get<AgentInfo[]>(at + "/agents", signal).then(list => (count.textContent = String(list.length)), () => {})
+    // The agents are read again behind each view shown.
+    if (on) recount().catch(e => drawn || members.replaceChildren(h("p", { className: "error-line" }, String(e))))
   }
   main.append(...nodes)
   show(null)
-  kept.set(p.id, { nodes, show, end })
+  kept.set(p.id, { nodes, agents: members, show, end })
   if (kept.size > most) drop(kept.keys().next().value!) // the first kept goes
 }
 
-// agentsSheet is a project's agents as a sheet over it, as its settings are: rows as the project list has them, the last active first.
-async function agentsSheet(p: Project, signal: AbortSignal): Promise<HTMLElement> {
-  const at = `/projects/${p.id}`
-  const list = (await get<AgentInfo[]>(at + "/agents", signal)).sort((a, b) => +new Date(b.updated) - +new Date(a.updated))
-  const rows = list.map(a => h("a", { href: `${at}/agents/${a.id}`, className: "row" }, avatar({ id: p.id, color: p.color, name: a.name || a.id }),
-    h("span", { className: "row-main" }, h("span", { className: "h" }, h("b", null, a.name || a.id), h("span", { className: "row-trail" }, when(a.updated))), h("small", null, `${a.status} · ${a.config.model}`))))
-  return sheet("Agents", p.name, at, [h("div", { className: "list side separated" }, ...rows)], [])
-}
+// agentRow is one of a project's agents in its list, as the project list has its rows.
+const agentRow = (p: Project, a: Member) => h("a", { href: `/projects/${p.id}/agents/${a.id}`, className: "row" }, avatar({ id: p.id, color: p.color, name: a.name || a.id }),
+  h("span", { className: "row-main" }, h("span", { className: "h" }, h("b", null, a.name || a.id), h("span", { className: "row-trail" }, when(a.updated))), h("small", null, `${a.status} · ${a.model}`)))
 
 // island opens a project's title on a phone into a larger island over the view (Slack iPhone's channel header, his sketch):
 // the views with the one shown filled, then Pin and Delete. It grows out of the title and goes back into it.
@@ -536,10 +542,10 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
 
 // sheet is a dialog over the view, its buttons in its foot. Close goes back
 // to where it was opened. What floats over it (a picker) goes in the scrim.
-function sheet(title: string, sub: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
+function sheet(title: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
   const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) dismiss() } },
     h("div", { className: "sheet", role: "dialog", ariaModal: "true", ariaLabel: title },
-      h("header", null, h("hgroup", null, h("h2", null, title), ...(sub ? [h("p", null, sub)] : [])), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
+      h("header", null, h("hgroup", null, h("h2", null, title)), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
       h("div", { className: "body" }, ...body), ...(foot.length ? [h("footer", null, ...foot)] : [])), ...over)
   // The sheet goes down first, then its path: no view transition over it.
   const dismiss = drawer(s, () => { const from = location.pathname; history.pushState(null, "", close); move(from, true) })
@@ -885,7 +891,7 @@ function tabbed(title: string, base: string, close: string, panels: [string, str
     if (write) history.replaceState(null, "", base + (k === panels[0][0] ? "" : "/" + k))
   }
   const tabs = h("div", { className: "tabs", role: "tablist" }, ...panels.map(([k, name]) => h("button", { role: "tab", value: k, onclick: () => show(k) } as Partial<HTMLButtonElement>, name)))
-  const s = sheet(title, "", close, [...panels.map(p => p[2]), ...more], foot, ...over)
+  const s = sheet(title, close, [...panels.map(p => p[2]), ...more], foot, ...over)
   s.querySelector(".sheet")!.classList.add("large", "tabbed")
   s.querySelector(".sheet > header")!.after(tabs)
   show(panels.some(p => p[0] === tab) ? tab : panels[0][0], false)

@@ -328,24 +328,25 @@ func (h *Harness) AgentInfo(id string) (api.AgentInfo, error) {
 	return h.agentInfo(a)
 }
 
-// agentInfo reads the live session's file. The sessions before it come from
-// the index, so a list reads one file an agent, however long its chain. A
-// handoff makes the next session live before it kicks it, from inside a
-// step of the session before: until that run ends, the agent is stepping.
-// When another session became the live one under the read, the read is of
+// agentInfo comes from the index, so a list of agents reads only the files
+// written since the index last read them, however many agents there are and
+// however long their chains. Whether the agent steps is asked now: the index
+// has what was so at its last read. A handoff makes the next session live
+// before it kicks it, from inside a step of the session before: until that
+// run ends, the agent is stepping. When another session became the live one under the read, the read is of
 // a session that ended, and is made again.
 func (h *Harness) agentInfo(a api.Agent) (api.AgentInfo, error) {
-	n := len(a.Sessions)
-	handing := n > 1 && h.handing(a.Sessions[n-2]) // asked first: once that run ends, the live session's status is the agent's
-	i, err := h.Info(a.Live())
+	i, err := h.cached(a.Live())
+	if h.Working(a) {
+		i.Status = statefile.StatusStepping
+	} else if i.Status == statefile.StatusStepping { // read before the run ended
+		i, err = h.Info(a.Live())
+	}
 	if now, nerr := h.Agent(a.ID); nerr == nil && now.Live() != a.Live() {
 		return h.agentInfo(now)
 	}
 	info := api.AgentInfo{Agent: a, Updated: i.Updated, Status: i.Status, CurrentSession: a.Live(), ContextUsed: i.ContextUsed, Usage: i.Usage}
-	if handing {
-		info.Status = statefile.StatusStepping
-	}
-	for _, id := range a.Sessions[:n-1] {
+	for _, id := range a.Sessions[:len(a.Sessions)-1] {
 		past, perr := h.cached(id)
 		if perr != nil {
 			continue // deleted through /sessions: what it cost is no longer known
@@ -355,9 +356,8 @@ func (h *Harness) agentInfo(a api.Agent) (api.AgentInfo, error) {
 	return info, err
 }
 
-// ListAgents is every agent keep says yes to, newest updated first. Only
-// their live sessions' files are read. One whose live session does not read
-// is logged and left out.
+// ListAgents is every agent keep says yes to, newest updated first. One whose live
+// session does not read is logged and left out.
 func (h *Harness) ListAgents(keep func(api.Agent) bool) []api.AgentInfo {
 	h.lockAgents()
 	agents := make([]api.Agent, 0, len(h.agents))

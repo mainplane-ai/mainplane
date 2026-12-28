@@ -863,7 +863,7 @@ func TestHandoffStepping(t *testing.T) {
 	r.settled(a.ID)
 	// a later run of the session before, as from a post to it, is not the agent's
 	s1 := r.h.session(a.Sessions[0])
-	r.until(func() bool { return !r.h.handing(s1.id) })
+	r.until(func() bool { return !r.h.Working(a) })
 	r.h.mu.Lock()
 	s1.running = true
 	r.h.mu.Unlock()
