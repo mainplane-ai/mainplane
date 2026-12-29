@@ -391,13 +391,17 @@ func (c client) signin(name string) {
 		fmt.Print("\npaste: ")
 		go func() { // the login can end without it: the browser may reach the callback itself
 			var wrong error
-			for lines := bufio.NewScanner(os.Stdin); lines.Scan(); {
+			lines := bufio.NewScanner(os.Stdin)
+			for lines.Scan() {
 				if strings.TrimSpace(lines.Text()) == "" {
 					continue
 				}
 				if wrong = c.SignInPaste(ctx, name, lines.Text()); wrong != nil { // the login still waits for a right one
 					fmt.Printf("%v\n\npaste: ", wrong)
 				}
+			}
+			if err := lines.Err(); err != nil {
+				die(err)
 			}
 			if wrong != nil { // stdin ended on it, as a pipe's does
 				os.Exit(1)

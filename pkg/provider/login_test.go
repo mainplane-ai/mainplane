@@ -11,7 +11,8 @@ import (
 // TestClaudePasted has what people paste around the code, and the pastes that
 // claude would refuse with only a status, or wait on without a word.
 func TestClaudePasted(t *testing.T) {
-	const page, callback = "https://platform.claude.com/oauth/code/callback", "localhost:4000"
+	const page = "https://platform.claude.com/oauth/code/callback"
+	cb, _ := neturl.Parse("http://localhost:4000/callback")
 	for text, want := range map[string]string{
 		"abc#state1":     "abc#state1",
 		" abc#state1 \n": "abc#state1",
@@ -20,15 +21,15 @@ func TestClaudePasted(t *testing.T) {
 		"Authentication Code\nabc#state1\nCopy Code": "abc#state1",
 		"abc#stat":                      "abc#state1", // the state is cut, the code is whole
 		page + "?code=abc&state=state1": "abc#state1",
-		"http://localhost:4000/callback?code=a&state=s": "http://localhost:4000/callback?code=a&state=s",
+		"http://localhost:4000/callback?code=a&state=state1": "http://localhost:4000/callback?code=a&state=state1",
 		"abc":                           "whole code",
 		"abc#":                          "whole code",
 		"hello there":                   "whole code",
 		"abc#state0":                    "earlier sign-in",
 		page + "?code=abc&state=state0": "earlier sign-in",
-		"http://localhost:3999/callback?code=a&state=old1": "earlier sign-in",
+		"http://localhost:4000/callback?code=a&state=old1": "earlier sign-in",
 	} {
-		got, says := claudePasted(text, "state1", callback)
+		got, says := claudePasted(text, "state1", cb)
 		if got != want && (says == "" || !strings.Contains(says, want)) || (got == "") == (says == "") {
 			t.Errorf("%q: %q, %q, want %q", text, got, says, want)
 		}

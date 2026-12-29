@@ -897,7 +897,7 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 	manual, _, _ := strings.Cut(strings.SplitAfterN(out.String(), visit, 2)[1], "\n")
 	show(Prompt{
 		Text: "Visit this URL in a browser and sign in to Claude. Then copy the code it shows and paste it here.", URL: strings.TrimSpace(manual), Paste: true,
-		Check: func(text string) (string, string) { return claudePasted(text, u.Query().Get("state"), cb.Host) },
+		Check: func(text string) (string, string) { return claudePasted(text, u.Query().Get("state"), cb) },
 	})
 	for {
 		select {
@@ -930,9 +930,9 @@ var (
 // around it, or be the page's address. claude sends a code with its own
 // verifier and never looks at the state, so a code of an earlier sign-in would
 // be refused, with no word of why, and claude would end.
-func claudePasted(text, state, callback string) (paste, says string) {
+func claudePasted(text, state string, cb *neturl.URL) (paste, says string) {
 	if u, err := neturl.Parse(strings.TrimSpace(text)); err == nil && u.Query().Get("code") != "" {
-		if u.Host == callback {
+		if u.Scheme == cb.Scheme && u.Host == cb.Host && u.Path == cb.Path && u.Query().Get("state") == state {
 			return u.String(), ""
 		}
 		text = u.Query().Get("code") + "#" + u.Query().Get("state")

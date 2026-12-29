@@ -185,8 +185,8 @@ func (ls *logins) paste(w http.ResponseWriter, r *http.Request) {
 	if l == nil {
 		return
 	}
-	if check := l.view().Check; check != nil {
-		text, says := check(in.Code)
+	if st := l.view(); st.State == "pending" && st.Check != nil {
+		text, says := st.Check(in.Code)
 		if says != "" {
 			http.Error(w, says, http.StatusBadRequest)
 			return
