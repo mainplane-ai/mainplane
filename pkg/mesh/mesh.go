@@ -82,6 +82,9 @@ type Mesh struct {
 	router  *osRouter
 	report  atomic.Pointer[func() string]
 	changed atomic.Pointer[chan struct{}] // closed at the next change to the map
+
+	tun      *tstun.Wrapper
+	catching *catching
 }
 
 // Report adds what f says to the end of mainplane status.
@@ -178,6 +181,8 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 	w := sys.Tun.Get()
 	w.PreFilterPacketInboundFromWireGuard = clamped(w.PreFilterPacketInboundFromWireGuard)
 	w.PostFilterPacketOutboundToWireGuard = clamped(w.PostFilterPacketOutboundToWireGuard)
+	catching := &catching{}
+	w.PreFilterPacketOutboundToWireGuardNetstackIntercept = catching.outbound
 	w.Start()
 	lb, err := ipnlocal.NewLocalBackend(logf, logid.PublicID{}, sys, controlclient.LocalBackendStartKeyOSNeutral)
 	if err != nil {
@@ -187,7 +192,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 	lb.SetVarRoot(dir)
 	log.Printf("mesh: %s up, port %d", tun, port)
 	ctx, unwatch := context.WithCancel(context.Background())
-	m := &Mesh{lb: lb, health: sys.HealthTracker.Get(), unwatch: unwatch, watched: make(chan struct{}), follows: make(chan struct{}), removed: make(chan struct{}), harness: harness, router: rt}
+	m := &Mesh{lb: lb, health: sys.HealthTracker.Get(), unwatch: unwatch, watched: make(chan struct{}), follows: make(chan struct{}), removed: make(chan struct{}), harness: harness, router: rt, tun: w, catching: catching}
 	m.change()
 	go func() {
 		defer close(m.watched)
@@ -376,6 +381,13 @@ func (r *osRouter) Set(c *router.Config) error {
 	}
 	r.addr = a
 	return nil
+}
+
+// address is this node's on the TUN, zero while it has none.
+func (r *osRouter) address() netip.Addr {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addr.Addr()
 }
 
 // Close takes the address, route and rule away and ends the rule watch. The

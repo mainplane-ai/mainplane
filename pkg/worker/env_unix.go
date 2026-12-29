@@ -80,8 +80,10 @@ func Work(key string, l Local) error {
 	if err != nil {
 		return err
 	}
+	relay(m)
 	Dial(m, l)
 	log.Printf("%v: leaving the mesh", <-stop)
+	endRelays()
 	if l.Operator != nil {
 		leave(m)
 	}
@@ -91,5 +93,6 @@ func Work(key string, l Local) error {
 // restart becomes the new binary in place, same pid and arguments, so a
 // service and a worker started by hand both come back as the new release.
 func restart(exe string) {
+	endRelays()
 	log.Fatal(syscall.Exec(exe, os.Args, os.Environ()))
 }

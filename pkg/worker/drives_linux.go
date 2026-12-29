@@ -723,3 +723,7 @@ func apt(pkg string) error {
 	}
 	return nil
 }
+
+// relay and endRelays are for macOS, whose NFS client lists slowly.
+func relay(*mesh.Mesh) {}
+func endRelays()       {}
