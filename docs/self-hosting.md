@@ -27,7 +27,8 @@ model and sends commands to the workers.
 ## FAQ
 
 - **Does connector traffic go through Cloudflare?** Yes, by default. The quick
-  tunnel ends TLS at Cloudflare. See [Tunnel](#tunnel).
+  tunnel ends TLS at Cloudflare. Traffic between the server and the workers is
+  end-to-end encrypted, and Cloudflare cannot read it. See [Tunnel](#tunnel).
 - **What does the login link grant?** Full control of Mainplane. It holds an
   API key. See [API key](#api-key).
 - **Does the install need sudo or root?** It asks for sudo once. The worker
