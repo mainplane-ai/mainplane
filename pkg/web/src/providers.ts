@@ -159,7 +159,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
     let link = "", sent = false
     const end = (st: Login) => {
       if (st.state === "done") return succeed()
-      status.textContent = st.error ?? "The sign-in failed."
+      Object.assign(status, { textContent: st.error ?? "The sign-in failed.", className: "note wrong" })
       form.hidden = open.hidden = go.hidden = motion.hidden = true
       steps.replaceChildren()
       status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
@@ -187,12 +187,12 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       const text = paste.value.trim()
       if (!text) return paste.focus()
       go.disabled = sent = true
-      status.textContent = "Signing in..."
-      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = sent = false; status.textContent = e.message })
+      Object.assign(status, { textContent: "Signing in...", className: "note" })
+      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = sent = false; Object.assign(status, { textContent: e.message, className: "note wrong" }) })
     }
     const draw = (st: Login, why: string) => {
       link = st.url
-      status.textContent = why
+      Object.assign(status, { textContent: why, className: "note wrong" })
       const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
       const vendor = o.name.split(" ")[0]
       if (!st.paste) {
