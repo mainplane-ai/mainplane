@@ -218,10 +218,10 @@ func (s *session) askHome(a *App) {
 }
 
 // The widths of the status line from which it shows the commands key, and
-// the words after the cache mark.
+// the words of the cache mark and of a plan's cost beside a whole model id.
 const (
 	hintFrom  = 60
-	cacheFrom = 90
+	cacheFrom = 96
 )
 
 // metaLine is the right of the status line, w wide: the cache mark, the
@@ -247,14 +247,17 @@ func (s *session) metaLine(a *App, w int) []Glyph {
 		default:
 			parts = append(parts, cat(mark, run(" "+c, muted)))
 		}
-		if c, ok := s.cost(); ok {
-			parts = append(parts, run(fmt.Sprintf("$%.2f", c), muted))
+		if c := s.cost(); c != "" {
+			if w <= cacheFrom {
+				c = strings.TrimSuffix(c, " usage")
+			}
+			parts = append(parts, run(c, muted))
 		}
 	}
 	if w > hintFrom {
 		parts = append(parts, cat(run("ctrl+p", key), run(" commands", muted)))
 	}
-	var gs []Glyph
+	gs := run(" ", muted) // off a status that is cut
 	for i, p := range parts {
 		if i > 0 {
 			gs = append(gs, run(" · ", muted)...)
@@ -272,15 +275,28 @@ func tokens(n int) string {
 	return strconv.Itoa((n+500)/1000) + "k"
 }
 
-// cost is the session's cost so far, once the catalog is loaded.
-func (s *session) cost() (float64, bool) {
+// cost is the session's cost so far, once the catalog is loaded. On a
+// subscription it is about what the session takes up of the plan's fee, and
+// says so, as it is not billed.
+func (s *session) cost() string {
+	var p catalog.Preset
 	switch {
-	case s.price != nil:
-		return s.price.Of(s.info.Usage, s.info.Long), true
-	case s.list.cat == nil:
-		return 0, false
+	case s.list.cat != nil:
+		p = priced(s.list.cat, s.info.Config)
+	case s.price == nil:
+		return ""
 	}
-	return price(s.list.cat, s.info.Config).Of(s.info.Usage, s.info.Long), true
+	if s.price != nil {
+		p.Cost = *s.price
+	}
+	if p.PlanCost.Rates != (catalog.Rates{}) && p.Cost.Rates == (catalog.Rates{}) {
+		c := p.PlanCost.Of(s.info.Usage, s.info.Long)
+		if c > 0 && c < 0.01 {
+			return "<$0.01 plan usage"
+		}
+		return fmt.Sprintf("~$%.2f plan usage", c)
+	}
+	return fmt.Sprintf("$%.2f", p.Cost.Of(s.info.Usage, s.info.Long))
 }
 
 // busyLine is what the session is busy with, over the input, or nothing.
