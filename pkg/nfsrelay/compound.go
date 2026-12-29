@@ -36,6 +36,7 @@ type call struct {
 	all       bool        // it may touch anything
 	bulk      bool        // a large read and nothing else
 	raw       []byte
+	came      time.Time // from the client
 	sent      time.Time
 	gave      []state // what the relay's answer to it says
 	held      state   // of the file it opened, if the Mac still has another

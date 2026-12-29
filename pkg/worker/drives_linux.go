@@ -727,3 +727,6 @@ func apt(pkg string) error {
 // relay and endRelays are for macOS, whose NFS client lists slowly.
 func relay(*mesh.Mesh) {}
 func endRelays()       {}
+
+// capLog is for macOS; journald keeps its own limit.
+func capLog() {}

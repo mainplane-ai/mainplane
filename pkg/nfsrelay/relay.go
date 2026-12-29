@@ -58,6 +58,7 @@ type Relay struct {
 	broken chan struct{} // closed at a panic
 	fail   sync.Once
 	conns  atomic.Int64
+	last   atomic.Pointer[link] // the client's newest connection
 }
 
 // New is a relay to the server that dial connects to, from the first free one
@@ -68,6 +69,19 @@ func New(dial func(ports []int) (net.Conn, error)) *Relay {
 	go r.safe(func() {
 		for range time.Tick(10 * time.Second) {
 			r.locked(r.c.purge)
+			if l := r.last.Load(); l != nil {
+				if c, ok := l.sv.(interface{ line(*stats) }); ok {
+					c.line(&r.c.stats)
+				}
+				if time.Now().Second() < 10 {
+					l.mu.Lock()
+					for _, c := range l.pending {
+						r.c.stats.call(c, " waiting", time.Since(c.sent))
+					}
+					l.mu.Unlock()
+					r.c.stats.report(l.sv.RemoteAddr().String())
+				}
+			}
 		}
 	})
 	return r
@@ -170,6 +184,7 @@ func (r *Relay) get(n need, cred []byte) error {
 	if err != nil {
 		return err
 	}
+	r.c.stats.note("folder read", time.Since(sent).Milliseconds())
 	r.locked(func() { err = r.c.addPage(n.fh, n.page, asked, sent, m) })
 	return err
 }
@@ -207,6 +222,7 @@ func (r *Relay) answer(c *call) []byte {
 			k.scan[n.fh] = time.Now()
 		}
 		if tried[n] { // it changed while it was read
+			k.stats.note("gave up, changed", 1)
 			return nil
 		}
 		tried[n] = true
@@ -385,6 +401,8 @@ func (r *Relay) Serve(cl net.Conn) {
 			}
 		}
 		l := &link{r: r, cl: cl, sv: sv, pending: map[uint32]*call{}}
+		r.last.Store(l)
+		r.c.stats.note("connect", 1)
 		over := make(chan struct{})
 		defer close(over)
 		go l.drain(over)
@@ -405,6 +423,7 @@ func (l *link) calls() {
 			return
 		}
 		c := parse(m)
+		c.came = time.Now()
 		if !c.readonly && !c.bulk {
 			l.forward(c)
 			continue
@@ -416,6 +435,7 @@ func (l *link) calls() {
 					defer l.wmu.Unlock()
 					_ = writeMsg(l.cl, out)                      // if it fails, calls sees the end
 					l.r.locked(func() { l.r.c.tell(c.gave...) }) // the write can take long
+					l.r.c.stats.call(c, " here", time.Since(c.came))
 					return
 				}
 			}
@@ -439,6 +459,7 @@ func (l *link) replies(sv net.Conn) {
 // answered passes on the server's reply m. It counts as pending or held until
 // it is written, so drain does not close the link before.
 func (l *link) answered(m []byte) {
+	now := time.Now()
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	l.mu.Lock()
@@ -450,6 +471,11 @@ func (l *link) answered(m []byte) {
 	l.mu.Unlock()
 	if c == nil {
 		return
+	}
+	if l.r.c.stats.call(c, " passed", now.Sub(c.sent)) {
+		l.r.c.stats.note("relay added", c.sent.Sub(c.came).Milliseconds())
+		l.r.c.stats.note("B to server", int64(len(c.raw)))
+		l.r.c.stats.note("B from server", int64(len(m)))
 	}
 	l.r.locked(func() { l.r.c.settle(c, m) })
 	if c.held.a != nil {
@@ -471,7 +497,8 @@ func (l *link) pass(m []byte) {
 // attributes of the file: until then it would read what it kept of it. An
 // answer from before the open can still come to it meanwhile.
 func (l *link) hold(c *call, m []byte) {
-	for end := time.Now().Add(holdMax); time.Now().Before(end); {
+	at := time.Now()
+	for end := at.Add(holdMax); time.Now().Before(end); {
 		var d time.Duration
 		l.r.locked(func() { d = l.r.c.waits(c.held) })
 		if d <= 0 {
@@ -479,6 +506,7 @@ func (l *link) hold(c *call, m []byte) {
 		}
 		time.Sleep(min(d, time.Until(end)))
 	}
+	l.r.c.stats.note("held open", time.Since(at).Milliseconds())
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	l.pass(m)
@@ -554,6 +582,7 @@ func (l *link) stop() {
 	l.mu.Unlock()
 	l.r.locked(func() {
 		for _, c := range lost {
+			l.r.c.stats.call(c, " without reply", time.Since(c.came))
 			l.r.c.settle(c, nil)
 		}
 	})

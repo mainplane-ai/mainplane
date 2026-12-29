@@ -123,10 +123,11 @@ type cache struct {
 	told    map[string]state  // what the Mac was told last
 	access  map[string]access // by caller, mask, type, mode, owner, group
 	recent  []string          // the folders the Mac touched last, newest first
+	stats   stats
 }
 
 func newCache() *cache {
-	c := &cache{failed: map[string]time.Time{}, evicted: map[string]time.Time{}, busy: map[string]int{}, told: map[string]state{}}
+	c := &cache{failed: map[string]time.Time{}, evicted: map[string]time.Time{}, busy: map[string]int{}, told: map[string]state{}, stats: stats{m: map[string][]int64{}}}
 	c.union = 1<<aType | 1<<aChange | 1<<aSize | 1<<aReadError | 1<<aHandle | 1<<aFileID | 1<<aMode | 1<<aOwner | 1<<aGroup
 	c.forget()
 	return c
@@ -420,6 +421,9 @@ func (r *cache) better(n need, c *call, names string) (need, bool) {
 		}
 	}
 	if n.kind == 'a' || within(r.failed[n.fh], keepFor) || !n.list && r.misses[n.fh].hops > 3 {
+		if n.kind == 'd' {
+			r.stats.note("gave up, hops", int64(r.misses[n.fh].hops)) // up to 3: a read failed
+		}
 		return need{}, false // a single file: the reply teaches as much
 	}
 	return n, true
