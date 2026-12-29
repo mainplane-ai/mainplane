@@ -140,7 +140,7 @@ func cli(verb string, args []string) {
 	case "providers":
 		c.raw(api.ProvidersPath)
 	case "provider":
-		must(0, c.SetProvider(ctx, args[0], args[1], args[2], "", "", strings.Join(args[3:], "")))
+		must(c.SetProvider(ctx, args[0], api.Account(must(c.Providers(ctx)), args[0]), args[1], args[2], "", "", strings.Join(args[3:], "")))
 	case "key":
 		c.key(args[0], args[1])
 	case "keys":
@@ -337,8 +337,8 @@ func skill(verb string, args []string) {
 	}
 }
 
-// key sets a provider's key, and that of each catalog provider that takes
-// the same key. A provider the harness has keeps its shape, url and session;
+// key sets the key of a provider's first account, and that of each catalog
+// provider that takes the same key. A provider the harness has keeps its shape, url and session;
 // a new one gets the catalog's.
 func (c client) key(name, key string) {
 	if strings.TrimSpace(key) == "" { // sent with the catalog's url, it would make a provider with no key
@@ -350,27 +350,29 @@ func (c client) key(name, key string) {
 	if err != nil {
 		die(err)
 	}
+	account := api.Account(have, name)
 	for _, k := range cat.Keyed(name) {
 		p := cat.Providers[k]
 		if slices.ContainsFunc(have, func(h api.ProviderInfo) bool { return h.Name == k }) {
 			p = catalog.Provider{}
 		}
-		must(0, c.SetProvider(ctx, k, p.Shape, p.URL, "", p.Session, key))
+		account = must(c.SetProvider(ctx, k, account, p.Shape, p.URL, "", p.Session, key))
 	}
 }
 
 // catalogProvider is the shape and url to send for provider name: none for a
-// provider the harness has, which keeps its own, the catalog's for a new one.
-func (c client) catalogProvider(name string) catalog.Provider {
+// provider the harness has, which keeps its own, the catalog's for a new one;
+// and the account to send them for.
+func (c client) catalogProvider(name string) (catalog.Provider, string) {
 	have := must(c.Providers(context.Background()))
 	if slices.ContainsFunc(have, func(h api.ProviderInfo) bool { return h.Name == name }) {
-		return catalog.Provider{}
+		return catalog.Provider{}, api.Account(have, name)
 	}
 	cat, err := catalog.Fetch(context.Background())
 	if err != nil {
 		die(err)
 	}
-	return cat.Providers[name]
+	return cat.Providers[name], api.NewAccount
 }
 
 // signin runs a provider's login on the harness: it prints the prompt, sends
@@ -378,8 +380,8 @@ func (c client) catalogProvider(name string) catalog.Provider {
 // for the end.
 func (c client) signin(name string) {
 	ctx := context.Background()
-	p := c.catalogProvider(name)
-	st, err := c.SignIn(ctx, name, p.Shape, p.URL)
+	p, account := c.catalogProvider(name)
+	st, err := c.SignIn(ctx, name, account, p.Shape, p.URL)
 	if err != nil {
 		die(err)
 	}

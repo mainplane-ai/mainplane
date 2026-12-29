@@ -131,7 +131,7 @@ func TestXAIRefresh(t *testing.T) {
 		t.Fatalf("creds %+v, refresh tokens sent %v", c, *sent)
 	}
 	_, err := xaiToken(context.Background(), dir, "a3")
-	if !errors.As(err, new(configError)) || !strings.Contains(err.Error(), "mainplane signin "+filepath.Base(dir)) {
+	if !errors.As(err, new(configError)) || !strings.Contains(err.Error(), "mainplane signin "+filepath.Base(filepath.Dir(dir))) {
 		t.Fatal(err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,11 +68,11 @@ const adminAgents = `# Admin:
 // the catalog's, in pkg/catalog/build/source.json: install runs before any
 // network is sure.
 var envProviders = map[string]Provider{
-	"anthropic":  {Shape: "anthropic", Key: "$ANTHROPIC_API_KEY"},
-	"openai":     {Shape: "openai", Key: "$OPENAI_API_KEY"},
-	"google":     {Shape: "google", Key: "$GEMINI_API_KEY"},
-	"bedrock":    {Shape: "bedrock", Key: "$AWS_BEARER_TOKEN_BEDROCK", Region: "$AWS_REGION"},
-	"openrouter": {Shape: "openai-chat", Key: "$OPENROUTER_API_KEY", URL: "https://openrouter.ai/api/v1"},
+	"anthropic":  {Shape: "anthropic", Accounts: []Account{{ID: accountID("anthropic"), Key: "$ANTHROPIC_API_KEY"}}},
+	"openai":     {Shape: "openai", Accounts: []Account{{ID: accountID("openai"), Key: "$OPENAI_API_KEY"}}},
+	"google":     {Shape: "google", Accounts: []Account{{ID: accountID("google"), Key: "$GEMINI_API_KEY"}}},
+	"bedrock":    {Shape: "bedrock", Accounts: []Account{{ID: accountID("bedrock"), Key: "$AWS_BEARER_TOKEN_BEDROCK"}}, Region: "$AWS_REGION"},
+	"openrouter": {Shape: "openai-chat", Accounts: []Account{{ID: accountID("openrouter"), Key: "$OPENROUTER_API_KEY"}}, URL: "https://openrouter.ai/api/v1"},
 }
 
 // Default is the config install writes when given none and none is
@@ -79,9 +80,9 @@ var envProviders = map[string]Provider{
 // loopback, and every provider whose key is set in this environment serves.
 // With none set, keys go in the config after install.
 func Default() Config {
-	c := Config{HTTP: "127.0.0.1:8080", Providers: map[string]Provider{}}
+	c := Config{Version: configVersion, HTTP: "127.0.0.1:8080", Providers: map[string]Provider{}}
 	for name, p := range envProviders {
-		if os.ExpandEnv(p.Key) != "" {
+		if os.ExpandEnv(p.Accounts[0].Key) != "" {
 			c.Providers[name] = p
 		}
 	}
@@ -91,9 +92,13 @@ func Default() Config {
 // Expand fills provider values in from this process's environment, which a
 // service will not have, and refuses a provider the harness does not know.
 func (c *Config) Expand() error {
-	c.named()
 	for name, p := range c.Providers {
-		for _, s := range []*string{&p.Key, &p.URL, &p.Region} {
+		p.Accounts = slices.Clone(p.Accounts)
+		values := []*string{&p.URL, &p.Region}
+		for i := range p.Accounts {
+			values = append(values, &p.Accounts[i].Key)
+		}
+		for _, s := range values {
 			if *s != "" && os.ExpandEnv(*s) == "" {
 				return fmt.Errorf("provider %s: %s is empty; set it or put the value in the config. sudo drops the environment, and install asks for root itself", name, *s)
 			}
@@ -116,6 +121,14 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	_, err := os.Stat(Conf)
+	if err == nil { // stopped first: a v0.6 one that runs would write back a config with no keys
+		if err := stop(); err != nil {
+			return err
+		}
+		if err := migrate(Conf); err != nil {
+			return err
+		}
+	}
 	write := !keep || err != nil
 	if !write {
 		if write, err = kept(c); err != nil {

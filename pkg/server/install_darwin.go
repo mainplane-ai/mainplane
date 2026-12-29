@@ -66,6 +66,9 @@ func start() error {
 // rewrite has nothing to bring to this release: only Linux has a unit to change.
 func rewrite() error { return nil }
 
+// stop stops the harness; none installed is fine.
+func stop() error { return bootout() }
+
 func restart() error { return run("launchctl", "kickstart", "-k", "system/"+label) }
 
 // unregister stops the harness and removes its plist; none installed is fine.

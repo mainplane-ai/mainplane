@@ -20,6 +20,7 @@ type Create struct {
 	From         string                     `json:"from,omitempty"`
 	N            int                        `json:"n,omitempty"`
 	Model        string                     `json:"model,omitempty"`
+	Account      string                     `json:"account,omitempty"` // none is the provider's first
 	ContextLimit int                        `json:"context_limit,omitempty"`
 	Workers      []statefile.Worker         `json:"workers,omitempty"`
 	Tools        string                     `json:"tools,omitempty"`
@@ -105,21 +106,46 @@ type AgentCreate struct {
 	Session      string       `json:"session,omitempty"`
 }
 
-// ProviderInfo is a provider as GET /providers shows it: no key. SignInEnds is
-// when a subscription's sign-in ends, where the harness knows it.
+// ProviderInfo is a provider as GET /providers shows it, with its accounts,
+// the first of which a new session gets.
 type ProviderInfo struct {
-	Name         string    `json:"name"`
-	Shape        string    `json:"shape"`
-	URL          string    `json:"url"`
-	ContextLimit int       `json:"context_limit,omitempty"`
-	SignInEnds   time.Time `json:"sign_in_ends,omitzero"`
+	Name         string        `json:"name"`
+	Shape        string        `json:"shape"`
+	URL          string        `json:"url"`
+	ContextLimit int           `json:"context_limit,omitempty"`
+	Accounts     []AccountInfo `json:"accounts"`
 }
+
+// AccountInfo is one account of a provider: no key. Name is the user's, and
+// Label is what the harness knows it by: the email of a sign-in or the end of
+// a key. SignInEnds is when a sign-in ends. Each is empty where not known.
+type AccountInfo struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name,omitempty"`
+	Label      string    `json:"label,omitempty"`
+	SignInEnds time.Time `json:"sign_in_ends,omitzero"`
+}
+
+// NewAccount, where a request takes an account's id, adds an account.
+const NewAccount = "new"
 
 // Listed is a worker as GET /workers shows it: its hello, and why its last
 // connection was refused, when it was.
 type Listed struct {
 	worker.Header
 	Refused string `json:"refused,omitempty"`
+}
+
+// Account is the id of the provider name's first account, or NewAccount when
+// ps does not have the provider: what a client with no choice of account
+// sets a key or a sign-in on.
+func Account(ps []ProviderInfo, name string) string {
+	for _, p := range ps {
+		if p.Name == name {
+			return p.Accounts[0].ID
+		}
+	}
+	return NewAccount
 }
 
 // Live is the agent's live session.

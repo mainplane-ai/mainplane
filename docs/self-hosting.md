@@ -95,6 +95,12 @@ and the settings. Sessions are in `sessions/` in the same directory.
 - An install again keeps the config.
 - `mainplane-server install <config.json>` replaces it.
 
+The first start of v0.7 rewrites a config from v0.6: each provider's key moves
+into `accounts`. The old one stays beside it as `config.json.v0`, with its keys;
+delete it when you are sure to stay. To go back to v0.6, put `config.json.v0`
+back as `config.json`, then run `mainplane-server update v0.6.16`. Keys work
+then, sign-ins must be done again, and accounts added since are lost.
+
 Code: the `Config` type in `pkg/server/server.go`.
 
 ### Backups

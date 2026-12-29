@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -825,7 +826,7 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 	// A provider connected or disconnected shows at once.
-	if a.listed != nil && time.Since(a.listedAt) < modelsAge && slices.Equal(served, a.served) {
+	if a.listed != nil && time.Since(a.listedAt) < modelsAge && reflect.DeepEqual(served, a.served) {
 		return a.listed, nil
 	}
 	if err := a.fetch(ctx); err != nil {
@@ -833,8 +834,9 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 	}
 	out := []Model{}
 	for _, id := range a.cat.Groups[catalog.SelfHosted] {
-		if p := a.cat.Presets[id]; slices.ContainsFunc(served, func(s api.ProviderInfo) bool { return s.Name == p.Provider }) {
-			out = append(out, Model{id, p.Name, a.cat.Providers[p.Provider].Name, statefile.Conf{Model: p.Provider + "/" + p.Model, Tools: p.Tools, ContextLimit: p.ContextLimit, Input: p.Input, Params: p.Params, Preset: id}, p.Settings})
+		p := a.cat.Presets[id]
+		if account := api.Account(served, p.Provider); account != api.NewAccount {
+			out = append(out, Model{id, p.Name, a.cat.Providers[p.Provider].Name, statefile.Conf{Model: p.Provider + "/" + p.Model, Account: account, Tools: p.Tools, ContextLimit: p.ContextLimit, Input: p.Input, Params: p.Params, Preset: id}, p.Settings})
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, modelsWait)
@@ -860,7 +862,7 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 		a.ids[s.Name] = lists[i]
 		for _, id := range lists[i] {
 			model := s.Name + "/" + id
-			out = append(out, Model{model, id, "Custom", statefile.Conf{Model: model, Tools: "default", ContextLimit: cmp.Or(s.ContextLimit, catalog.CustomLimit), Input: []string{}}, nil})
+			out = append(out, Model{model, id, "Custom", statefile.Conf{Model: model, Account: s.Accounts[0].ID, Tools: "default", ContextLimit: cmp.Or(s.ContextLimit, catalog.CustomLimit), Input: []string{}}, nil})
 		}
 	}
 	a.listed, a.listedAt, a.served = out, time.Now(), served

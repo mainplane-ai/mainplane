@@ -40,10 +40,12 @@ server reaches, and a context window.
    ```
 
    or in the server config, where `context_limit` is the context limit of a
-   session on its models (30,000 if unset):
+   session on its models (30,000 if unset) and the account's `id` is any 8 of
+   0-9 and a-f:
 
    ```
-   "providers": {"ollama": {"shape": "openai-chat", "url": "http://gpu-box:11434/v1", "context_limit": 30000}}
+   "providers": {"ollama": {"shape": "openai-chat", "url": "http://gpu-box:11434/v1", "context_limit": 30000,
+     "accounts": [{"id": "5d20b8f3"}]}}
    ```
 
 3. Start a session. In the terminal app, `/model` lists the server's models

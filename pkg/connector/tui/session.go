@@ -596,7 +596,7 @@ func (s *session) open(cf *statefile.Conf, cat *catalog.Catalog) (string, error)
 		}
 		cf = &d
 	}
-	return s.c.Create(ctx, api.Create{Model: cf.Model, Tools: cf.Tools, ContextLimit: cf.ContextLimit, Workers: cf.Workers, Input: cf.Input, Params: cf.Params, Preset: cf.Preset}, via)
+	return s.c.Create(ctx, api.Create{Model: cf.Model, Account: cf.Account, Tools: cf.Tools, ContextLimit: cf.ContextLimit, Workers: cf.Workers, Input: cf.Input, Params: cf.Params, Preset: cf.Preset}, via)
 }
 
 // stop asks the harness to stop. The status line says so until the status

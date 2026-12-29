@@ -36,6 +36,8 @@ export function expires(ends: string) {
   const end = new Date(ends), days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)
   return { text: +end <= Date.now() ? "Expired" : days < 1 ? "Expires today" : days === 1 ? "Expires in 1 day" : `Expires in ${days} days`, soon: days <= 3 }
 }
+// The pages show a provider's first account, the one a key or a sign-in goes to.
+export const ends = (p: ProviderInfo) => p.accounts![0].sign_in_ends
 export const dot = () => h("span", { className: "badge dot danger" })
 
 // Host is a flow that shows the pages in its own frame (the onboarding): from Add Provider on, with its own
@@ -50,7 +52,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
   let infos: ProviderInfo[] = []
   // redraw draws the page in view again, for one that shows the providers, and drawn is what it said of them.
   let redraw: (() => void) | null = null, drawn = ""
-  const said = () => JSON.stringify(infos.map(i => [i, i.sign_in_ends && expires(i.sign_in_ends).text]))
+  const said = () => JSON.stringify(infos.map(i => [i, ends(i) && expires(ends(i)!).text]))
   if (!host) addEventListener("providers", e => {
     infos = (e as CustomEvent<ProviderInfo[]>).detail
     if (!redraw || said() === drawn) return
@@ -87,14 +89,15 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
     }
     return out
   }
+  const first = (id: string) => infos.find(i => i.name === id)?.accounts![0].id ?? "new"
   const kind = (c: Connected) => (c.offer ? (c.offer.sign_in ? "Subscription" : "API key") : "Local server · " + hostOf(c.info.url))
 
   // A login that ends says when, with Sign in again beside it for one of the catalog's.
   const login = (ends: string) => h("small", { className: expires(ends).soon ? "soon" : "" }, expires(ends).text)
   const again = (c: Connected) => (c.offer ? [h("button", { className: "btn sm", type: "button", onclick: e => { e.stopPropagation(); signin(c.offer!, list) } }, "Sign in again")] : [])
-  const entry = (c: Connected) => !c.info.sign_in_ends ? nav(c.name, kind(c), () => detail(c)) :
+  const entry = (c: Connected) => !ends(c.info) ? nav(c.name, kind(c), () => detail(c)) :
     h("div", { className: "form-row nav", onclick: () => detail(c) },
-      h("button", { className: "row-main", type: "button" }, h("b", null, c.name, ...(expires(c.info.sign_in_ends).soon ? [dot()] : [])), login(c.info.sign_in_ends)),
+      h("button", { className: "row-main", type: "button" }, h("b", null, c.name, ...(expires(ends(c.info)!).soon ? [dot()] : [])), login(ends(c.info)!)),
       ...again(c), Object.assign(icon("chevron-right"), { className: "chev" }))
 
   // list is the tab's first page: the connected providers, then Add Provider.
@@ -137,8 +140,12 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       e.preventDefault()
       if (!k.value.trim()) return k.focus()
       go.disabled = true
-      Promise.all(Object.entries(o.keyed).map(([id, p]) => api(path(paths.Provider, id), { method: "PUT", json: { shape: p.shape, url: p.url, session: p.session, key: k.value.trim(), region: region.value.trim() || (bedrock ? "us-east-1" : "") } })))
-        .then(succeed, e => { go.disabled = false; fail(e) })
+      const save = async () => { // one after the other: a new account gets its id at the first, and the group shares it
+        let account = first(o.id)
+        for (const [id, p] of Object.entries(o.keyed))
+          account = (await (await api(path(paths.Provider, id), { method: "PUT", json: { account, shape: p.shape, url: p.url, session: p.session, key: k.value.trim(), region: region.value.trim() || (bedrock ? "us-east-1" : "") } })).json()).account
+      }
+      save().then(succeed, e => { go.disabled = false; fail(e) })
     }
     show("Key for " + o.name, add, [form], go)
     k.focus()
@@ -164,7 +171,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       steps.replaceChildren()
       status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
     }
-    const start = async () => (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } })).json() as Promise<Login>
+    const start = async () => (await api(path(paths.ProviderLogin, id), { json: { account: first(id), shape: p.shape, url: p.url } })).json() as Promise<Login>
     // The harness may end it with no paste (a browser on its own machine), show its link late (after a download) or
     // have a new one (from a second page): watch it the whole time. After a refused paste a new one starts on this page.
     const watch = async () => {
@@ -234,7 +241,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       const n = name.value.trim()
       if (infos.some(i => i.name === n) || offers.some(o => n in o.keyed)) return fail(`The name "${n}" is taken.`)
       go.disabled = true
-      api(path(paths.Provider, n), { method: "PUT", json: { shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
+      api(path(paths.Provider, n), { method: "PUT", json: { account: "new", shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
         .then(load).then(() => (host ? host.done() : detail(connected().find(c => c.name === n)!)), e => { go.disabled = false; fail(e) })
     }
     show("Local Server", add, [form], go)
@@ -252,7 +259,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
     }
     show(c.name, list, [h("div", { className: "form" },
       h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Type")), h("span", { className: "value" }, c.offer ? kind(c) : "Local server")),
-      ...(c.info.sign_in_ends ? [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Login"), login(c.info.sign_in_ends)), ...again(c))] : []),
+      ...(ends(c.info) ? [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Login"), login(ends(c.info)!)), ...again(c))] : []),
       ...(c.offer ? [] : [h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, "Address")), h("span", { className: "value" }, c.info.url.replace(/\/chat\/completions$/, "")))])), models, out])
     redraw = () => { const now = connected().find(x => x.name === c.name); now ? detail(now) : list() }
     const names = c.offer

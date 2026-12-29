@@ -104,7 +104,7 @@ func newRig(t *testing.T) *rig {
 	}
 	h := &harness.Harness{
 		Sessions:  statefile.Sessions{Dir: filepath.Join(dir, "sessions")},
-		Providers: map[string]provider.Provider{"fake": p},
+		Providers: map[string][]harness.Account{"fake": {{ID: "0000000a", Provider: p}}},
 		Workers:   harness.NewPool(func(string) worker.Desired { return worker.Desired{} }, func(string) string { return "" }),
 		Prompt:    func() ([]string, error) { return nil, nil },
 		Agents:    filepath.Join(dir, "agents"),
@@ -337,7 +337,7 @@ func TestSessionKeyRevokes(t *testing.T) {
 
 	// the agent moves on
 	c := conf()
-	c.Model = "fake/m2"
+	c.Model, c.Account = "fake/m2", "0000000a"
 	b, _ := json.Marshal(c)
 	r.want(204, "full", "PUT", "/agents/"+a.ID+"/config?via=test", string(b))
 	r.want(200, k1, "GET", "/skills/message", "") // an edit alone moves nothing
@@ -647,7 +647,7 @@ func TestOrchestrateRoutes(t *testing.T) {
 	}
 	post("more", 1)
 	ok := r.h.Providers
-	r.h.SetProviders(map[string]provider.Provider{"fake": failOn(ok["fake"], "fails here")})
+	r.h.SetProviders(map[string][]harness.Account{"fake": {{ID: "0000000a", Provider: failOn(ok["fake"][0].Provider, "fails here")}}})
 	post("fails here", 2)
 	r.h.SetProviders(ok)
 	got := r.told(a.ID)
@@ -857,7 +857,7 @@ func TestProject(t *testing.T) {
 	}
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"data":[{"id":"own:1b"}]}`)) }))
 	t.Cleanup(local.Close)
-	r.h.SetProviders(map[string]provider.Provider{"fake": r.h.Providers["fake"], "local": provider.OpenAIChat(local.URL+"/v1", "")})
+	r.h.SetProviders(map[string][]harness.Account{"fake": r.h.Providers["fake"], "local": {{ID: "0000000b", Provider: provider.OpenAIChat(local.URL+"/v1", "")}}})
 	if got := r.want(200, "full", "GET", "/models", ""); !strings.Contains(got, `"id":"fake/m1"`) || strings.Contains(got, "gone") || !strings.Contains(got, `"id":"local/own:1b"`) || !strings.Contains(got, `"context_limit":30000`) {
 		t.Fatalf("models: %s", got)
 	}
