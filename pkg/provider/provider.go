@@ -36,20 +36,21 @@ var Shapes = map[string]func(c Config) Provider{
 	"google":      func(c Config) Provider { return Gemini(c.URL, c.Key) },
 	"bedrock":     func(c Config) Provider { return Bedrock(c.URL, c.Region, c.Key) },
 	"chatgpt":     func(c Config) Provider { return ChatGPT(c.URL, c.Dir) },
-	"claude-code": func(c Config) Provider { return ClaudeCode(c.Dir) },
+	"claude-code": func(c Config) Provider { return ClaudeCode(c.Dir, c.Programs) },
 	"xai-oauth":   func(c Config) Provider { return XAIOAuth(c.URL, c.Dir) },
 }
 
 // Config is a provider as the harness config has it. Dir is the harness's
-// own directory for this provider, where a login keeps what it needs.
+// own directory for this provider, where a login keeps what it needs. Programs
+// is its directory for programs it downloads, one copy for all providers.
 type Config struct {
-	Key, URL, Region, Dir string
+	Key, URL, Region, Dir, Programs string
 }
 
 // Logins are the shapes whose user signs in instead of pasting a key. A login
 // shows the user prompts, reads what the user pastes, and returns nil once
 // what the provider needs is in dir.
-var Logins = map[string]func(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error{
+var Logins = map[string]func(ctx context.Context, dir, programs string, show func(Prompt), paste <-chan string) error{
 	"chatgpt":     chatgptLogin,
 	"claude-code": claudeLogin,
 	"xai-oauth":   xaiLogin,

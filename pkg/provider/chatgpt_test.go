@@ -73,7 +73,7 @@ func TestChatGPTLoginInvalidGrant(t *testing.T) {
 	defer auth.Close()
 	tokenURL = auth.URL
 	paste := make(chan string, 1)
-	err := chatgptLogin(context.Background(), t.TempDir(), func(p Prompt) {
+	err := chatgptLogin(context.Background(), t.TempDir(), "", func(p Prompt) {
 		v, _ := neturl.Parse(p.URL)
 		paste <- callback + "?code=c&client_id=x&state=" + v.Query().Get("state")
 	}, paste)

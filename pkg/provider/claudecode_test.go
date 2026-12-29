@@ -133,7 +133,7 @@ func TestClaudeCodeResume(t *testing.T) {
 		dir := t.TempDir()
 		turn, old := filepath.Join(dir, "turns", key), filepath.Join(dir, "projects", "p", "s1.jsonl")
 		for p, b := range map[string]string{
-			filepath.Join(dir, "claude-"+claudeVersion, "claude"): fmt.Sprintf(fakeClaude, stderr),
+			filepath.Join(dir, "programs", "claude-"+claudeVersion, "claude"): fmt.Sprintf(fakeClaude, stderr),
 			turn: `{"session":"s1","uuid":"u1"}`,
 			old:  "",
 		} {
@@ -145,7 +145,7 @@ func TestClaudeCodeResume(t *testing.T) {
 			}
 		}
 		var got strings.Builder
-		_, err := runClaude(context.Background(), dir, body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) }, c.live)
+		_, err := runClaude(context.Background(), dir, filepath.Join(dir, "programs"), body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) }, c.live)
 		_, noTurnFile := os.Stat(turn)
 		_, noTranscript := os.Stat(old)
 		if (err == nil) != replays || (got.String() == "d") != replays || (noTurnFile != nil) != replays || (noTranscript != nil) != replays || pieces != c.pieces {
