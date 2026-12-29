@@ -106,7 +106,7 @@ Here are the steps for setting up Mainplane:
 <details>
 <summary>Which subscriptions work?</summary>
 
-A Claude plan (through Claude Code), a ChatGPT plan (the one Codex uses), and OpenCode Go work through regular usage limits. API keys work too.
+A Claude plan (through Claude Code), a ChatGPT plan (the one Codex uses), and OpenCode Go work through regular usage limits. The Claude plan runs through the unmodified Claude Code program with your own login, for your own use ([details](docs/providers.md#claude-subscription)). API keys work too.
 </details>
 
 <details>

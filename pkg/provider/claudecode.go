@@ -32,13 +32,14 @@ import (
 )
 
 // The claude-code shape runs the user's Claude subscription through the
-// unmodified claude binary, the one way Anthropic allows: one claude -p per
-// step, which makes one request with its own login. The harness keeps the
-// loop. The context goes in as stream-json frames, the tools as an MCP server
-// that runs nothing, and a PreToolUse hook stops claude at the first tool
-// call, so the call comes back to the harness unrun. The harness never uses
-// the login: claude keeps it in the provider's dir, its CLAUDE_CONFIG_DIR, and
-// claudeEnds reads there only when it ends.
+// unmodified claude binary, with the user's own login (docs/providers.md,
+// Claude subscription): one claude -p per step, which makes one request with
+// its own login. The harness keeps the loop. The context goes in as
+// stream-json frames, the tools as an MCP server that runs nothing, and a
+// PreToolUse hook stops claude at the first tool call, so the call comes back
+// to the harness unrun. The harness never uses the login: claude keeps it in
+// the provider's dir, its CLAUDE_CONFIG_DIR, and claudeEnds reads there only
+// when it ends.
 //
 // The request hash covers what the harness hands claude (model, effort,
 // system prompt, tools, frames), not the wire bytes: claude adds its own

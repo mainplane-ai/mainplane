@@ -56,8 +56,14 @@ key the same way: `meta`, `xai`, `deepseek`, `moonshot`, `zai`, `minimax`,
 It is recommended to turn off extra usage on the Claude account, so a step the
 plan does not cover fails instead of billing.
 
-The server runs a pinned Claude Code release with your login. Use it only on a
-server you host for yourself.
+Your server runs the unmodified Claude Code program, and you sign in with your
+own account. Mainplane runs `claude -p` with a custom system prompt and tools.
+Anthropic says `claude -p` and third-party app usage
+[draw from your subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan).
+
+Use it only for your own work on your own server.
+[Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) decide
+what a plan covers, and they can change.
 
 Code: `pkg/provider/claudecode.go`.
 
