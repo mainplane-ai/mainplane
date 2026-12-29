@@ -355,7 +355,7 @@ type link struct {
 
 	mu      sync.Mutex
 	pending map[uint32]*call
-	held    int  // replies that wait, not in pending
+	held    int  // replies that are here and not passed on yet
 	ended   bool // nothing more goes to the server
 }
 
@@ -436,27 +436,35 @@ func (l *link) replies(sv net.Conn) {
 	}
 }
 
-// answered passes on the server's reply m. Its call is pending until wmu is
-// held, so drain does not close the link between the two.
+// answered passes on the server's reply m. It counts as pending or held until
+// it is written, so drain does not close the link before.
 func (l *link) answered(m []byte) {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	l.mu.Lock()
 	c := l.pending[be.Uint32(m)]
 	delete(l.pending, be.Uint32(m))
+	if c != nil {
+		l.held++
+	}
 	l.mu.Unlock()
 	if c == nil {
 		return
 	}
 	l.r.locked(func() { l.r.c.settle(c, m) })
-	if c.held.a == nil {
-		_ = writeMsg(l.cl, m)
+	if c.held.a != nil {
+		go l.r.safe(func() { l.hold(c, m) })
 		return
 	}
+	l.pass(m)
+}
+
+// pass writes a reply that was held. The caller has wmu.
+func (l *link) pass(m []byte) {
+	_ = writeMsg(l.cl, m) // if the link ended the Mac asks again on the next
 	l.mu.Lock()
-	l.held++
+	l.held--
 	l.mu.Unlock()
-	go l.r.safe(func() { l.hold(c, m) })
 }
 
 // hold passes on m, the reply to the open c, once the Mac has no older
@@ -469,14 +477,11 @@ func (l *link) hold(c *call, m []byte) {
 		if d <= 0 {
 			break
 		}
-		time.Sleep(d)
+		time.Sleep(min(d, time.Until(end)))
 	}
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
-	_ = writeMsg(l.cl, m) // if the link ended the Mac opens again on the next
-	l.mu.Lock()
-	l.held--
-	l.mu.Unlock()
+	l.pass(m)
 }
 
 func (l *link) forward(c *call) {

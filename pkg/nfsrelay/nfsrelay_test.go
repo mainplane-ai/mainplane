@@ -660,8 +660,9 @@ func TestFreeSpace(t *testing.T) {
 func attrsOf(change, size uint64) *attrs { return parseAttrs(&rd{b: file(1, change, size, "fh-a")}) }
 
 // opening is a Mac that opens fh-a through r, whose server says it has change
-// and size 9. The replies the Mac gets come on got.
-func opening(t *testing.T, create uint32) (r *Relay, mac net.Conn, got chan uint32) {
+// and size 9. The replies the Mac gets come on got. The server calls came
+// before it answers.
+func opening(t *testing.T, create uint32, came func(*Relay)) (r *Relay, mac net.Conn, got chan uint32) {
 	t.Helper()
 	b := p32(append(p32(putfh("d"), opOpen), make([]byte, 20)...), 0) // seqid, access, deny, client, owner
 	if b = p32(b, create); create != 0 {
@@ -678,6 +679,9 @@ func opening(t *testing.T, create uint32) (r *Relay, mac net.Conn, got chan uint
 		a, b := net.Pipe()
 		go func() {
 			for m, err := readMsg(b); err == nil; m, err = readMsg(b) {
+				if came != nil {
+					came(r)
+				}
 				_ = writeMsg(b, append(p32(nil, be.Uint32(m)), replyOf(3, reply)[4:]...))
 			}
 		}()
@@ -693,7 +697,20 @@ func opening(t *testing.T, create uint32) (r *Relay, mac net.Conn, got chan uint
 		}
 	}()
 	time.AfterFunc(20*time.Millisecond, func() { _ = writeMsg(mac, open.raw) })
+	t.Cleanup(func() { _ = mac.Close(); r.Close() })
 	return r, mac, got
+}
+
+// next is the number of the next reply, or 0 if the connection ended.
+func next(t *testing.T, got chan uint32) int {
+	t.Helper()
+	select {
+	case xid := <-got:
+		return int(xid)
+	case <-time.After(2 * holdMax):
+		t.Fatal("no reply")
+		return 0
+	}
 }
 
 // The reply to an open waits while the Mac has another state of the file, and
@@ -719,7 +736,7 @@ func TestOpenWaits(t *testing.T) {
 		t.Run(x.what, func(t *testing.T) {
 			t.Parallel()
 			start := time.Now()
-			r, mac, got := opening(t, x.create)
+			r, mac, got := opening(t, x.create, nil)
 			tell := func() { r.locked(func() { r.c.told["fh-a"] = state{"fh-a", x.told, time.Now().Add(-x.age)} }) }
 			if x.told != nil {
 				tell()
@@ -731,9 +748,9 @@ func TestOpenWaits(t *testing.T) {
 				other := bytes.Clone(getattr("fh-b").raw)
 				be.PutUint32(other, 8)
 				time.AfterFunc(100*time.Millisecond, func() { _ = writeMsg(mac, other) })
-				check(t, "first reply", int(<-got), 8)
+				check(t, "first reply", next(t, got), 8)
 			}
-			check(t, "the open's reply", int(<-got), 7)
+			check(t, "the open's reply", next(t, got), 7)
 			if d := time.Since(start); d < x.want || d > x.want+400*time.Millisecond {
 				t.Errorf("after %v, want %v", d, x.want)
 			}
@@ -746,19 +763,49 @@ func TestOpenWaits(t *testing.T) {
 // Mac's connection ends goes with it.
 func TestOpenWaitsAtTheEnd(t *testing.T) {
 	for _, cut := range []bool{false, true} {
-		r, mac, got := opening(t, 0)
+		r, mac, got := opening(t, 0, nil)
 		r.locked(func() { r.c.tell(state{fh: "fh-a", a: attrsOf(8, 8)}) })
 		time.Sleep(200 * time.Millisecond)
 		if cut {
 			_ = mac.Close()
 		}
 		r.Close()
-		if _, ok := <-got; ok == cut {
-			t.Errorf("cut %v: reply %v", cut, ok)
+		if x := next(t, got); (x == 0) != cut {
+			t.Errorf("cut %v: reply %d", cut, x)
 		}
 		if n := r.conns.Load(); n != 0 {
 			t.Errorf("%d connections left", n)
 		}
+	}
+}
+
+// Nor is one lost when the relay ends just as it comes.
+func TestOpenAnsweredAtTheEnd(t *testing.T) {
+	r, _, got := opening(t, 0, func(r *Relay) {
+		r.mu.Lock() // answered stops at settle
+		go r.Close()
+		time.AfterFunc(200*time.Millisecond, r.mu.Unlock)
+	})
+	r.locked(func() { r.c.tell(state{fh: "fh-a", a: attrsOf(8, 8)}) })
+	check(t, "the open's reply", next(t, got), 7)
+}
+
+// A reply waits for holdMax at most, also if the Mac is told the old state again and again.
+func TestOpenWaitEnds(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	r, _, got := opening(t, 0, nil)
+	stop := time.Now().Add(2 * holdMax)
+	// The third look at the clock is just before the end.
+	r.locked(func() { r.c.told["fh-a"] = state{"fh-a", attrsOf(8, 8), time.Now().Add(-350 * time.Millisecond)} })
+	go func() {
+		for time.Sleep(100 * time.Millisecond); time.Now().Before(stop); time.Sleep(50 * time.Millisecond) {
+			r.locked(func() { r.c.tell(state{fh: "fh-a", a: attrsOf(8, 8)}) })
+		}
+	}()
+	check(t, "the open's reply", next(t, got), 7)
+	if d := time.Since(start); d < holdMax || d > holdMax+400*time.Millisecond {
+		t.Errorf("after %v, want %v", d, holdMax)
 	}
 }
 
