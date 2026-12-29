@@ -1,6 +1,7 @@
 package nfsrelay
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"math/bits"
@@ -108,6 +109,7 @@ func parseAttrs(r *rd) *attrs {
 		}
 		a.at[i] = [2]uint16{uint16(start), uint16(len(a.b) - len(v.b))}
 	}
+	a.b = bytes.Clone(a.b) // not the whole reply it is in
 	return a
 }
 

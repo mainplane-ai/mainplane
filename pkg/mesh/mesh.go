@@ -182,7 +182,7 @@ func Up(dir, harness, url, secret, name string) (*Mesh, error) {
 	w.PreFilterPacketInboundFromWireGuard = clamped(w.PreFilterPacketInboundFromWireGuard)
 	w.PostFilterPacketOutboundToWireGuard = clamped(w.PostFilterPacketOutboundToWireGuard)
 	catching := &catching{}
-	w.PreFilterPacketOutboundToWireGuardNetstackIntercept = catching.outbound
+	catching.hook(w)
 	w.Start()
 	lb, err := ipnlocal.NewLocalBackend(logf, logid.PublicID{}, sys, controlclient.LocalBackendStartKeyOSNeutral)
 	if err != nil {
@@ -381,13 +381,6 @@ func (r *osRouter) Set(c *router.Config) error {
 	}
 	r.addr = a
 	return nil
-}
-
-// address is this node's on the TUN, zero while it has none.
-func (r *osRouter) address() netip.Addr {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.addr.Addr()
 }
 
 // Close takes the address, route and rule away and ends the rule watch. The
