@@ -723,26 +723,25 @@ const all = (t: Tokens) => (t.input ?? 0) + (t.output ?? 0) + (t.cache_read ?? 0
 const tokens = (t: Tokens) => compact.format(all(t)) + " tokens"
 const split = (t: Tokens) => ([["Input", t.input], ["Output", t.output], ["Cache read", t.cache_read], ["Cache write", t.cache_write]] as const).map(([k, n]) => k + " " + compact.format(n ?? 0)).join(" · ")
 
-// usageView is the total large, then the agents and the models that make it up, as a phone's battery usage.
+// usageView is the total large, the plan's when nothing is billed, then the agents and the models that make it up, as a phone's battery usage.
 // A subscription's use with no estimate and a model with no price show so in place of a cost.
 function usageView(u: Usage): HTMLElement[] {
   if (!all(u.tokens)) return [h("div", { className: "empty" }, h("h3", null, "No usage yet"), h("p", null, "What this project's agents use shows here."))]
-  const about = (n: number) => (n < 0.01 ? "" : "about ") + money(n)
+  const about = (n: number) => (n < 0.01 ? "" : "~") + money(n)
   const atList = (s: { list: number }) => money(s.list) + " at API list price"
   const bill = (s: Spend) => {
-    const parts = [s.billing === "tokens" && h("span", null, money(s.cost)), s.plan > 0 && h("span", { title: atList(s) }, about(s.plan) + " of plan")].filter(x => x !== false)
+    const parts = [s.billing === "tokens" && (s.cost > 0 || !s.plan) && h("span", null, money(s.cost)), s.plan > 0 && h("span", { title: atList(s) }, about(s.plan) + " plan usage")].filter(x => x !== false)
     return parts.length ? parts : [s.billing === "subscription" ? "Subscription" : "No price"]
   }
   const line = (s: Spend, sub: string) => h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, s.name), h("small", { title: split(s.tokens) }, sub)), h("span", { className: "amount" }, ...bill(s)))
-  const has = (b: string) => u.models.some(m => m.billing === b && !m.plan)
   const since = u.since ? new Date(u.since) : null
   const day = since?.toLocaleDateString(undefined, { month: "short", day: "numeric", year: since.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })
-  const notes = [has("tokens") && "Estimated at today's list prices.", u.plan > 0 && "Plan amounts are estimates: the share of your plan's fee this use takes up, from published limits. You are not billed for them.", has("subscription") && (u.plan > 0 ? "Models marked Subscription have no estimate and are not counted." : "Use on a subscription is part of its plan's price."), has("none") && "Models with no list price, such as local ones, are not counted."]
+  const total = u.plan > 0 && !u.cost ? [h("b", { title: atList(u) }, about(u.plan)), h("small", null, "plan usage")]
+    : [h("b", null, money(u.cost)), ...(u.plan > 0 ? [h("small", { title: atList(u) }, about(u.plan) + " plan usage")] : [])]
   return [
-    h("div", { className: "usage-total" }, h("b", null, money(u.cost)), ...(u.plan > 0 ? [h("small", { title: atList(u) }, "Plans: " + about(u.plan))] : []), h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
+    h("div", { className: "usage-total" }, ...total, h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
     ...section("Agents", ...u.agents.filter(a => all(a.tokens)).map(a => line(a, tokens(a.tokens)))),
-    ...section("Models", ...u.models.map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
-    h("p", { className: "note" }, notes.filter(Boolean).join(" ")),
+    ...section("Models", ...u.models.filter(m => all(m.tokens)).map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
   ]
 }
 

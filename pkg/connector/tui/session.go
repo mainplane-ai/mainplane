@@ -218,10 +218,10 @@ func (s *session) askHome(a *App) {
 }
 
 // The widths of the status line from which it shows the commands key, and
-// the words of the cache mark and of a plan's cost.
+// the words of the cache mark and of a plan's cost beside a whole model id.
 const (
 	hintFrom  = 60
-	cacheFrom = 90
+	cacheFrom = 96
 )
 
 // metaLine is the right of the status line, w wide: the cache mark, the
@@ -249,7 +249,7 @@ func (s *session) metaLine(a *App, w int) []Glyph {
 		}
 		if c := s.cost(); c != "" {
 			if w <= cacheFrom {
-				c = strings.Replace(c, "about ", "~", 1)
+				c = strings.TrimSuffix(c, " usage")
 			}
 			parts = append(parts, run(c, muted))
 		}
@@ -292,9 +292,9 @@ func (s *session) cost() string {
 	if p.PlanCost.Rates != (catalog.Rates{}) && p.Cost.Rates == (catalog.Rates{}) {
 		c := p.PlanCost.Of(s.info.Usage, s.info.Long)
 		if c > 0 && c < 0.01 {
-			return "<$0.01 of plan"
+			return "<$0.01 plan usage"
 		}
-		return fmt.Sprintf("about $%.2f of plan", c)
+		return fmt.Sprintf("~$%.2f plan usage", c)
 	}
 	return fmt.Sprintf("$%.2f", p.Cost.Of(s.info.Usage, s.info.Long))
 }
