@@ -110,7 +110,7 @@ func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan strin
 		err := xaiPost(ctx, "/oauth2/token", neturl.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "client_id": {xaiClient}, "device_code": {d.DeviceCode}}, &t)
 		switch code := oauthCode(err); {
 		case err == nil && !slices.Contains(strings.Fields(t.Scope), "api:access"):
-			return fmt.Errorf("xai-oauth: signed in, but xAI did not grant api:access (scope %q): this plan may not include API use", t.Scope)
+			return LoginError("X did not give access to its API (api:access). Sign in with the X or Grok account that has the plan.")
 		case err == nil:
 			refreshMu.Lock() // a step may be refreshing the old sign-in
 			defer refreshMu.Unlock()

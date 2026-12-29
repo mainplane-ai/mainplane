@@ -898,7 +898,6 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 	for {
 		select {
 		case text := <-paste:
-			text = strings.TrimSpace(text)
 			if !strings.HasPrefix(text, "http") {
 				if _, err := io.WriteString(stdin, text+"\n"); err != nil {
 					return err
@@ -909,10 +908,14 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 				return err
 			}
 		case err := <-done:
-			if err != nil {
-				return fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
+			if err == nil {
+				return nil
 			}
-			return nil
+			err = fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
+			if strings.Contains(out.String(), "status code 400") { // a code that is wrong, used or too old
+				err = fmt.Errorf("%w %w", LoginError("Claude did not accept that code. Sign in again and paste the new code."), err)
+			}
+			return err
 		}
 	}
 }
