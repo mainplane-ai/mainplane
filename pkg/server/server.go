@@ -575,7 +575,7 @@ func noContent(do func(*http.Request) error) http.HandlerFunc {
 // session on it fails at its next step. A sign-in's dir, where its tokens
 // are, goes with it: Disconnect signs out.
 func removeAccount(path, name, id string, serve func(map[string][]harness.Account)) error {
-	return edit(path, serve, func(c *Config) error {
+	err := edit(path, serve, func(c *Config) error {
 		p, ok := c.Providers[name]
 		if !ok || name != filepath.Base(name) || !filepath.IsLocal(name) {
 			return fmt.Errorf("no provider %q", name)
@@ -590,8 +590,12 @@ func removeAccount(path, name, id string, serve func(map[string][]harness.Accoun
 			delete(c.Providers, name)
 			id = ""
 		}
-		return os.RemoveAll(accountDir(filepath.Dir(path), name, id))
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(accountDir(filepath.Dir(path), name, id))
 }
 
 // orderAccounts puts the accounts of the provider name in the order of ids,

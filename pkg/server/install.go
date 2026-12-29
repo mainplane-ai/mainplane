@@ -121,7 +121,8 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	_, err := os.Stat(Conf)
-	if err == nil { // stopped first: a v0.6 one that runs would write back a config with no keys
+	// stopped first: a v0.6 one that runs would write back a config with no keys
+	if _, old := Load(Conf); err == nil && old != nil {
 		if err := stop(); err != nil {
 			return err
 		}

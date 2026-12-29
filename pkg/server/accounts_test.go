@@ -92,7 +92,13 @@ func TestAccounts(t *testing.T) {
 	check("", orderAccounts(path, "openai", []string{b, b}, serve), "the body names")
 	// b's key was for the url before
 	set(change{Provider: Provider{URL: "http://new"}, Account: a, Key: "c"}, "[][c]")
+	dir := accountDir(filepath.Dir(path), "openai", "")
+	put(t, filepath.Join(dir, a, "login"), "")
+	put(t, filepath.Join(dir, b, "login"), "")
 	check("", removeAccount(path, "openai", b, serve), "[c]")
+	if left, err := os.ReadDir(dir); len(left) != 1 || left[0].Name() != a {
+		t.Fatal(left, err)
+	}
 }
 
 type trip func(*http.Request) (*http.Response, error)
