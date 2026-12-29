@@ -186,6 +186,7 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 		Text:  "Visit this URL in a browser and log in to ChatGPT. Then paste the address it sends you to.",
 		URL:   issuer + "/api/accounts/authorize?" + q.Encode(),
 		Paste: true,
+		Check: func(text string) (string, string) { return chatgptPasted(text, state) },
 	})
 	var pasted string
 	select {
@@ -199,10 +200,7 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 	}
 	r := u.Query()
 	if e := r.Get("error"); e != "" {
-		return fmt.Errorf("chatgpt: %s: %s", e, r.Get("error_description"))
-	}
-	if r.Get("state") != state || r.Get("code") == "" {
-		return errors.New("chatgpt: the pasted address is not this login's callback: start again")
+		return &loginError{"ChatGPT ended the sign-in before it was complete. Sign in again and allow the access.", fmt.Errorf("chatgpt: %s: %s", e, r.Get("error_description"))}
 	}
 	id := r.Get("client_id")
 	switch {
@@ -215,26 +213,40 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 	}
 	t, err := postToken(ctx, neturl.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {r.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {callback}, "resource": {resource}})
 	if e := (*httpError)(nil); errors.As(err, &e) && e.code == http.StatusBadRequest && bytes.Contains(e.body, []byte("invalid_grant")) {
-		return errors.New("ChatGPT refused the sign-in: Free ChatGPT plans are not supported (invalid_grant)")
+		return &loginError{"ChatGPT refused the sign-in. Free ChatGPT plans are not supported. With a paid plan, sign in again.", err}
 	}
 	if err != nil {
 		return err
 	}
 	if !slices.Contains(strings.Fields(t.Scope), planScope) {
-		return errors.New("chatgpt: signed in, but the plan usage permission was not granted: log in again and allow it")
+		return &loginError{"ChatGPT did not give access to your plan. Sign in again and allow it.", fmt.Errorf("chatgpt: scope %q", t.Scope)}
 	}
 	claims, err := idClaims(t.IDToken, id, nonce)
 	if err != nil {
 		return err
 	}
 	if c.Subject != "" && claims.Sub != c.Subject {
-		return errors.New("chatgpt: signed in as another account than this provider's")
+		return &loginError{"That is another ChatGPT account. Sign in with the account you used before, or disconnect ChatGPT first.", errors.New("chatgpt: another subject")}
 	}
 	c.Email, c.Subject, c.ClientID, c.IDToken = claims.Email, claims.Sub, id, t.IDToken
 	c.AccessToken, c.RefreshToken, c.Scope, c.Expires = t.AccessToken, t.RefreshToken, t.Scope, time.Now().Add(time.Duration(t.ExpiresIn)*time.Second)
 	refreshMu.Lock()
 	defer refreshMu.Unlock()
 	return saveCreds(dir, c)
+}
+
+// chatgptPasted is the callback's address with the query of the pasted one,
+// which a browser may show without its http://.
+func chatgptPasted(text, state string) (paste, says string) {
+	_, query, _ := strings.Cut(strings.Join(strings.Fields(text), ""), "?")
+	r, err := neturl.ParseQuery(query)
+	if err != nil || r.Get("code") == "" && r.Get("error") == "" {
+		return "", "That is not the whole address. Copy all of it from the address bar and paste it again."
+	}
+	if r.Get("state") != state {
+		return "", "That address is from an earlier sign-in. Open ChatGPT again and paste the new address."
+	}
+	return callback + "?" + query, ""
 }
 
 // hostCreds is the login's record so far, with a host id. The docs: persist

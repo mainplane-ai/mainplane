@@ -497,13 +497,18 @@ func (c *Client) SignIn(ctx context.Context, name, shape, u string) (provider.Lo
 	return st, err
 }
 
-// SignInPaste hands the login what its prompt asked the user to paste.
+// SignInPaste hands the login what its prompt asked the user to paste. A paste
+// it does not take is an error in words for the user.
 func (c *Client) SignInPaste(ctx context.Context, name, text string) error {
 	b, err := json.Marshal(map[string]string{"code": text})
 	if err != nil {
 		return err
 	}
-	return c.Call(ctx, "POST", api.Path(api.ProviderLoginCodePath, name), "application/json", bytes.NewReader(b), nil)
+	err = c.Call(ctx, "POST", api.Path(api.ProviderLoginCodePath, name), "application/json", bytes.NewReader(b), nil)
+	if se := (*StatusError)(nil); errors.As(err, &se) && se.Code/100 == 4 {
+		return errors.New(se.Text)
+	}
+	return err
 }
 
 // SignInWait waits for the login to end, and is an error unless it signed in.

@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -853,7 +854,7 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error {
 	bin, err := installClaude(ctx, dir)
 	if err != nil {
-		return err
+		return &loginError{"The server could not download Claude's sign-in program. Check the server's internet connection and free disk space, then try again.", err}
 	}
 	script, body := filepath.Join(dir, "browser.sh"), "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.url\"\n"
 	if runtime.GOOS == "windows" {
@@ -894,11 +895,13 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 		return err
 	}
 	manual, _, _ := strings.Cut(strings.SplitAfterN(out.String(), visit, 2)[1], "\n")
-	show(Prompt{Text: "Visit this URL in a browser and sign in to Claude. Then copy the code it shows and paste it here.", URL: strings.TrimSpace(manual), Paste: true})
+	show(Prompt{
+		Text: "Visit this URL in a browser and sign in to Claude. Then copy the code it shows and paste it here.", URL: strings.TrimSpace(manual), Paste: true,
+		Check: func(text string) (string, string) { return claudePasted(text, u.Query().Get("state"), cb.Host) },
+	})
 	for {
 		select {
 		case text := <-paste:
-			text = strings.TrimSpace(text)
 			if !strings.HasPrefix(text, "http") {
 				if _, err := io.WriteString(stdin, text+"\n"); err != nil {
 					return err
@@ -910,11 +913,54 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 			}
 		case err := <-done:
 			if err != nil {
-				return fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
+				return claudeRefused(fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes()))
 			}
 			return nil
 		}
 	}
+}
+
+var (
+	claudeShown  = regexp.MustCompile(`(\S+)\s*#\s*(\S+)`)
+	claudeStatus = regexp.MustCompile(`status code (\d+)`)
+	claudeNet    = regexp.MustCompile(`ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOST|ENET|timeout|socket hang up|certificate`)
+)
+
+// claudePasted is the code#state in text, which may hold more of the page
+// around it, or be the page's address. claude sends a code with its own
+// verifier and never looks at the state, so a code of an earlier sign-in would
+// be refused, with no word of why, and claude would end.
+func claudePasted(text, state, callback string) (paste, says string) {
+	if u, err := neturl.Parse(strings.TrimSpace(text)); err == nil && u.Query().Get("code") != "" {
+		if u.Host == callback {
+			return u.String(), ""
+		}
+		text = u.Query().Get("code") + "#" + u.Query().Get("state")
+	}
+	m := claudeShown.FindStringSubmatch(text)
+	if m == nil {
+		return "", "That is not the whole code. Copy all of the code Claude shows and paste it again."
+	}
+	if !strings.HasPrefix(state, m[2]) { // a state cut short is still this one
+		return "", "That code is from an earlier sign-in. Open Claude again and paste the new code."
+	}
+	return m[1] + "#" + state, ""
+}
+
+// claudeRefused gives claude's end after a paste its words: its output has
+// only the token endpoint's status, a 400 for a code that is wrong, used or
+// too old, or the network's error.
+func claudeRefused(err error) error {
+	m := claudeStatus.FindStringSubmatch(err.Error())
+	switch {
+	case m != nil && (m[1] == "429" || m[1] >= "500"):
+		return &loginError{sayService, err}
+	case m != nil && (m[1] == "400" || m[1] == "401"):
+		return &loginError{"Claude did not accept that code. Sign in again and paste the new code.", err}
+	case claudeNet.MatchString(err.Error()):
+		return &loginError{sayNetwork, err}
+	}
+	return err
 }
 
 // claudeEnds is when the login in dir ends, by the file claude keeps it in:

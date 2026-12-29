@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,8 +25,12 @@ const (
 	promptTime = 30 * time.Second
 )
 
-// logins runs provider logins, one at a time per provider name: a new start
-// ends the one before. On success the provider joins the config at path,
+// errLate is the cause of a login ended after loginTime.
+var errLate = errors.New("the sign-in was open too long")
+
+// logins runs provider logins, one at a time per provider name: a start while
+// one is pending joins it, so the code of a page that was reloaded, or is open
+// twice, is still the one the login waits for. On success the provider joins the config at path,
 // with its shape and no key, and is served at once.
 type logins struct {
 	ctx   context.Context
@@ -34,6 +41,9 @@ type logins struct {
 }
 
 type login struct {
+	shape  string
+	url    string
+	late   *time.Timer
 	mu     sync.Mutex
 	st     provider.LoginState
 	shown  chan struct{} // closed at the first prompt or the end
@@ -80,9 +90,15 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ls.ctx, loginTime)
-	l := &login{st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
 	ls.mu.Lock()
+	if old := ls.m[name]; old != nil && old.shape == in.Shape && old.url == in.URL && old.view().State == "pending" && old.late.Reset(loginTime) {
+		ls.mu.Unlock()
+		old.reply(w)
+		return
+	}
+	ctx, end := context.WithCancelCause(ls.ctx)
+	cancel := func() { end(nil) }
+	l := &login{shape: in.Shape, url: in.URL, late: time.AfterFunc(loginTime, func() { end(errLate) }), st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
 	if old := ls.m[name]; old != nil {
 		old.cancel()
 	}
@@ -92,6 +108,7 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 	shown := func() { once.Do(func() { close(l.shown) }) }
 	go func() {
 		defer cancel()
+		defer l.late.Stop()
 		err := run(ctx, dir, func(p provider.Prompt) {
 			l.mu.Lock()
 			l.st.Prompt = p
@@ -101,15 +118,39 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			err = saveProvider(ls.path, name, Provider{Shape: in.Shape, URL: in.URL}, ls.serve)
 		}
+		says := ""
+		if err != nil {
+			says = provider.LoginSays(err)
+			late := errors.Is(context.Cause(ctx), errLate)
+			if late {
+				err, says = errLate, "The sign-in was open for too long and ended. Try again."
+			}
+			if late || ctx.Err() == nil { // else a Disconnect or the server's stop ended it
+				log.Printf("server: provider %s: sign-in: %s", name, loggable(err))
+			}
+		}
 		l.mu.Lock()
 		l.st.State = "done"
 		if err != nil {
-			l.st.State, l.st.Error = "failed", err.Error()
+			l.st.State, l.st.Error = "failed", says
 		}
 		l.mu.Unlock()
 		close(l.done)
 		shown()
 	}()
+	l.reply(w)
+}
+
+// urlQuery is what follows the ? of a URL: a login's codes and state.
+var urlQuery = regexp.MustCompile(`(https?://[^\s?"]+)\?[^\s"]*`)
+
+// loggable is a login's error on one line and without its secrets.
+func loggable(err error) string {
+	return urlQuery.ReplaceAllString(strings.Join(strings.Fields(err.Error()), " "), "$1?...")
+}
+
+// reply is the login's first prompt, or its end.
+func (l *login) reply(w http.ResponseWriter) {
 	select {
 	case <-l.shown:
 	case <-time.After(promptTime):
@@ -144,13 +185,25 @@ func (ls *logins) paste(w http.ResponseWriter, r *http.Request) {
 	if l == nil {
 		return
 	}
+	if check := l.view().Check; check != nil {
+		text, says := check(in.Code)
+		if says != "" {
+			http.Error(w, says, http.StatusBadRequest)
+			return
+		}
+		in.Code = text
+	}
 	select {
 	case l.paste <- in.Code:
 		w.WriteHeader(http.StatusNoContent)
 	case <-l.done:
-		fail(w, fmt.Errorf("the login has ended: %+v", l.view()))
+		if says := l.view().Error; says != "" {
+			http.Error(w, says, http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent) // signed in, as from another page
 	case <-time.After(promptTime):
-		fail(w, fmt.Errorf("the login takes no paste now: %+v", l.view()))
+		http.Error(w, "The sign-in is still busy with the code before. Wait a moment, then try again.", http.StatusBadRequest)
 	}
 }
 
@@ -166,7 +219,7 @@ func (ls *logins) find(w http.ResponseWriter, r *http.Request) *login {
 	defer ls.mu.Unlock()
 	l := ls.m[r.PathValue("name")]
 	if l == nil {
-		http.Error(w, "no login started for this provider", http.StatusNotFound)
+		http.Error(w, "This sign-in has ended. Sign in again.", http.StatusNotFound)
 	}
 	return l
 }

@@ -110,7 +110,7 @@ func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan strin
 		err := xaiPost(ctx, "/oauth2/token", neturl.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "client_id": {xaiClient}, "device_code": {d.DeviceCode}}, &t)
 		switch code := oauthCode(err); {
 		case err == nil && !slices.Contains(strings.Fields(t.Scope), "api:access"):
-			return fmt.Errorf("xai-oauth: signed in, but xAI did not grant api:access (scope %q): this plan may not include API use", t.Scope)
+			return &loginError{"X did not give access to your plan. Sign in with the X or Grok account that has the plan.", fmt.Errorf("xai-oauth: no api:access in scope %q", t.Scope)}
 		case err == nil:
 			refreshMu.Lock() // a step may be refreshing the old sign-in
 			defer refreshMu.Unlock()
@@ -118,11 +118,13 @@ func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan strin
 		case code == "slow_down":
 			wait += xaiSlow
 		case code == "expired_token" || code == "authorization_pending" && time.Now().After(end):
-			return errors.New("xai-oauth: the code expired before it was confirmed: sign in again")
+			return &loginError{"The code expired before it was confirmed. Sign in again.", err}
 		case code == "access_denied" || code == "authorization_denied":
-			return errors.New("xai-oauth: the sign-in was denied")
+			return &loginError{"The sign-in was denied on X. Sign in again and allow the access.", err}
+		case code == "invalid_grant": // "Access denied" for an account xAI does not serve
+			return &loginError{"X refused this account. Sign in with the X or Grok account that has the plan.", err}
 		case code != "authorization_pending":
-			return err // xAI's own words, as invalid_grant "Access denied" for an account it does not serve
+			return err
 		}
 	}
 }

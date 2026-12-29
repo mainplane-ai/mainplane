@@ -62,6 +62,39 @@ type Prompt struct {
 	URL   string `json:"url"`
 	Code  string `json:"code,omitempty"`
 	Paste bool   `json:"paste,omitempty"`
+	// Check makes of a paste what the login takes, or says to the person
+	// what is wrong with it, and the login still waits for a right one.
+	Check func(text string) (paste, says string) `json:"-"`
+}
+
+// loginError is a login's failure: say is for the person, err for the log.
+type loginError struct {
+	say string
+	err error
+}
+
+func (e *loginError) Error() string { return e.say + " " + e.err.Error() }
+func (e *loginError) Unwrap() error { return e.err }
+
+const (
+	sayNetwork = "The server could not reach the sign-in service. Check the server's internet connection, then try again."
+	sayService = "The sign-in service has a problem now. Try again in a few minutes."
+)
+
+// LoginSays is a login's failure in words for the person, with nothing of a
+// program's or a vendor's own output.
+func LoginSays(err error) string {
+	var le *loginError
+	var he *httpError
+	switch {
+	case errors.As(err, &le):
+		return le.say
+	case errors.As(err, &he) && transient(err):
+		return sayService
+	case errors.As(err, new(*neturl.Error)):
+		return sayNetwork
+	}
+	return "The sign-in failed. Try again. If it fails again, the server's log has the reason."
 }
 
 // LoginState is a login as the harness's routes show it.

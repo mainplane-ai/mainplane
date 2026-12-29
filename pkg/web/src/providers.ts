@@ -147,68 +147,89 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
   // signin runs a subscription's sign-in: open the vendor's page, then paste back what it ends on.
   // The words tell what each kind of ending looks like: a code on the vendor's page, or a page that does not load.
   // A device sign-in (no paste) shows its code to confirm there and ends by itself.
+  // A sign-in that fails after a paste says why on the same page, with the link of a new one.
   const signin = (o: Offer, back: () => void) => {
     const [id, p] = Object.entries(o.keyed)[0]
-    const status = h("p", { className: "note" }, "Starting the sign-in...")
+    const vendor = o.name.split(" ")[0]
+    const status = h("p", { className: "note", role: "status" })
     const steps = h("ol", { className: "steps" })
     const motion = h("div", { className: "motion", ariaHidden: "true", hidden: true }) // the steps, drawn (signin-*.svg: SMIL and classes only, as the CSP takes no inline style)
     const paste = input({ ariaLabel: "Pasted text" })
-    const open = h("a", { className: "btn filled open", target: "_blank", rel: "noopener", hidden: true })
+    const open = h("a", { className: "btn filled open", target: "_blank", rel: "noopener", textContent: "Open " + vendor, hidden: true })
     const form = h("form", { hidden: true }, h("div", { className: "form" }, h("div", { className: "form-row" }, paste)))
     const go = connect(form, () => !!paste.value.trim())
-    let live = true
-    const end = (st: Login) => {
+    let live = true, asking = false, pasted = false, url = ""
+    const tell = (text: string, wrong = false) => { status.textContent = text; status.classList.toggle("wrong", wrong) }
+    const stop = (why: string) => {
       live = false
-      if (st.state === "done") return succeed()
-      status.textContent = st.error ?? "The sign-in failed."
+      tell(why, true)
       form.hidden = open.hidden = go.hidden = motion.hidden = true
       steps.replaceChildren()
       status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
     }
-    // The harness may end it with no paste (a browser on its own machine): watch it the whole time.
+    // draw shows a sign-in that waits for the person, and under the field why the one before failed.
+    const draw = (st: Login, why = "") => {
+      if (!st.url) return tell("The server downloads " + vendor + "'s sign-in program. This can take a few minutes.")
+      const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
+      open.href = url = st.url
+      if (st.paste && motion.hidden) {
+        motion.innerHTML = loopback ? addressMotion : codeMotion
+        const svg = motion.querySelector("svg")!
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) { svg.pauseAnimations(); svg.setCurrentTime(loopback ? 12 : 11) } // its Signed in frame
+      }
+      // The steps come first, so they are read before the person leaves for the vendor's site.
+      steps.replaceChildren(h("li", null, "Open " + vendor + " below and sign in."), ...(!st.paste
+        ? [h("li", null, "Confirm the code ", h("b", null, st.code ?? ""), ". This page goes on by itself.")]
+        : loopback
+          ? [h("li", null, "You end on a page that does not load. That is expected: the address of that page is the sign-in."), h("li", null, "Copy the address from the address bar, come back, and paste it here.")]
+          : [h("li", null, vendor + " shows a code. Copy it, come back, and paste it here.")]))
+      paste.placeholder = loopback ? "http://127.0.0.1:1455/auth/callback?code=..." : "Code"
+      paste.value = ""
+      open.hidden = false
+      form.hidden = motion.hidden = go.hidden = !st.paste
+      go.disabled = true
+      tell(why, true)
+    }
+    const end = (st: Login) => {
+      if (st.state !== "done") return pasted ? void begin(st.error) : stop(st.error ?? "The sign-in failed.")
+      live = false
+      succeed()
+    }
+    // begin asks for the sign-in: the one that waits already, or a new one.
+    const begin = async (why = "") => {
+      asking = true
+      pasted = false
+      try {
+        const st = await (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } })).json() as Login
+        st.state === "pending" ? draw(st, why) : end(st)
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e)
+        if (url) { tell(why, true); go.disabled = !paste.value } // no connection now: the sign-in and the paste stay
+        else stop(why)
+      }
+      asking = false
+    }
+    // The harness may end it with no paste (a browser on its own machine), or start another (a second page): watch it the whole time.
     const watch = async () => {
       while (live && steps.isConnected) {
         await new Promise(t => setTimeout(t, 1500))
         const st = await get<Login>(path(paths.ProviderLogin, id)).catch(() => null)
-        if (live && st && st.state !== "pending") end(st)
+        if (!live || asking || !st) continue
+        if (st.state !== "pending") end(st)
+        else if (st.url && st.url !== url) draw(st)
       }
     }
     form.onsubmit = e => {
       e.preventDefault()
       const text = paste.value.trim()
       if (!text) return paste.focus()
-      go.disabled = true
-      status.textContent = "Signing in..."
-      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = false; status.textContent = ""; fail(e) })
+      go.disabled = pasted = true
+      tell("Signing in...")
+      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => begin(e.message))
     }
     show("Sign in to " + o.name, back, [motion, steps, open, form, status], go)
-    api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } }).then(r => r.json() as Promise<Login>).then(st => {
-      if (st.state !== "pending") return end(st)
-      const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
-      const vendor = o.name.split(" ")[0]
-      if (!st.paste) {
-        Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
-        go.hidden = true
-        steps.replaceChildren(h("li", null, "Open " + vendor + " below and sign in."), h("li", null, "Confirm the code ", h("b", null, st.code ?? ""), ". This page goes on by itself."))
-        status.textContent = ""
-        return void watch()
-      }
-      // The steps come first, so they are read before the person leaves for the vendor's site.
-      Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
-      motion.innerHTML = loopback ? addressMotion : codeMotion
-      motion.hidden = false
-      const svg = motion.querySelector("svg")!
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { svg.pauseAnimations(); svg.setCurrentTime(loopback ? 12 : 11) } // its Signed in frame
-      steps.replaceChildren(
-        h("li", null, "Open " + vendor + " below and sign in."),
-        ...(loopback
-          ? [h("li", null, "You end on a page that does not load. That is expected: the address of that page is the sign-in."), h("li", null, "Copy the address from the address bar, come back, and paste it here.")]
-          : [h("li", null, vendor + " shows a code. Copy it, come back, and paste it here.")]))
-      paste.placeholder = loopback ? "http://127.0.0.1:1455/auth/callback?code=..." : "Code"
-      form.hidden = false
-      status.textContent = ""
-      void watch()
-    }, e => { status.textContent = ""; end({ state: "failed", error: e instanceof Error ? e.message : String(e), text: "", url: "" }) })
+    tell("Starting the sign-in...")
+    void begin().then(watch)
   }
 
   // localPage connects the user's own OpenAI-compatible server, then lists its models.

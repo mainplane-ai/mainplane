@@ -38,6 +38,8 @@ main > .tabs { margin: 0 16px }
 .motion .m-accent { fill: var(--color-accent) }
 .motion .m-accent-line { stroke: var(--color-accent) }
 .providers .steps { display: grid; gap: 12px; margin: 0 0 16px; padding-left: 22px; font: var(--text-body) }
+.providers { overflow-wrap: anywhere } /* a long word of a message wraps, and never widens the page */
+.providers .note.wrong { color: var(--color-danger-ink) }
 .providers .open { display: flex; justify-content: center; margin-bottom: 16px }
 .providers .open + form .actions { margin-top: 12px }
 .providers .form-row > .input:first-child { text-align: left } /* the paste field is the whole row */
