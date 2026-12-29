@@ -50,21 +50,26 @@ func Dial(server netip.AddrPort, ports []int) (net.Conn, error) {
 			_ = c.Close()
 			return nil, unix.ENOTCONN
 		}
-		return conn{c.(*net.TCPConn)}, nil
+		return &conn{TCPConn: c.(*net.TCPConn)}, nil
 	}
 	return nil, err
 }
 
-type conn struct{ *net.TCPConn }
+type conn struct {
+	*net.TCPConn
+	lost int64 // bytes, when line last looked
+}
 
 // line notes the round trip as the kernel knows it, and how much was sent
-// again or came out of order since the connection began.
-func (c conn) line(s *stats) {
+// again or came out of order since it last looked.
+func (c *conn) line(s *stats) {
 	raw, _ := c.SyscallConn() // no error for one that Dial made
 	_ = raw.Control(func(fd uintptr) {
 		if i, err := unix.GetsockoptTCPConnectionInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO); err == nil {
 			s.note("line", int64(i.Srtt))
-			s.note("line lost B so far", int64(i.Txretransmitbytes+i.Rxoutoforderbytes))
+			lost := int64(i.Txretransmitbytes + i.Rxoutoforderbytes)
+			s.note("line lost B", lost-c.lost)
+			c.lost = lost
 		}
 	})
 }
