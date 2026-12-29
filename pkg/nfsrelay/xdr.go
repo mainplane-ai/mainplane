@@ -1,6 +1,7 @@
 package nfsrelay
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"math/bits"
@@ -71,7 +72,7 @@ type attrs struct {
 }
 
 func parseAttrs(r *rd) *attrs {
-	a := &attrs{have: r.bitmap(), b: r.opaque()}
+	a := &attrs{have: r.bitmap(), b: bytes.Clone(r.opaque())} // not the whole reply it is in
 	v := rd{b: a.b}
 	if len(a.b) > math.MaxUint16 {
 		r.bad = true

@@ -65,6 +65,10 @@ func (nic) DeliverLinkPacket(tcpip.NetworkProtocolNumber, *stack.PacketBuffer) {
 // since the TUN's hooks cannot change once it runs.
 type catching struct{ atomic.Pointer[catcher] }
 
+func (c *catching) hook(w *tstun.Wrapper) {
+	w.PreFilterPacketOutboundToWireGuardNetstackIntercept = c.outbound
+}
+
 // Catch starts to catch. It is called once. A connection that was open
 // before is reset, so its owner connects again and is caught. After stop all
 // go to the peer, which resets the caught ones.
@@ -142,6 +146,13 @@ func stray(from, to netip.AddrPort) []byte {
 	h.Encode(&header.TCPFields{SrcPort: from.Port(), DstPort: to.Port(), DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagAck})
 	h.SetChecksum(^checksum.Checksum(h, header.PseudoHeaderChecksum(tcp.ProtocolNumber, src, dst, header.TCPMinimumSize)))
 	return b
+}
+
+// address is this node's on the TUN, zero while it has none.
+func (r *osRouter) address() netip.Addr {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addr.Addr()
 }
 
 // accept ends the handshake of a caught connection and serves it.
