@@ -29,6 +29,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,7 @@ import (
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
+	"tailscale.com/types/ipproto"
 	"tailscale.com/types/key"
 	"tailscale.com/util/zstdframe"
 )
@@ -78,6 +80,13 @@ const (
 	// ends a poll otherwise, and the tunnel keeps its side of a dead
 	// worker's open.
 	pingIdle = time.Minute
+
+	// The whole of file sharing between a drive's client and its server:
+	// NFSv4 for Linux and macOS, SMB3 for Windows, one TCP port each. NFSv4.2
+	// calls the client back on the client's own connection, and the macOS
+	// mount asks for no calls back.
+	nfsPort = 2049
+	smbPort = 445
 )
 
 type node struct {
@@ -126,7 +135,7 @@ type Coordinator struct {
 	st     state
 	host   string             // the front door's, where the relay is
 	local  netip.AddrPort     // the harness's listener, where admin's relay is
-	links  map[[2]string]bool // worker pairs that see each other, by name, the lesser first
+	links  map[[2]string]bool // worker pairs that reach each other on every port, by name, the lesser first
 	drives map[string]Drive   // by name
 	ver    uint64
 	wakes  map[chan struct{}]bool // one per map poll
@@ -497,12 +506,13 @@ func (c *Coordinator) serveMap(w http.ResponseWriter, r *http.Request, machine k
 	}()
 
 	sent, host := map[tailcfg.NodeID]uint64{}, ""
+	var rules []tailcfg.FilterRule
 	ka := keepAlive + rand.N(jitter)
 	tick := time.NewTicker(ka)
 	defer tick.Stop()
 	for full := true; ; full = false {
 		c.mu.Lock()
-		resp, ok := c.delta(n, sent, &host, full)
+		resp, ok := c.delta(n, sent, &host, &rules, full)
 		c.mu.Unlock()
 		if !ok {
 			return
@@ -553,11 +563,11 @@ func (c *Coordinator) update(n *node, req tailcfg.MapRequest) {
 }
 
 // delta is what n has not seen: itself and every peer it sees whose version
-// differs from sent, peers gone from its sight since, and the relay map in
-// the full map and when the host moved from host. It is nil when there is
-// nothing, and not ok once n itself is gone, or removed since the full map,
-// which told it so.
-func (c *Coordinator) delta(n *node, sent map[tailcfg.NodeID]uint64, host *string, full bool) (*tailcfg.MapResponse, bool) {
+// differs from sent, peers gone from its sight since, and, each in the full
+// map and when it changed, the relay map (from host) and the packet filter
+// (from rules). It is nil when there is nothing, and not ok once n itself is
+// gone, or removed since the full map, which told it so.
+func (c *Coordinator) delta(n *node, sent map[tailcfg.NodeID]uint64, host *string, rules *[]tailcfg.FilterRule, full bool) (*tailcfg.MapResponse, bool) {
 	if !slices.Contains(c.st.Nodes, n) || n.Removed && !full {
 		return nil, false
 	}
@@ -569,17 +579,19 @@ func (c *Coordinator) delta(n *node, sent map[tailcfg.NodeID]uint64, host *strin
 	}
 	if full {
 		r.Domain = project
-		r.PacketFilter = tailcfg.FilterAllowAll
 		r.UserProfiles = []tailcfg.UserProfile{{ID: user, LoginName: "mainplane", DisplayName: "mainplane"}}
 	}
 	if full || c.host != *host {
 		*host = c.host
 		r.DERPMap = c.relayMap(n)
 	}
-	for _, p := range c.st.Nodes {
-		if p == n || !c.sees(n, p) {
-			continue
-		}
+	peers, filter := c.access(n)
+	if full || !reflect.DeepEqual(filter, *rules) {
+		*rules = filter
+		// By name, not in PacketFilter: that one cannot carry an empty list.
+		r.PacketFilters = map[string][]tailcfg.FilterRule{"base": filter}
+	}
+	for _, p := range peers {
 		live[p.ID] = true
 		if v, ok := sent[p.ID]; ok && v == p.ver {
 			continue
@@ -597,19 +609,66 @@ func (c *Coordinator) delta(n *node, sent map[tailcfg.NodeID]uint64, host *strin
 			delete(sent, id)
 		}
 	}
-	if !full && r.Node == nil && r.DERPMap == nil && r.PeersChanged == nil && r.PeersRemoved == nil {
+	if !full && r.Node == nil && r.DERPMap == nil && r.PacketFilters == nil && r.PeersChanged == nil && r.PeersRemoved == nil {
 		return nil, true
 	}
 	return r, true
 }
 
-// sees is whether a and b are in each other's map, which is the whole access
-// rule: WireGuard takes packets only from peers in the map, at both ends. The
-// harness sees every node and every node sees it. Two workers see each other
-// only when linked; a link to "*" is to every persistent worker. A drive's
-// server and its workers are linked like any others. A removed node sees
-// none and is seen by none.
-func (c *Coordinator) sees(a, b *node) bool {
+// access is the whole access rule for n: the peers in its map, and the packet
+// filter of who may open what on it. WireGuard takes packets only from peers
+// in the map, at both ends. A linked peer opens every port. A client of a
+// drive n serves opens its file-sharing port, and the server of a drive n
+// mounts opens nothing: it is in the map for its replies, which the filter
+// passes. The filter is never nil.
+func (c *Coordinator) access(n *node) ([]*node, []tailcfg.FilterRule) {
+	clients, servers := map[*node]bool{}, map[*node]bool{}
+	for name, d := range c.drives {
+		s, err := c.check(name, d)
+		if err != nil {
+			continue
+		}
+		for _, p := range c.st.Nodes {
+			if on(d, p) {
+				clients[p] = clients[p] || s == n
+				servers[s] = servers[s] || p == n
+			}
+		}
+	}
+	var peers []*node
+	var all, nfs, smb []string
+	for _, p := range c.st.Nodes {
+		a := address(p.ID).String()
+		switch {
+		case p == n:
+			continue
+		case c.linked(n, p):
+			all = append(all, a)
+		case clients[p] && windows(p):
+			smb = append(smb, a)
+		case clients[p]:
+			nfs = append(nfs, a)
+		case !servers[p]:
+			continue
+		}
+		peers = append(peers, p)
+	}
+	filter := []tailcfg.FilterRule{}
+	open := func(from []string, ports tailcfg.PortRange, protos ...int) {
+		if len(from) > 0 {
+			filter = append(filter, tailcfg.FilterRule{SrcIPs: from, DstPorts: []tailcfg.NetPortRange{{IP: "*", Ports: ports}}, IPProto: protos})
+		}
+	}
+	open(all, tailcfg.PortRangeAny)
+	open(nfs, tailcfg.PortRange{First: nfsPort, Last: nfsPort}, int(ipproto.TCP))
+	open(smb, tailcfg.PortRange{First: smbPort, Last: smbPort}, int(ipproto.TCP))
+	return peers, filter
+}
+
+// linked is whether a and b reach each other on every port. The harness is
+// linked with every node, two workers only by the config; a link to "*" is to
+// every persistent worker. A removed node is linked with none.
+func (c *Coordinator) linked(a, b *node) bool {
 	switch {
 	case a.Removed || b.Removed:
 		return false
@@ -619,9 +678,9 @@ func (c *Coordinator) sees(a, b *node) bool {
 	return c.links[pair(a.Name, b.Name)] || c.links[pair(a.Name, everyone)] && !b.Ephemeral || c.links[pair(b.Name, everyone)] && !a.Ephemeral
 }
 
-// Link makes each pair of workers, by name, see each other, and no others,
-// and wakes every map poll to send the change. A pair with "*" makes its
-// worker see every persistent worker.
+// Link makes each pair of workers, by name, reach each other on every port,
+// and no others, and wakes every map poll to send the change. A pair with "*"
+// links its worker with every persistent worker.
 func (c *Coordinator) Link(pairs [][2]string) {
 	links := map[[2]string]bool{}
 	for _, p := range pairs {

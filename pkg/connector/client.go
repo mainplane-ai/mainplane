@@ -590,13 +590,11 @@ func (c *Client) RevokeJoinToken(ctx context.Context, name string) error {
 }
 
 // SetDrive makes or changes the drive name, served by server to workers, "*"
-// for all, and returns the links the harness added for it.
-func (c *Client) SetDrive(ctx context.Context, name, server string, workers []string) ([][2]string, error) {
+// for all.
+func (c *Client) SetDrive(ctx context.Context, name, server string, workers []string) error {
 	b, err := json.Marshal(map[string]any{"server": server, "workers": workers})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out struct{ Linked [][2]string }
-	err = c.Call(ctx, "PUT", api.Path(api.DrivePath, name), "application/json", bytes.NewReader(b), &out)
-	return out.Linked, err
+	return c.Call(ctx, "PUT", api.Path(api.DrivePath, name), "application/json", bytes.NewReader(b), nil)
 }
