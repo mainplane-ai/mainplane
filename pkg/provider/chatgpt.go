@@ -157,7 +157,7 @@ func postToken(ctx context.Context, form neturl.Values) (tokenResponse, error) {
 // chatgptLogin signs in: a first login registers the client, a later one
 // reuses its client id and the host id. The user opens the URL and approves,
 // and the address the browser lands on comes back as the paste.
-func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error {
+func chatgptLogin(ctx context.Context, dir, _ string, show func(Prompt), paste <-chan string) error {
 	c, err := hostCreds(dir)
 	if err != nil {
 		return err

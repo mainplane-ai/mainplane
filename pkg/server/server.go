@@ -118,6 +118,10 @@ type Provider struct {
 // login's tokens, in the harness's dir.
 func providerDir(dir, name string) string { return filepath.Join(dir, "providers", name) }
 
+// programsDir is the directory of the programs providers run, in the
+// harness's dir. A Disconnect leaves it.
+func programsDir(dir string) string { return filepath.Join(dir, "programs") }
+
 func Load(path string) (Config, error) {
 	var c Config
 	b, err := os.ReadFile(path)
@@ -177,7 +181,7 @@ func providers(dir string, cfg map[string]Provider) (map[string]provider.Provide
 		if p.Session != "" && !httpguts.ValidHeaderFieldName(p.Session) {
 			return nil, fmt.Errorf("provider %s: session %q is not a header name", name, p.Session)
 		}
-		pp := build(provider.Config{Key: os.ExpandEnv(p.Key), URL: os.ExpandEnv(p.URL), Region: os.ExpandEnv(p.Region), Dir: providerDir(dir, name)})
+		pp := build(provider.Config{Key: os.ExpandEnv(p.Key), URL: os.ExpandEnv(p.URL), Region: os.ExpandEnv(p.Region), Dir: providerDir(dir, name), Programs: programsDir(dir)})
 		pp.Session = cmp.Or(p.Session, pp.Session)
 		pp.ContextLimit = p.ContextLimit
 		out[name] = pp

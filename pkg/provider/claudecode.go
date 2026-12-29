@@ -122,12 +122,12 @@ const noTurn = "No message found with message.uuid of: "
 // after a piece of it went to Request.Delta: the caller would get text twice.
 var errAgain = errors.New("claude-code: the reply broke off after some of its text was out, and Claude Code started it over")
 
-func ClaudeCode(dir string) Provider {
+func ClaudeCode(dir, programs string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
 		Ends:     func() time.Time { return claudeEnds(dir) },
 		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
-			return runClaude(ctx, dir, body, cache, emit, live)
+			return runClaude(ctx, dir, programs, body, cache, emit, live)
 		},
 	}
 }
@@ -345,12 +345,12 @@ func dropTranscript(dir string, turn ccTurn) error {
 
 // runClaude is one step: claude installed, the inert MCP server and the hook
 // on a loopback port, the frames replayed, the stream read to its result.
-func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (_ statefile.Header, err error) {
+func runClaude(ctx context.Context, dir, programs string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (_ statefile.Header, err error) {
 	var req ccReq
 	if err := json.Unmarshal(body, &req); err != nil {
 		return statefile.Header{}, err
 	}
-	bin, err := installClaude(ctx, dir)
+	bin, err := installClaude(ctx, dir, programs)
 	if err != nil {
 		return statefile.Header{}, err
 	}
@@ -430,7 +430,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		if err := dropTranscript(dir, resumed); err != nil {
 			return statefile.Header{}, err
 		}
-		return runClaude(ctx, dir, body, cache, emit, live)
+		return runClaude(ctx, dir, programs, body, cache, emit, live)
 	}
 	var exit *exec.ExitError
 	if err == nil && werr != nil && (!end.exit1 || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
@@ -759,9 +759,10 @@ const visit = "If the browser didn't open, visit: "
 
 var installMu sync.Mutex
 
-// installClaude puts the pinned claude in dir the first time a step needs
-// it, from npm, checked against its integrity, and returns its path.
-func installClaude(ctx context.Context, dir string) (string, error) {
+// installClaude puts the pinned claude in programs the first time a step
+// needs it, from npm, checked against its integrity, and returns its path. A
+// harness up to v0.6.16 had it in dir: that one is moved.
+func installClaude(ctx context.Context, dir, programs string) (string, error) {
 	npm := func(s string) string { return cmp.Or(map[string]string{"windows": "win32", "amd64": "x64"}[s], s) }
 	platform := npm(runtime.GOOS) + "-" + npm(runtime.GOARCH)
 	want, ok := claudeIntegrity[platform]
@@ -772,10 +773,16 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	bin := filepath.Join(dir, "claude-"+claudeVersion, exe)
+	bin := filepath.Join(programs, "claude-"+claudeVersion, exe)
 	installMu.Lock()
 	defer installMu.Unlock()
 	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.Rename(filepath.Join(dir, "claude-"+claudeVersion, exe), bin); err == nil {
 		return bin, nil
 	}
 	url := fmt.Sprintf("https://registry.npmjs.org/@anthropic-ai/claude-code-%s/-/claude-code-%s-%s.tgz", platform, platform, claudeVersion)
@@ -791,7 +798,7 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("claude-code: %s: %s", url, resp.Status)
 	}
-	tgz, err := os.CreateTemp(dir, "claude-*.tgz")
+	tgz, err := os.CreateTemp(programs, "claude-*.tgz")
 	if err != nil {
 		return "", err
 	}
@@ -823,9 +830,6 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 			break
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
-		return "", err
-	}
 	part := bin + ".part"
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700)
 	if err != nil {
@@ -850,8 +854,8 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 // localhost address, of the first URL, is handed to claude's callback.
 // claude keeps the login in dir; the harness sees only the code, which
 // works once.
-func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error {
-	bin, err := installClaude(ctx, dir)
+func claudeLogin(ctx context.Context, dir, programs string, show func(Prompt), paste <-chan string) error {
+	bin, err := installClaude(ctx, dir, programs)
 	if err != nil {
 		return err
 	}

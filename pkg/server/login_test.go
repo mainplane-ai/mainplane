@@ -35,7 +35,7 @@ func TestPasted(t *testing.T) {
 // refused code: its state has no program output, and the next start is new.
 func TestLogin(t *testing.T) {
 	n := 0
-	provider.Logins["test"] = func(_ context.Context, _ string, show func(provider.Prompt), paste <-chan string) error {
+	provider.Logins["test"] = func(_ context.Context, _, _ string, show func(provider.Prompt), paste <-chan string) error {
 		n++
 		show(provider.Prompt{URL: fmt.Sprintf("https://x/?state=s%d", n)})
 		return errors.New("program output: " + <-paste)

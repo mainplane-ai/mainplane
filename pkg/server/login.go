@@ -99,7 +99,7 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 	shown := func() { once.Do(func() { close(l.shown) }) }
 	go func() {
 		defer cancel()
-		err := run(ctx, dir, func(p provider.Prompt) {
+		err := run(ctx, dir, programsDir(filepath.Dir(ls.path)), func(p provider.Prompt) {
 			l.mu.Lock()
 			l.st.Prompt = p
 			l.mu.Unlock()

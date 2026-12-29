@@ -85,7 +85,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 
 // xaiLogin is the device flow (RFC 8628): the user opens the link, confirms
 // the code, and the login polls until xAI answers.
-func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan string) error {
+func xaiLogin(ctx context.Context, dir, _ string, show func(Prompt), _ <-chan string) error {
 	var d struct {
 		DeviceCode string `json:"device_code"`
 		UserCode   string `json:"user_code"`

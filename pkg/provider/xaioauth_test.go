@@ -78,7 +78,7 @@ func TestXAILogin(t *testing.T) {
 			polls, _ := mockXAIAuth(t, c.token...)
 			dir := t.TempDir()
 			var shown Prompt
-			err := xaiLogin(context.Background(), dir, func(p Prompt) { shown = p }, nil)
+			err := xaiLogin(context.Background(), dir, "", func(p Prompt) { shown = p }, nil)
 			if shown.Code != "ABCD-1234" || shown.URL != "https://x/d?code=ABCD-1234" {
 				t.Fatalf("prompt %+v", shown)
 			}
