@@ -215,13 +215,13 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 	}
 	t, err := postToken(ctx, neturl.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {r.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {callback}, "resource": {resource}})
 	if e := (*httpError)(nil); errors.As(err, &e) && e.code == http.StatusBadRequest && bytes.Contains(e.body, []byte("invalid_grant")) {
-		return LoginError("ChatGPT refused the sign-in. Free ChatGPT plans are not supported. With a paid plan, sign in again.")
+		return fmt.Errorf("%w %w", LoginError("ChatGPT refused the sign-in. Free ChatGPT plans are not supported. With a paid plan, sign in again."), err)
 	}
 	if err != nil {
 		return err
 	}
 	if !slices.Contains(strings.Fields(t.Scope), planScope) {
-		return LoginError("ChatGPT did not give access to your plan. Sign in again and allow it.")
+		return fmt.Errorf("%w Scope %q", LoginError("ChatGPT did not give access to your plan. Sign in again and allow it."), t.Scope)
 	}
 	claims, err := idClaims(t.IDToken, id, nonce)
 	if err != nil {
