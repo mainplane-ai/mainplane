@@ -535,8 +535,9 @@ func stepOf(r statefile.Record, step string) string {
 // record is an error naming who stopped it.
 func (h *Harness) step(ctx context.Context, s *session, id string, conf statefile.Conf, chain []statefile.Record) (statefile.Status, error) {
 	p, model, err := h.provider(conf.Model)
-	if err != nil {
-		return "", err
+	if err != nil { // removed since the session was made
+		_, err := h.append(s, errorRecord("", err.Error()))
+		return statefile.StatusFailed, err
 	}
 	records, upto := statefile.Build(chain)
 	records = clock(records, chain[0].Time, startLimit(chain), conf.Input, p.Envelope.Name())

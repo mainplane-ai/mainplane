@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mainplane-ai/mainplane/pkg/api"
@@ -164,8 +165,7 @@ func (h *Harness) List() ([]api.Info, error) {
 }
 
 // copyLogs writes the session's file to every worker its config lists, at
-// <scratch>/logs/<id>.log, the bodies the envelope takes as media dropped so
-// rg works on it. A
+// <scratch>/logs/<id>.log, without the bodies of media so rg works on it. A
 // worker not connected is skipped; the session's next stop writes again.
 // A copy a worker already has whole is not written to it again: a write
 // empties the file first, under whoever reads it, and after a handoff that
@@ -187,14 +187,9 @@ func (h *Harness) copyLogs(ctx context.Context, s *session) {
 		log.Printf("session %s: log copy: %v", id, err)
 		return
 	}
-	p, _, err := h.provider(conf.Model)
-	if err != nil {
-		log.Printf("session %s: log copy: %v", id, err)
-		return
-	}
 	var b []byte
 	for _, r := range chain {
-		if p.Envelope.Accepts(r.Type) {
+		if top, _, _ := strings.Cut(r.Type, "/"); r.Type == "application/pdf" || slices.Contains([]string{"image", "audio", "video"}, top) {
 			r.Body = nil
 		}
 		enc, err := statefile.Encode(r)
