@@ -72,7 +72,7 @@ type attrs struct {
 }
 
 func parseAttrs(r *rd) *attrs {
-	a := &attrs{have: r.bitmap(), b: bytes.Clone(r.opaque())} // not the whole reply it is in
+	a := &attrs{have: r.bitmap(), b: r.opaque()}
 	v := rd{b: a.b}
 	if len(a.b) > math.MaxUint16 {
 		r.bad = true
@@ -109,6 +109,7 @@ func parseAttrs(r *rd) *attrs {
 		}
 		a.at[i] = [2]uint16{uint16(start), uint16(len(a.b) - len(v.b))}
 	}
+	a.b = bytes.Clone(a.b) // not the whole reply it is in
 	return a
 }
 
