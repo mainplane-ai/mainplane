@@ -69,6 +69,7 @@ func killTree(p *os.Process) { _ = syscall.Kill(-p.Pid, syscall.SIGKILL) }
 // until the service manager stops it. Then it leaves the mesh, so no
 // address, route, rule or hosts block stays behind.
 func Work(key string, l Local) error {
+	go capLog()
 	dir := filepath.Join(l.Scratch, "mesh")
 	if l.Operator != nil {
 		dir = filepath.Join(stateDir, "mesh")
