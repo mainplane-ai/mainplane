@@ -122,13 +122,13 @@ jobs:
       # Azure Key Vault HSM; the EV certificate's plan counts signatures, so -rc
       # tags sign with Artifact Signing. Each Entra app trusts only this
       # environment's OIDC subject: no client secret.
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         if: ${{ !contains(github.ref_name, '-rc') }}
         with:
           client-id: ${{ vars.EV_AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.EV_AZURE_TENANT_ID }}
           allow-no-subscriptions: true
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         if: ${{ contains(github.ref_name, '-rc') }}
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -321,7 +321,7 @@ jobs:
           zip -qj "$RUNNER_TEMP/darwin.zip" ff/ffmpeg-darwin-*
           "$RUNNER_TEMP/rcodesign" notary-submit --api-key-file "$RUNNER_TEMP/notary.json" --wait --max-wait-seconds 3600 "$RUNNER_TEMP/darwin.zip"
           rm -f "$RUNNER_TEMP/macos.pem" "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/notary.json" "$RUNNER_TEMP/darwin.zip"
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.EV_AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.EV_AZURE_TENANT_ID }}
