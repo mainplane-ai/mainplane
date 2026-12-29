@@ -358,7 +358,7 @@ a.value.update { color: var(--color-accent); text-decoration: none }
 .usage-total { display: grid; justify-items: center; gap: 2px; padding: 12px 0 24px }
 .usage-total > b { font: 600 40px/46px var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -.02em }
 .usage-total > small { font: var(--text-callout); color: var(--color-text-2) }
-.form-row > .amount { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; color: var(--color-text-2) }
+.form-row > .amount { margin-left: auto; flex: none; display: grid; justify-items: end; font-variant-numeric: tabular-nums; color: var(--color-text-2) }
 .release .foot > .btn.filled { margin-left: auto } /* Update Now in the card's bottom right, Learn more at its left */
 /* a setting's value at the row's right: a long one ends in an ellipsis, its name stays whole */
 .form-row > .value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-2) }

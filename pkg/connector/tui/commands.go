@@ -1092,7 +1092,7 @@ type fullConf struct {
 
 // configJSON edits the next session's config as JSON.
 func (s *session) configJSON(a *App, cat *catalog.Catalog, cf statefile.Conf) {
-	p := price(cat, cf)
+	p := priced(cat, cf).Cost
 	if s.price != nil {
 		p = *s.price
 	}
@@ -1270,9 +1270,7 @@ func (s *session) infoItems(a *App, harnessV string, listed []api.Listed) *Menu 
 		add("Session", "Status", string(in.Status))
 		add("Session", "Model", in.Config.Model)
 		add("Session", "Context", fmt.Sprintf("%s of %s", tokens(in.ContextUsed), tokens(in.Config.ContextLimit)))
-		if c, ok := s.cost(); ok {
-			add("Session", "Cost", fmt.Sprintf("$%.2f", c))
-		}
+		add("Session", "Cost", s.cost())
 		add("Session", "Records", fmt.Sprint(in.N))
 		add("Session", "Created", in.Created.Local().Format(time.DateTime))
 		add("Session", "Updated", in.Updated.Local().Format(time.DateTime))

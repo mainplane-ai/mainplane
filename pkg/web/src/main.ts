@@ -711,10 +711,11 @@ async function settings(p: Project, signal: AbortSignal, tab = ""): Promise<HTML
   return s
 }
 
-// Usage is what GET /projects/{id}/usage says: USD at today's list prices, of the sessions on a priced model.
+// Usage is what GET /projects/{id}/usage says: cost is USD at today's list prices, of the sessions on a priced model.
+// plan is of the ones on a subscription: about what they take up of its fee, and list what they cost on the API. Never add plan to cost.
 type Tokens = { input?: number; output?: number; cache_read?: number; cache_write?: number } // a zero count is left out
-type Spend = { id: string; name: string; provider?: string; billing: "tokens" | "subscription" | "none"; cost: number; tokens: Tokens }
-type Usage = { cost: number; tokens: Tokens; since?: string; agents: Spend[]; models: Spend[] }
+type Spend = { id: string; name: string; provider?: string; billing: "tokens" | "subscription" | "none"; cost: number; plan: number; list: number; tokens: Tokens }
+type Usage = { cost: number; plan: number; list: number; tokens: Tokens; since?: string; agents: Spend[]; models: Spend[] }
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 })
 const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" })
 const money = (n: number) => (n > 0 && n < 0.01 ? "<" + usd.format(0.01) : usd.format(n))
@@ -723,17 +724,22 @@ const tokens = (t: Tokens) => compact.format(all(t)) + " tokens"
 const split = (t: Tokens) => ([["Input", t.input], ["Output", t.output], ["Cache read", t.cache_read], ["Cache write", t.cache_write]] as const).map(([k, n]) => k + " " + compact.format(n ?? 0)).join(" · ")
 
 // usageView is the total large, then the agents and the models that make it up, as a phone's battery usage.
-// A subscription's use and a model with no price show so in place of a cost.
+// A subscription's use with no estimate and a model with no price show so in place of a cost.
 function usageView(u: Usage): HTMLElement[] {
   if (!all(u.tokens)) return [h("div", { className: "empty" }, h("h3", null, "No usage yet"), h("p", null, "What this project's agents use shows here."))]
-  const bill = (s: Spend) => (s.billing === "tokens" ? money(s.cost) : s.billing === "subscription" ? "Subscription" : "No price")
-  const line = (s: Spend, sub: string) => h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, s.name), h("small", { title: split(s.tokens) }, sub)), h("span", { className: "amount" }, bill(s)))
-  const has = (b: string) => u.models.some(m => m.billing === b)
+  const about = (n: number) => (n < 0.01 ? "" : "about ") + money(n)
+  const atList = (s: { list: number }) => money(s.list) + " at API list price"
+  const bill = (s: Spend) => {
+    const parts = [s.billing === "tokens" && h("span", null, money(s.cost)), s.plan > 0 && h("span", { title: atList(s) }, about(s.plan) + " of plan")].filter(x => x !== false)
+    return parts.length ? parts : [s.billing === "subscription" ? "Subscription" : "No price"]
+  }
+  const line = (s: Spend, sub: string) => h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, s.name), h("small", { title: split(s.tokens) }, sub)), h("span", { className: "amount" }, ...bill(s)))
+  const has = (b: string) => u.models.some(m => m.billing === b && !m.plan)
   const since = u.since ? new Date(u.since) : null
   const day = since?.toLocaleDateString(undefined, { month: "short", day: "numeric", year: since.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })
-  const notes = [has("tokens") && "Estimated at today's list prices.", has("subscription") && "Use on a subscription is part of its plan's price.", has("none") && "Models with no list price, such as local ones, are not counted."]
+  const notes = [has("tokens") && "Estimated at today's list prices.", u.plan > 0 && "Plan amounts are estimates: the share of your plan's fee this use takes up, from published limits. You are not billed for them.", has("subscription") && (u.plan > 0 ? "Models marked Subscription have no estimate and are not counted." : "Use on a subscription is part of its plan's price."), has("none") && "Models with no list price, such as local ones, are not counted."]
   return [
-    h("div", { className: "usage-total" }, h("b", null, money(u.cost)), h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
+    h("div", { className: "usage-total" }, h("b", null, money(u.cost)), ...(u.plan > 0 ? [h("small", { title: atList(u) }, "Plans: " + about(u.plan))] : []), h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
     ...section("Agents", ...u.agents.filter(a => all(a.tokens)).map(a => line(a, tokens(a.tokens)))),
     ...section("Models", ...u.models.map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
     h("p", { className: "note" }, notes.filter(Boolean).join(" ")),

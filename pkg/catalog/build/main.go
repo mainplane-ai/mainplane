@@ -54,7 +54,7 @@ type source struct {
 	Providers map[string]struct {
 		catalog.Provider
 		ModelsDev string `json:"models_dev"`
-		Plan      bool   `json:"plan"` // its use counts against the user's plan, not per token: its presets cost nothing
+		Plan      bool   `json:"plan"` // its use counts against the user's plan, not per token: its presets cost nothing, and may have a multiple
 	} `json:"providers"`
 	Params  map[string]map[string]any `json:"params"` // by provider: what every preset of it sends
 	Effort  map[string]map[string]any `json:"effort"` // by provider: the params an effort is, "$" the value
@@ -67,12 +67,14 @@ type sourcePreset struct {
 	Effort   string         `json:"effort"`    // the one the provider uses when none is sent
 	EffortAs map[string]any `json:"effort_as"` // the params an effort is for this preset, where not its provider's: a provider that serves several labs' models
 	Tools    string         `json:"tools"`
-	Variant  string         `json:"variant"`      // the id suffix and name suffix: provider/model:variant, "<name> <Variant>"
-	Params   map[string]any `json:"params"`       // this preset's own, merged over the provider's and the effort's
-	Price    float64        `json:"price"`        // a variant's price as a multiple of the model's
-	Source   string         `json:"price_source"` // where a variant's price is published
-	Audio    bool           `json:"audio"`        // lists the audio its envelope takes, on a shape other than google: harnesses before v0.6.10 refuse it there
-	Default  bool           `json:"default"`      // the provider's model for a new session when none is chosen: its smallest one that every plan of it can use: most people never change it
+	Variant  string         `json:"variant"`         // the id suffix and name suffix: provider/model:variant, "<name> <Variant>"
+	Params   map[string]any `json:"params"`          // this preset's own, merged over the provider's and the effort's
+	Price    float64        `json:"price"`           // a variant's price as a multiple of the model's
+	Source   string         `json:"price_source"`    // where a variant's price is published
+	Multiple float64        `json:"multiple"`        // on a plan: a full month's use at list price over the plan's fee
+	MultSrc  string         `json:"multiple_source"` // where the multiple is published, and when it was read
+	Audio    bool           `json:"audio"`           // lists the audio its envelope takes, on a shape other than google: harnesses before v0.6.10 refuse it there
+	Default  bool           `json:"default"`         // the provider's model for a new session when none is chosen: its smallest one that every plan of it can use: most people never change it
 }
 
 type devProvider struct {
@@ -224,15 +226,12 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 		return catalog.Preset{}, fmt.Errorf("%s/%s: deprecated in models.dev %s", s.Provider, s.Model, p.ModelsDev)
 	}
 	envelope := provider.Shapes[p.Shape](provider.Config{}).Envelope
-	if p.Plan {
-		m.Cost = devCost{}
-	}
 	limit := min(contextLimit, m.Limit.Context)
-	price, err := cost(s, m.Cost, limit)
+	billed, share, list, err := prices(p.Plan, s, m.Cost, limit)
 	if err != nil {
 		return catalog.Preset{}, err
 	}
-	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: cmp.Or(s.Tools, "default"), ContextLimit: limit, Input: []string{}, Cost: price}
+	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: cmp.Or(s.Tools, "default"), ContextLimit: limit, Input: []string{}, Cost: billed, PlanCost: share, ListCost: list}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
 			if listed(envelope, p.Shape, t, s.Audio) {
@@ -273,6 +272,28 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	pr.Params = raw(merge(params, s.Params))
 	return pr, nil
+}
+
+// prices are preset s's cost, plan_cost and list_cost. On a plan nothing is
+// billed, and the use takes up its list price over the plan's multiple of the
+// fee; with no multiple there is no estimate.
+func prices(plan bool, s sourcePreset, c devCost, limit int) (billed, share, list catalog.Cost, err error) {
+	if (s.Multiple == 0) != (s.MultSrc == "") || s.Multiple != 0 && !plan {
+		return billed, share, list, fmt.Errorf("%s/%s: only a plan's preset has multiple, with multiple_source", s.Provider, s.Model)
+	}
+	if !plan {
+		billed, err = cost(s, c, limit)
+		return billed, share, list, err
+	}
+	if s.Multiple == 0 {
+		return billed, share, list, nil
+	}
+	if list, err = cost(s, c, limit); err != nil {
+		return billed, share, list, err
+	}
+	s.Price = cmp.Or(s.Price, 1) / s.Multiple
+	share, err = cost(s, c, limit)
+	return billed, share, list, err
 }
 
 // cost is c, a model's models.dev price, as preset s pays it, limit its
