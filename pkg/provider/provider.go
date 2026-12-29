@@ -64,6 +64,12 @@ type Prompt struct {
 	Paste bool   `json:"paste,omitempty"`
 }
 
+// LoginError is a login's failure in words for the person. Any other error of
+// a login goes to the log only.
+type LoginError string
+
+func (e LoginError) Error() string { return string(e) }
+
 // LoginState is a login as the harness's routes show it.
 type LoginState struct {
 	State string `json:"state"` // pending, done or failed

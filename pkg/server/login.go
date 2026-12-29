@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,8 +26,9 @@ const (
 	promptTime = 30 * time.Second
 )
 
-// logins runs provider logins, one at a time per provider name: a new start
-// ends the one before. On success the provider joins the config at path,
+// logins runs provider logins, one at a time per provider name: a start
+// while one is pending joins it, so a code copied before the page was reloaded
+// still works. On success the provider joins the config at path,
 // with its shape and no key, and is served at once.
 type logins struct {
 	ctx   context.Context
@@ -80,12 +85,14 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	ls.mu.Lock()
+	if l := ls.m[name]; l != nil && l.view().State == "pending" {
+		ls.mu.Unlock()
+		l.reply(w)
+		return
+	}
 	ctx, cancel := context.WithTimeout(ls.ctx, loginTime)
 	l := &login{st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
-	ls.mu.Lock()
-	if old := ls.m[name]; old != nil {
-		old.cancel()
-	}
 	ls.m[name] = l
 	ls.mu.Unlock()
 	var once sync.Once
@@ -104,12 +111,32 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		l.mu.Lock()
 		l.st.State = "done"
 		if err != nil {
-			l.st.State, l.st.Error = "failed", err.Error()
+			l.st.State, l.st.Error = "failed", loginSays(err)
+			log.Printf("server: provider %s: sign-in: %q", name, urlQuery.ReplaceAllString(errors.Join(err, ctx.Err()).Error(), "?..."))
 		}
 		l.mu.Unlock()
 		close(l.done)
 		shown()
 	}()
+	l.reply(w)
+}
+
+// urlQuery is where a login's URLs have its codes and state.
+var urlQuery = regexp.MustCompile(`\?[^\s"]+`)
+
+// loginSays is a login's failure in words for the person.
+func loginSays(err error) string {
+	if says := provider.LoginError(""); errors.As(err, &says) {
+		return string(says)
+	}
+	if errors.As(err, new(*url.Error)) {
+		return "The server could not reach the sign-in service. Check its internet connection and try again."
+	}
+	return "The sign-in ended before it was complete. Try again. If it fails again, the server's log has the reason."
+}
+
+// reply is the login's first prompt, or its end.
+func (l *login) reply(w http.ResponseWriter) {
 	select {
 	case <-l.shown:
 	case <-time.After(promptTime):
@@ -144,14 +171,29 @@ func (ls *logins) paste(w http.ResponseWriter, r *http.Request) {
 	if l == nil {
 		return
 	}
-	select {
-	case l.paste <- in.Code:
-		w.WriteHeader(http.StatusNoContent)
-	case <-l.done:
-		fail(w, fmt.Errorf("the login has ended: %+v", l.view()))
-	case <-time.After(promptTime):
-		fail(w, fmt.Errorf("the login takes no paste now: %+v", l.view()))
+	text, ok := pasted(in.Code, l.view().URL)
+	if !ok {
+		http.Error(w, "That is incomplete or from an earlier sign-in. Open the link again and copy all of it.", http.StatusBadRequest)
+		return
 	}
+	select {
+	case l.paste <- text:
+	case <-l.done: // its state says how
+	case <-time.After(promptTime):
+		http.Error(w, "The sign-in is busy. Try again in a moment.", http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// pasted is text without the spaces and line breaks that copying adds. A whole
+// paste has the state of the login's own link, as claude's code#state and an
+// address do. claude does not check it: it would wait without a word on a code
+// with no state, and fail on one of another login.
+func pasted(text, link string) (string, bool) {
+	text = strings.Join(strings.Fields(text), "")
+	u, err := url.Parse(link)
+	return text, err == nil && strings.Contains(text, u.Query().Get("state"))
 }
 
 // get is GET /providers/{name}/login: the login's state and prompt.
@@ -166,7 +208,7 @@ func (ls *logins) find(w http.ResponseWriter, r *http.Request) *login {
 	defer ls.mu.Unlock()
 	l := ls.m[r.PathValue("name")]
 	if l == nil {
-		http.Error(w, "no login started for this provider", http.StatusNotFound)
+		http.Error(w, "This sign-in has ended. Start it again.", http.StatusNotFound)
 	}
 	return l
 }

@@ -156,42 +156,50 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
     const open = h("a", { className: "btn filled open", target: "_blank", rel: "noopener", hidden: true })
     const form = h("form", { hidden: true }, h("div", { className: "form" }, h("div", { className: "form-row" }, paste)))
     const go = connect(form, () => !!paste.value.trim())
-    let live = true
+    let link = "", sent = false
     const end = (st: Login) => {
-      live = false
       if (st.state === "done") return succeed()
-      status.textContent = st.error ?? "The sign-in failed."
+      Object.assign(status, { textContent: st.error ?? "The sign-in failed.", className: "note wrong" })
       form.hidden = open.hidden = go.hidden = motion.hidden = true
       steps.replaceChildren()
       status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
     }
-    // The harness may end it with no paste (a browser on its own machine): watch it the whole time.
+    const start = async () => (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } })).json() as Promise<Login>
+    // The harness may end it with no paste (a browser on its own machine), show its link late (after a download) or
+    // have a new one (from a second page): watch it the whole time. After a refused paste a new one starts on this page.
     const watch = async () => {
-      while (live && steps.isConnected) {
+      let st = await start(), why = ""
+      while (steps.isConnected) {
+        if (sent && st.state === "failed") {
+          why = st.error ?? ""
+          sent = false
+          st = await start()
+        }
+        if (st.state !== "pending") return end(st)
+        if (!st.url) status.textContent = "The server downloads the sign-in program. This can take a few minutes."
+        else if (st.url !== link) draw(st, why)
         await new Promise(t => setTimeout(t, 1500))
-        const st = await get<Login>(path(paths.ProviderLogin, id)).catch(() => null)
-        if (live && st && st.state !== "pending") end(st)
+        st = await get<Login>(path(paths.ProviderLogin, id)).catch(() => st)
       }
     }
     form.onsubmit = e => {
       e.preventDefault()
       const text = paste.value.trim()
       if (!text) return paste.focus()
-      go.disabled = true
-      status.textContent = "Signing in..."
-      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = false; status.textContent = ""; fail(e) })
+      go.disabled = sent = true
+      Object.assign(status, { textContent: "Signing in...", className: "note" })
+      api(path(paths.ProviderLoginCode, id), { json: { code: text } }).catch(e => { go.disabled = sent = false; Object.assign(status, { textContent: e.message, className: "note wrong" }) })
     }
-    show("Sign in to " + o.name, back, [motion, steps, open, form, status], go)
-    api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } }).then(r => r.json() as Promise<Login>).then(st => {
-      if (st.state !== "pending") return end(st)
+    const draw = (st: Login, why: string) => {
+      link = st.url
+      Object.assign(status, { textContent: why, className: "note wrong" })
       const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
       const vendor = o.name.split(" ")[0]
       if (!st.paste) {
         Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
         go.hidden = true
         steps.replaceChildren(h("li", null, "Open " + vendor + " below and sign in."), h("li", null, "Confirm the code ", h("b", null, st.code ?? ""), ". This page goes on by itself."))
-        status.textContent = ""
-        return void watch()
+        return
       }
       // The steps come first, so they are read before the person leaves for the vendor's site.
       Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
@@ -205,10 +213,11 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
           ? [h("li", null, "You end on a page that does not load. That is expected: the address of that page is the sign-in."), h("li", null, "Copy the address from the address bar, come back, and paste it here.")]
           : [h("li", null, vendor + " shows a code. Copy it, come back, and paste it here.")]))
       paste.placeholder = loopback ? "http://127.0.0.1:1455/auth/callback?code=..." : "Code"
+      paste.value = ""
       form.hidden = false
-      status.textContent = ""
-      void watch()
-    }, e => { status.textContent = ""; end({ state: "failed", error: e instanceof Error ? e.message : String(e), text: "", url: "" }) })
+    }
+    show("Sign in to " + o.name, back, [motion, steps, open, form, status], go)
+    watch().catch(e => end({ state: "failed", error: e instanceof Error ? e.message : String(e), text: "", url: "" }))
   }
 
   // localPage connects the user's own OpenAI-compatible server, then lists its models.

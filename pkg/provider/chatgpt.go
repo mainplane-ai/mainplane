@@ -215,20 +215,20 @@ func chatgptLogin(ctx context.Context, dir string, show func(Prompt), paste <-ch
 	}
 	t, err := postToken(ctx, neturl.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {r.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {callback}, "resource": {resource}})
 	if e := (*httpError)(nil); errors.As(err, &e) && e.code == http.StatusBadRequest && bytes.Contains(e.body, []byte("invalid_grant")) {
-		return errors.New("ChatGPT refused the sign-in: Free ChatGPT plans are not supported (invalid_grant)")
+		return fmt.Errorf("%w %w", LoginError("ChatGPT refused the sign-in. Free ChatGPT plans are not supported. With a paid plan, sign in again."), err)
 	}
 	if err != nil {
 		return err
 	}
 	if !slices.Contains(strings.Fields(t.Scope), planScope) {
-		return errors.New("chatgpt: signed in, but the plan usage permission was not granted: log in again and allow it")
+		return fmt.Errorf("%w Scope %q", LoginError("ChatGPT did not give access to your plan. Sign in again and allow it."), t.Scope)
 	}
 	claims, err := idClaims(t.IDToken, id, nonce)
 	if err != nil {
 		return err
 	}
 	if c.Subject != "" && claims.Sub != c.Subject {
-		return errors.New("chatgpt: signed in as another account than this provider's")
+		return LoginError("That is another ChatGPT account. Sign in with the account you used before, or disconnect ChatGPT first.")
 	}
 	c.Email, c.Subject, c.ClientID, c.IDToken = claims.Email, claims.Sub, id, t.IDToken
 	c.AccessToken, c.RefreshToken, c.Scope, c.Expires = t.AccessToken, t.RefreshToken, t.Scope, time.Now().Add(time.Duration(t.ExpiresIn)*time.Second)
