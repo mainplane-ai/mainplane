@@ -15,9 +15,9 @@
     "openrouter": {"name": "OpenRouter", "shape": "openai-chat", "url": "https://openrouter.ai/api/v1", "models_dev": "openrouter"},
     "chatgpt": {"name": "ChatGPT subscription", "shape": "chatgpt", "models_dev": "openai", "plan": true},
     "xai-oauth": {"name": "X Subscription (Grok)", "shape": "xai-oauth", "models_dev": "xai", "plan": true},
-    "opencode-go": {"name": "OpenCode Go", "shape": "openai-chat", "url": "https://opencode.ai/inference/go/openai/v1", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go"},
-    "opencode-go-openai": {"name": "OpenCode Go", "shape": "openai", "url": "https://opencode.ai/inference/go/openai/v1", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go"},
-    "opencode-go-anthropic": {"name": "OpenCode Go", "shape": "anthropic", "url": "https://opencode.ai/inference/go/anthropic", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go"},
+    "opencode-go": {"name": "OpenCode Go", "shape": "openai-chat", "url": "https://opencode.ai/inference/go/openai/v1", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go", "plan": true},
+    "opencode-go-openai": {"name": "OpenCode Go", "shape": "openai", "url": "https://opencode.ai/inference/go/openai/v1", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go", "plan": true},
+    "opencode-go-anthropic": {"name": "OpenCode Go", "shape": "anthropic", "url": "https://opencode.ai/inference/go/anthropic", "session": "x-opencode-session", "group": "opencode-go", "models_dev": "opencode-go", "plan": true},
     "claude-code": {"name": "Claude subscription", "shape": "claude-code", "models_dev": "anthropic", "plan": true}
   },
   "params": {

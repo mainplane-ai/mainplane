@@ -7,7 +7,8 @@
 // OpenRouter model whose price changes by time of day costs its peak price,
 // from OpenRouter, since models.dev holds whichever price held when it looked.
 // DeepSeek's models on its own API and on OpenCode Go cost their peak price too,
-// twice what models.dev has.
+// twice what models.dev has. OpenCode Go publishes what its plan is worth on
+// each model, so its presets have their multiple from there.
 //
 //	go run ./pkg/catalog/build > catalog.json
 package main
@@ -32,7 +33,13 @@ import (
 const (
 	modelsDev       = "https://models.dev/api.json"
 	openRouterPrice = "https://openrouter.ai/api/v1/models"
+	goModels        = "https://opencode.ai/inference/go/v1/models"
 )
+
+// goFee is the USD a month of OpenCode Go, its smallest plan (opencode.ai/docs/go,
+// 2026-12-29). A key does not say its plan. Go Plus is worth half to all of Go's
+// multiple on a model.
+const goFee = 10
 
 // contextLimit caps every preset's context: past it a session costs more per
 // step than it gains, and /continue starts over with a summary.
@@ -54,7 +61,6 @@ type source struct {
 	Providers map[string]struct {
 		catalog.Provider
 		ModelsDev string `json:"models_dev"`
-		Plan      bool   `json:"plan"` // its use counts against the user's plan, not per token: its presets cost nothing, and may have a multiple
 	} `json:"providers"`
 	Params  map[string]map[string]any `json:"params"` // by provider: what every preset of it sends
 	Effort  map[string]map[string]any `json:"effort"` // by provider: the params an effort is, "$" the value
@@ -135,12 +141,22 @@ func run() error {
 			dev["openrouter"].Models[id] = m
 		}
 	}
+	limits, err := goLimits()
+	if err != nil {
+		return err
+	}
 	c := catalog.Catalog{Version: time.Now().UTC().Format(time.RFC3339), Providers: map[string]catalog.Provider{}, Presets: map[string]catalog.Preset{}, Groups: map[string][]string{}}
 	for id, p := range src.Providers {
 		c.Providers[id] = p.Provider
 	}
 	defaults := map[string]string{}
 	for _, s := range src.Presets {
+		if src.Providers[s.Provider].Group == "opencode-go" {
+			if limits[s.Model] == 0 {
+				return fmt.Errorf("%s/%s: no monthly limit in %s", s.Provider, s.Model, goModels)
+			}
+			s.Multiple, s.MultSrc = limits[s.Model]/goFee, goModels
+		}
 		pr, err := preset(src, dev, s)
 		if err != nil {
 			return err
@@ -210,6 +226,29 @@ func peakPrices() (map[string]catalog.Rates, error) {
 		}
 	}
 	return peak, nil
+}
+
+// goLimits are the USD at list price that a month of OpenCode Go covers when it
+// is all of one model, by model.
+func goLimits() (map[string]float64, error) {
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+			Go struct {
+				MonthlyUsage struct {
+					Go float64 `json:"go"`
+				} `json:"monthly_usage"`
+			} `json:"go"`
+		} `json:"data"`
+	}
+	if err := get(goModels, &list); err != nil {
+		return nil, err
+	}
+	limits := map[string]float64{}
+	for _, m := range list.Data {
+		limits[m.ID] = m.Go.MonthlyUsage.Go
+	}
+	return limits, nil
 }
 
 // preset is the catalog's preset for one in source.json.

@@ -31,6 +31,7 @@ import (
 	"github.com/mainplane-ai/mainplane/pkg/api"
 	"github.com/mainplane-ai/mainplane/pkg/catalog"
 	"github.com/mainplane-ai/mainplane/pkg/harness"
+	"github.com/mainplane-ai/mainplane/pkg/provider"
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
@@ -912,9 +913,6 @@ type Spend struct {
 	Tokens   statefile.Usage `json:"tokens"`
 }
 
-// plans are the shapes of the providers a subscription pays for.
-var plans = []string{"chatgpt", "claude-code", "xai-oauth"}
-
 func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 	a.cmu.Lock()
 	err := a.fetch(r.Context())
@@ -992,7 +990,7 @@ func price(cat catalog.Catalog, i api.Info) Spend {
 		s.Name = pr.Name
 	}
 	switch {
-	case slices.Contains(plans, cat.Providers[prov].Shape):
+	case cat.Providers[prov].Plan:
 		s.Billing, s.Plan, s.List = "subscription", pr.PlanCost.Of(i.Usage, i.Long), pr.ListCost.Of(i.Usage, i.Long)
 	case priced && pr.Cost.Rates != catalog.Rates{}:
 		s.Billing, s.Cost = "tokens", pr.Cost.Of(i.Usage, i.Long)
@@ -1036,7 +1034,7 @@ func (a *App) offers(w http.ResponseWriter, r *http.Request) error {
 		for _, k := range cat.Keyed(o.ID) {
 			keyed[k] = cat.Providers[k]
 		}
-		out = append(out, Offer{o.ID, p.Name, o.Section, slices.Contains(plans, p.Shape), keyed})
+		out = append(out, Offer{o.ID, p.Name, o.Section, provider.Logins[p.Shape] != nil, keyed})
 	}
 	return reply(w, out)
 }

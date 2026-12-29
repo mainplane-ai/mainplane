@@ -55,6 +55,7 @@ type Provider struct {
 	Shape   string `json:"shape"`
 	URL     string `json:"url,omitempty"`     // the config's url, where it is not the shape's default
 	Session string `json:"session,omitempty"` // the config's session header
+	Plan    bool   `json:"plan,omitempty"`    // a subscription: its use counts against the user's plan, not per token, so its presets cost nothing
 	Group   string `json:"group,omitempty"`   // providers that take one key, one per shape a vendor's models span: a connector asks once and sets it on each
 }
 
