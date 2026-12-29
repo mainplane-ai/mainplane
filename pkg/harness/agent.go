@@ -697,6 +697,9 @@ func (h *Harness) handoff(ctx context.Context, s *session, why, text string) (st
 		return fail(why)
 	}
 	defer unlock()
+	if _, _, err := h.valid(a.Config.Conf); err != nil { // checked before s says it continues
+		return fail(why + "; the next session cannot start: " + err.Error())
+	}
 	next := statefile.NewID()
 	if _, err := h.append(s, system("continue", next)); err != nil {
 		return "", err

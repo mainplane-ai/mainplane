@@ -1506,6 +1506,34 @@ func TestProviderGaveUp(t *testing.T) {
 	}
 }
 
+// An agent whose provider is removed says so in its session, and its log still
+// reaches the worker. One at its limit does not say that it continues.
+func TestProviderRemoved(t *testing.T) {
+	for input, want := range map[int]string{
+		10:   `unknown provider "fake"`,
+		1500: `context 1500 exceeds limit 1000; the next session cannot start: unknown provider "fake"`,
+	} {
+		r := newRig(t)
+		r.step = func(string) turn {
+			r.h.SetProviders(nil)
+			return turn{code: "x", input: input}
+		}
+		a := r.create(api.AgentCreate{Config: r.conf(1000, 0, "w1")}, "web")
+		if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
+			t.Fatal(err)
+		}
+		r.until(func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.stopped) > 0 })
+		s := r.sessions(a.ID)
+		chain := r.chain(s[0])
+		if tip := chain[len(chain)-1]; len(s) != 1 || tip.Kind != statefile.Error || !strings.HasPrefix(string(tip.Body), want) || len(r.bodies(s[0], statefile.System, "continue")) != 0 {
+			t.Fatalf("sessions %v, tip %+v %q", s, tip.Header, tip.Body)
+		}
+		if b, err := os.ReadFile(filepath.Join(r.dir, "scratch", "logs", s[0]+".log")); err != nil || !strings.Contains(string(b), want) {
+			t.Fatalf("log on the worker: %v\n%s", err, b)
+		}
+	}
+}
+
 // A call to an offline worker says since when it is offline, when the harness
 // saw it disconnect, and only that it is not connected when it did not.
 func TestOfflineSince(t *testing.T) {
