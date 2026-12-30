@@ -8,7 +8,7 @@ one. This document lists the providers and the easiest way to connect each.
 | Subscriptions | Claude, ChatGPT, X Subscription (Grok), OpenCode Go | `mainplane signin` or a key |
 | API keys | Anthropic, OpenAI, Google, Amazon Bedrock, OpenRouter, and more | a key |
 | Your own model server | Ollama, vLLM, LM Studio, llama.cpp | a URL |
-| LLM gateway | A company's LiteLLM or a similar proxy | a URL and a key |
+| LLM gateway | LiteLLM or similar | a URL and a key |
 
 A subscription is usually the best value. An API key is the fastest start.
 
@@ -121,6 +121,18 @@ mainplane provider ollama openai-chat http://gpu-box:11434/v1
 
 See [Local LLMs](local-llms.md).
 
+## LLM gateways
+
+A gateway, such as a company's LiteLLM, is a custom provider. The shape depends
+on the models behind it:
+
+```shell
+mainplane provider gateway openai-chat https://gateway.example.com/v1 <key>  # Claude, Gemini
+mainplane provider gateway-gpt openai https://gateway.example.com/v1 <key>   # GPT
+```
+
+Claude is cached only when the model's name contains `claude`.
+
 ## Custom providers
 
 A provider in the config has a free name and a `shape`, the API it speaks:
@@ -149,36 +161,5 @@ within the provider, and never changes. When an account is removed, the sessions
 and agents on it stop with an error until you pick a model again.
 
 `mainplane provider <name> <shape> <url> [key]` adds one from the CLI.
-
-## LLM gateways
-
-A gateway is a server between Mainplane and the model vendors. It holds the
-vendor keys and gives its users a URL and a key of its own. To Mainplane it is
-a custom provider. Mainplane contains no gateway code and installs none.
-
-One gateway can be several providers, one for each shape it speaks. Tested with
-LiteLLM 1.114.2, with Claude, GPT and Gemini models behind it:
-
-| Shape | URL | Behavior |
-|---|---|---|
-| `anthropic` | `https://gateway.example.com` | Claude, GPT and Gemini work. The API requires `max_tokens` in a session's `params`. Claude reasoning is kept between steps |
-| `openai` | `https://gateway.example.com/v1` | GPT works and keeps its reasoning. Claude and Gemini work only with `drop_params: true` in LiteLLM's config, and nothing is cached for Claude |
-| `openai-chat` | `https://gateway.example.com/v1` | Claude and Gemini work. Claude reasoning is not kept. GPT-5.6 Sol, GPT-6.1 Sol and GPT-6.2 Sol work only in a session whose `params` set `reasoning_effort`, and their reasoning is not kept |
-
-- Without `drop_params: true`, LiteLLM 1.114.2 refuses the `prompt_cache_key`
-  field for Claude and Gemini. Of the three shapes, only `openai` sends the
-  field to a gateway.
-- Claude caches only what a request marks. `anthropic` and `openai-chat` send
-  the marks when the model name contains `claude`. Under another name, such as
-  `team-smart`, each step pays the full input price.
-- The web UI and the terminal app list the models of an `openai-chat` provider.
-  A session on one of them has no `params`, no image input, and the provider's
-  `context_limit`, or 30,000 tokens. The CLI can set all three:
-
-  ```shell
-  echo '{"model":"gateway/claude-haiku-5-5","context_limit":200000,"input":["image/png","image/jpeg"],"params":{"max_tokens":32000},"workers":[{"name":"admin"}]}' | mainplane new
-  ```
-
-- The catalog has no price for a gateway's models, so their cost is not counted.
 
 Code: the `Provider` type in `pkg/server/server.go`.
