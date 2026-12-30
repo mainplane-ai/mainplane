@@ -2,6 +2,28 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.7.0
+
+Several accounts for each provider, and much faster drives on macOS. Update the server before the clients (the CLI and the TUI on other machines).
+
+- Accounts: a provider can have several keys or sign-ins. Settings > Providers in the web UI adds, names, orders and disconnects them. An agent stays on its account, a new agent takes its maker's, and anything else new takes the first. When a provider has more than one, choose the account in the model menu, under the effort
+- Accounts: the first start of v0.7.0 moves the config to a new format and keeps the old one, with its keys, as `config.json.v0`. To go back to v0.6.16, put `config.json.v0` back as `config.json` first, then run `mainplane-server update v0.6.16`. Keys work then, sign-ins must be done again, and accounts added since are lost (`docs/self-hosting.md`)
+- Accounts: `GET /providers` lists each provider's accounts, `PUT /providers/{name}` and the sign-in take the account they are for, and `PUT /providers/{name}/order` sets the order. A client that names no account sets the first
+- macOS: folders on a far drive open much faster. In our test, 175 ms from the server, the Finder showed a folder of 1,000 files in about 20 seconds; before, it showed nothing within 4 minutes
+- macOS: the worker's log is limited to 10 MB plus one older copy, and has a line a minute on drive speed while a drive is in use. The line has no file names and stays on the Mac
+- Drives: a new drive opens only file sharing, from its workers to its server (NFS on TCP 2049 for Linux and macOS, SMB on TCP 445 for Windows). It gives no ssh or other ports between workers that have no link. For those, add a link: it opens every port, both ways, as before
+- Drives: a drive no longer adds links to the config, and `PUT /drives/{name}` answers `{}`. Links that an older version added for a drive stay in your config, with every port open, until you remove them
+- Install no longer fails when Cloudflare is slow to publish a new server's URL: the server keeps its quick tunnel for up to 30 minutes and install waits
+- Install: on macOS and Linux, a refused install (such as over a broken config, or one from a newer release) no longer leaves a server that cannot start again
+- Providers: a refused or incomplete sign-in code says so in one sentence, and the next try works. A page that is reloaded, or open twice, keeps the same sign-in link
+- Providers: Claude Code is downloaded once for every sign-in, and Disconnect no longer deletes it
+- Harness: a session whose provider or account was removed says so in the chat. After you pick another model, or add the provider again, it goes on
+- Web: a project's agents list opens at once, and no longer lists the orchestrator. `GET /projects/{id}/agents` answers only each agent's id, name, model, status, updated and sessions; the rest is in `GET /agents/{id}`
+- Usage: the use of a subscription (Claude, ChatGPT, X, OpenCode Go) shows as an estimate in dollars of the plan's fee, such as `~$3.10 plan usage`, in the web and the TUI. It is never part of the billed cost
+- Catalog: Kimi K3.2 Flash on Moonshot, at effort high, is Moonshot's default
+- Go API: `provider.ClaudeCode` and the functions in `provider.Logins` take the folder for programs after the sign-in's folder, and `provider.Config` has it as `Programs`
+- Docs: `docs/self-hosting.md` says what Cloudflare cannot read, and `docs/providers.md` how a Claude plan is used
+
 ## v0.6.16
 
 - Web: Settings > Providers says when a Claude subscription's sign-in expires, with Sign in again beside it. From three days before, a red dot shows on Settings, the Providers tab and the provider. `GET /providers` has the date as `sign_in_ends`
