@@ -156,9 +156,10 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
   // move puts the account at another place among its provider's. The view does not wait for the server.
   let moved: Promise<unknown> = Promise.resolve()
   const move = (c: Connected, a: AccountInfo, to: number, focus: string) => {
-    const ids = c.accounts.filter(b => b !== a).map(b => b.id)
+    const now = infos.filter(i => c.infos.some(x => x.name === i.name)) // not those of c: a refresh with no news leaves the rows as they are
+    const ids = [...new Set(now.flatMap(i => i.accounts!.map(b => b.id)))].filter(id => id !== a.id)
     ids.splice(to, 0, a.id)
-    const calls = infos.filter(i => c.infos.some(x => x.name === i.name)).map(i => { // not those of c: a refresh with no news leaves the rows as they are
+    const calls = now.map(i => {
       i.accounts!.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id))
       return [path(paths.ProviderOrder, i.name), i.accounts!.map(x => x.id)] as const
     })
