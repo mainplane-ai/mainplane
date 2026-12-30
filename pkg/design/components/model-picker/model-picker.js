@@ -56,6 +56,7 @@
   };
   // toggleSub opens the effort list beside the picker, its first row level with the Effort row (left of it where there is no room).
   const toggleSub = (p, r) => {
+    shut(p, r);
     const sub = document.getElementById(r.getAttribute("aria-controls"));
     sub.hidden = !sub.hidden; r.setAttribute("aria-expanded", String(!sub.hidden));
     if (sub.hidden || !sub.offsetParent) return;
@@ -64,10 +65,13 @@
     sub.style.left = (right ? b.right - 3 : Math.max(8, b.left - sub.offsetWidth + 3)) - s.left + "px";
     sub.style.top = Math.min(rr.top - 6, innerHeight - sub.offsetHeight - 8) - s.top + "px";
   };
-  const close = (p) => { const t = document.querySelector(`[data-picker="${p.id}"]`); if (!t) return; p.hidden = true; p.querySelectorAll(".pk-more[aria-controls]").forEach((r) => { r.setAttribute("aria-expanded", "false"); document.getElementById(r.getAttribute("aria-controls")).hidden = true; }); t.setAttribute("aria-expanded", "false"); t.classList.remove("is-open"); t.focus(); };
+  // shut closes the lists beside the picker, but the one of the row r.
+  const shut = (p, r) => p.querySelectorAll(".pk-more[aria-controls]").forEach((o) => { if (o !== r) { o.setAttribute("aria-expanded", "false"); document.getElementById(o.getAttribute("aria-controls")).hidden = true; } });
+  const close = (p) => { const t = document.querySelector(`[data-picker="${p.id}"]`); if (!t) return; p.hidden = true; shut(p); t.setAttribute("aria-expanded", "false"); t.classList.remove("is-open"); t.focus(); };
   const place = (p, t) => {
     const s = p.offsetParent.getBoundingClientRect(), b = t.getBoundingClientRect();
-    p.style.top = b.bottom - s.top + 4 + "px";
+    p.style.maxHeight = Math.max(200, innerHeight - b.bottom - 12) + "px"; // the list gives way, the foot stays in the window
+    p.style.top = Math.min(b.bottom + 4, innerHeight - p.offsetHeight - 8) - s.top + "px";
     p.style.left = Math.max(8, b.right - s.left - p.offsetWidth + 2) + "px";
   };
   const open = (p, t) => {
@@ -78,9 +82,9 @@
     if (cur) { const l = p.querySelector(".pk-list"); l.scrollTop = cur.offsetTop - l.clientHeight / 2 + cur.offsetHeight / 2; setActive(p, cur); }
     input.focus({ preventScroll: true });
   };
-  // init sets a picker up; one made before it is in the page is given its trigger and effort list.
-  const more = (p) => p.querySelector(".pk-more[aria-controls]");
-  const init = (p, t = p.id && document.querySelector(`[data-picker="${p.id}"]`), sub = more(p) && document.getElementById(more(p).getAttribute("aria-controls"))) => {
+  // init sets a picker up; one made before it is in the page is given its trigger and the lists its rows open.
+  const lists = (p) => [...p.querySelectorAll(".pk-more[aria-controls]")].map((r) => document.getElementById(r.getAttribute("aria-controls"))).filter(Boolean);
+  const init = (p, t = p.id && document.querySelector(`[data-picker="${p.id}"]`), subs = lists(p)) => {
     const input = p.querySelector("input");
     input?.addEventListener("input", () => filter(p, input.value));
     input?.addEventListener("keydown", (e) => {
@@ -97,12 +101,12 @@
     });
     p.addEventListener("pointermove", (e) => { const r = e.target.closest(".pk-row"); if (r && rows(p).includes(r) && !r.classList.contains("is-active")) setActive(p, r); });
     p.addEventListener("click", (e) => { const r = e.target.closest(".pk-row"); if (r && rows(p).includes(r)) pick(p, r); });
-    sub?.addEventListener("click", (e) => { const r = e.target.closest(".pk-row"); if (r) pick(p, r); });
+    subs.forEach((s) => s.addEventListener("click", (e) => { const r = e.target.closest(".pk-row"); if (r) pick(p, r); }));
     // Static fixture states: center the current model in anchored pickers, line the effort submenu up with its row.
     if (t) {
       t.addEventListener("click", () => (p.hidden ? open(p, t) : close(p)));
       // A press outside the picker, its effort list and its trigger closes it.
-      document.addEventListener("pointerdown", (e) => { if (!p.hidden && p.isConnected && !p.contains(e.target) && !sub?.contains(e.target) && !t.contains(e.target)) close(p); });
+      document.addEventListener("pointerdown", (e) => { if (!p.hidden && p.isConnected && !p.contains(e.target) && !subs.some((s) => s.contains(e.target)) && !t.contains(e.target)) close(p); });
       requestAnimationFrame(() => { if (p.hidden) return; place(p, t); const cur = p.querySelector('.pk-list [aria-selected="true"]'), l = p.querySelector(".pk-list"); if (cur) l.scrollTop = cur.offsetTop - l.clientHeight / 2 + cur.offsetHeight / 2; });
     }
     const pair = p.parentElement?.classList.contains("pk-pair") && p.nextElementSibling;

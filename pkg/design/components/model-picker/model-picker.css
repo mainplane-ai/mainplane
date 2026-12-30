@@ -47,7 +47,7 @@
 .pk-empty p { margin: 0; }
 
 /* Effort submenu: same panel, no search, narrow; first row level with the Effort row. */
-.model-picker.pk-sub { width: 132px; padding: var(--pk-pad); }
+.model-picker.pk-sub { width: max-content; min-width: 132px; max-width: min(280px, 100% - 16px); padding: var(--pk-pad); }
 
 /* Trigger */
 .model-trigger .pk-effort { margin-left: 6px; color: var(--color-text-2); }

@@ -1,14 +1,14 @@
 // The page: a list of projects beside the one in view. A project is seen as
 // its dashboard, with the place to write to its orchestrator always there.
 
-import { type Key, type Member, type Model, type Project, acted, api, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
+import { type Key, type Member, type Model, type Project, acted, api, ask, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
 import { chat } from "./chat"
 import { rich } from "./rich"
 import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
 import { drawer } from "./drawer"
-import { dot, ends, expires, providersPanel } from "./providers"
+import { type Read, type Host, dot, ending, providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
 import { path, paths, type AgentInfo, type Conf, type ProviderInfo } from "./api.gen"
@@ -36,15 +36,15 @@ const mark = () => Object.assign(h("span", { className: "mark" }), { innerHTML: 
 const menuButton = (button: HTMLElement, menu: HTMLElement) => (button.onclick = () => MPMenu.open(menu, button), [button, menu])
 const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"), h("span", { className: "badge dot danger corner" }))
 const waiting = (v: Settings["version"]) => !!v.latest && v.latest !== v.current
-let update = false, ending = false
+let update = false, expiring = false
 const mind = () => {
-  gear.classList.toggle("update", update || ending)
-  gear.ariaLabel = ["Settings", update && "update available", ending && "sign in again"].filter(Boolean).join(", ")
-  document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", ending)
+  gear.classList.toggle("update", update || expiring)
+  gear.ariaLabel = ["Settings", update && "update available", expiring && "sign in again"].filter(Boolean).join(", ")
+  document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", expiring)
 }
 const updated = (v: Settings["version"]) => { update = waiting(v); mind() }
-addEventListener("providers", e => { ending = (e as CustomEvent<ProviderInfo[]>).detail.some(p => ends(p) && expires(ends(p)!).soon); mind() })
-const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: await get<ProviderInfo[]>(paths.Providers) })) }
+addEventListener("providers", e => { expiring = ending((e as CustomEvent<Read>).detail.infos); mind() })
+const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: { at: Date.now(), infos: await get<ProviderInfo[]>(paths.Providers) } })) }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {
@@ -545,30 +545,17 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
 // sheet is a dialog over the view, its buttons in its foot. Close goes back
 // to where it was opened. What floats over it (a picker) goes in the scrim.
 function sheet(title: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
-  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) dismiss() } },
+  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s && !s.querySelector(".focus")) dismiss() } },
     h("div", { className: "sheet", role: "dialog", ariaModal: "true", ariaLabel: title },
       h("header", null, h("hgroup", null, h("h2", null, title)), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
       h("div", { className: "body" }, ...body), ...(foot.length ? [h("footer", null, ...foot)] : [])), ...over)
   // The sheet goes down first, then its path: no view transition over it.
   const dismiss = drawer(s, () => { const from = location.pathname; history.pushState(null, "", close); move(from, true) })
-  addEventListener("keydown", e => e.key === "Escape" && s.isConnected && dismiss())
+  addEventListener("keydown", e => { if (e.key !== "Escape" || !s.isConnected) return; const back = s.querySelector<HTMLElement>(".focus .back"); back ? back.click() : dismiss() })
   // On a phone (iOS): close at the top left, what the foot does at the top right.
   if (matchMedia("(max-width: 700px)").matches) s.querySelector(".sheet > header")!.append(...foot)
   return s
 }
-
-// ask is an alert of two choices, Cancel and a destructive act: true when the act is chosen.
-const ask = (title: string, text: string, act: string) => new Promise<boolean>(done => {
-  const end = (v: boolean) => { s.remove(); removeEventListener("keydown", esc, true); done(v) }
-  const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); end(false) } } // before the sheet's Escape, which closes it
-  const cancel = h("button", { className: "btn lg", onclick: () => end(false) }, "Cancel")
-  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) end(false) } },
-    h("div", { className: "alert", role: "alertdialog", ariaModal: "true", ariaLabel: title }, h("h2", null, title), h("p", null, text),
-      h("div", { className: "alert-actions" }, cancel, h("button", { className: "btn lg tinted danger", onclick: () => end(true) }, act))))
-  document.body.append(s)
-  addEventListener("keydown", esc, true)
-  cancel.focus()
-})
 
 // row is a form's row: its name and its control. No help text under the name: the name says enough.
 const row = (label: string, control: HTMLElement, tag: "label" | "div" = "label") =>
@@ -581,8 +568,8 @@ async function options(cur?: AgentInfo): Promise<{ el: HTMLElement[]; over: HTML
   const [workers, apps] = await Promise.all([get<{ name: string; refused?: string }[]>(paths.Workers), get<{ name: string }[]>(paths.Apps)])
   // The sheet does not wait for the models, which a provider may be slow to list: the picker is made again when they come.
   let pk = picker([], cur?.config, null)
-  const listed = get<Model[]>("/models").then(models => {
-    const now = picker(models, cur?.config, localStorage.getItem(lastModel))
+  const listed = Promise.all([get<Model[]>("/models"), get<ProviderInfo[]>(paths.Providers)]).then(([models, provs]) => {
+    const now = picker(models, cur?.config, localStorage.getItem(lastModel), provs)
     pk.trigger.replaceWith(now.trigger)
     pk.pops.forEach((p, i) => p.replaceWith(now.pops[i]))
     pk = now
@@ -797,7 +784,19 @@ async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLEl
       h("div", { className: "form-row foot" }, ...(notes ? [more] : []), now)), line)
   }
 
-  const provs = providersPanel(undefined, signal)
+  // A sign-in or a local server takes the whole of Settings: a page pushed over the tabs, its back arrow the way out.
+  const show: Host["show"] = (title, back, nodes, go) => {
+    const sheet = s.querySelector<HTMLElement>(".sheet")!, old = sheet.querySelector<HTMLElement>(":scope > .focus")
+    const slide = (el: HTMLElement, out: boolean) => el.animate([{ transform: "translateX(100%)" }, { transform: "none" }], { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 350, easing: "cubic-bezier(.3,1,.4,1)", direction: out ? "reverse" : "normal" })
+    for (const el of sheet.children) (el as HTMLElement).inert = !!back
+    if (!back) { if (old) slide(old, true).onfinish = () => old.remove(); return }
+    const up = h("button", { className: "btn icon ghost back", type: "button", ariaLabel: "Back to Providers", onclick: back }, icon("chevron-left"))
+    const page = h("div", { className: "focus" }, matchMedia("(max-width: 700px)").matches ? h("div", { className: "toolbar" }, up, h("span", { className: "title" }, h("b", null, title))) : h("header", null, up, h("hgroup", null, h("h2", null, title))),
+      h("div", { className: "body" }, h("div", { className: "providers" }, ...nodes, ...(go ? [h("div", { className: "actions" }, go)] : []))))
+    if (old) old.replaceWith(page)
+    else { sheet.append(page); slide(page, false) }
+  }
+  const provs = providersPanel({ show }, signal)
 
   // Instructions: the lines every new session gets after the system prompt.
   const box = h("textarea", { className: "input textarea", rows: 16, value: st.prompt.lines.join("\n"), ariaLabel: "Instructions" })
@@ -882,7 +881,7 @@ async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLEl
   if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(dot())
   const subs = s.querySelector("[role=tab][value=providers]")!
   subs.append(dot())
-  subs.classList.toggle("ending", ending)
+  subs.classList.toggle("ending", expiring)
   return s
 }
 

@@ -129,9 +129,8 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
           show: (title, back, nodes, go) => {
             if (step !== "provider") return // gone on before the catalog came
             if (go) go.className = "btn lg filled"
-            const body = h("div", { className: "providers" }, ...nodes)
-            if (back) page(title, "", [body], go, undefined, back)
-            else page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", [body], null)
+            if (back) page(title, "", [h("div", { className: "providers" }, ...nodes)], go, undefined, back)
+            else page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", nodes, null)
             root.closest("main")?.scrollTo(0, 0)
           },
           done: () => move(1),

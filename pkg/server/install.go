@@ -121,11 +121,16 @@ func (c *Config) Expand() error {
 // starts: the tokens it prints name no URL, and Reached waits for one. Dir is
 // root's and the operator's alone: the config holds the keys, and admin runs
 // code as the operator so that it may read and edit them.
-func Install(c *Config, keep bool) error {
+func Install(c *Config, keep bool) (err error) {
+	defer func() { // a server that runs on, or starts again, still reads Dir
+		if err != nil {
+			err = errors.Join(err, handBack())
+		}
+	}()
 	if err := prepare(); err != nil {
 		return err
 	}
-	_, err := os.Stat(Conf)
+	_, err = os.Stat(Conf)
 	b, _ := os.ReadFile(Conf) // none, or a broken one, is not old
 	// stopped first: a v0.6 one that runs would write back a config with no keys
 	if _, old, _ := Migrate(b); old {
