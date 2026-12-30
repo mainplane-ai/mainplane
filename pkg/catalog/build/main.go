@@ -147,6 +147,9 @@ func run() error {
 	}
 	c := catalog.Catalog{Version: time.Now().UTC().Format(time.RFC3339), Providers: map[string]catalog.Provider{}, Presets: map[string]catalog.Preset{}, Groups: map[string][]string{}}
 	for id, p := range src.Providers {
+		if p.Shape == "openai-chat" && !slices.Contains(provider.KeyedURLs, p.URL) {
+			return fmt.Errorf("%s: %q is not in provider.KeyedURLs, so it would get no prompt_cache_key", id, p.URL)
+		}
 		c.Providers[id] = p.Provider
 	}
 	defaults := map[string]string{}

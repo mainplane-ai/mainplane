@@ -8,6 +8,7 @@ one. This document lists the providers and the easiest way to connect each.
 | Subscriptions | Claude, ChatGPT, X Subscription (Grok), OpenCode Go | `mainplane signin` or a key |
 | API keys | Anthropic, OpenAI, Google, Amazon Bedrock, OpenRouter, and more | a key |
 | Your own model server | Ollama, vLLM, LM Studio, llama.cpp | a URL |
+| LLM gateway | LiteLLM or similar | a URL and a key |
 
 A subscription is usually the best value. An API key is the fastest start.
 
@@ -119,6 +120,18 @@ mainplane provider ollama openai-chat http://gpu-box:11434/v1
 ```
 
 See [Local LLMs](local-llms.md).
+
+## LLM gateways
+
+A gateway, such as a company's LiteLLM, is a custom provider. The shape depends
+on the models behind it:
+
+```shell
+mainplane provider gateway openai-chat https://gateway.example.com/v1 <key>  # Claude, Gemini
+mainplane provider gateway-gpt openai https://gateway.example.com/v1 <key>   # GPT
+```
+
+Claude is cached only when the model's name contains `claude`.
 
 ## Custom providers
 

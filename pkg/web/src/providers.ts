@@ -1,5 +1,5 @@
 // The Providers tab of Settings: each connected provider opens to its accounts, and Add provider to the catalog.
-// A key is typed in its row; a sign-in or a local server is a page of its own.
+// A key is typed in its row; a sign-in or a custom server is a page of its own.
 
 import { api, ask, get, h, icon } from "./api"
 import { type AccountInfo, type AgentInfo, type ProviderInfo, path, paths } from "./api.gen"
@@ -49,7 +49,7 @@ const gut = (lead: Node | string = "") => h("span", { className: "gut" }, lead)
 const chevron = () => Object.assign(icon("chevron-right"), { className: "chev" })
 const phone = () => matchMedia("(max-width: 700px)").matches
 
-// Host shows the panel's pages: the list, which has no back, and over it a sign-in or a local server, with its go
+// Host shows the panel's pages: the list, which has no back, and over it a sign-in or a custom server, with its go
 // button. The onboarding has done, called once a provider is connected, and shows the catalog alone.
 export type Host = { show: (title: string, back: (() => void) | null, nodes: Node[], go: HTMLButtonElement | null) => void; done?: () => void }
 
@@ -254,7 +254,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
         const had = cs.find(c => c.offer === o)
         if (had) return [entry(o.name, () => (host.done ? host.done() : (adding = false, find = keying = "", opened.add(o.name), draw(`[data-id="${o.name}"]`))), "Connected")]
         return [entry(o.name, () => (o.sign_in ? signin(o) : key(keying === o.name ? "" : o.name))), ...(keying === o.name ? keyRows(o) : [])]
-      }))), ...("local server ollama lm studio vllm".includes(s) ? group("Local", [entry("Local server", localPage)]) : []))
+      }))), ...("custom server local server ollama lm studio vllm llm gateway proxy litellm".includes(s) ? group("Custom", [entry("Custom server", localPage)]) : []))
       if (!sections.firstChild) sections.append(h("p", { className: "note" }, "No provider with this name"))
     }
     q.oninput = () => { find = q.value; keying = ""; fill() }
@@ -347,7 +347,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
     const k = input({ type: "password", placeholder: "Optional", ariaLabel: "API key", autocomplete: "new-password" })
     const limit = input({ type: "number", placeholder: "30000", ariaLabel: "Context limit", min: "1000" })
     const form = h("form", null, h("div", { className: "form" }, field("Name", name), field("Address", url), field("API Key", k), field("Context Limit", limit)),
-      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, at an address the Mainplane server can reach. Its models show under Custom."))
+      h("p", { className: "note" }, "A server that speaks the OpenAI chat API, such as a local model server or a company's LLM gateway, at an address the Mainplane server can reach. Its models show under Custom."))
     const go = connect(form, () => !!name.value.trim() && !!url.value.trim())
     form.onsubmit = e => {
       e.preventDefault()
@@ -357,7 +357,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
       api(path(paths.Provider, n), { method: "PUT", json: { shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
         .then(() => succeed(n), e => { go.disabled = false; fail(e) })
     }
-    host.show("Local server", list, [form], go)
+    host.show("Custom server", list, [form], go)
     name.focus()
   }
 

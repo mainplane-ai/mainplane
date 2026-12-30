@@ -31,9 +31,9 @@ var chatLimits = Limits{Side: 2576, Pixels: 3_700_000, Bytes: 3_750_000, Count: 
 // its thinking record, a JSON array, replayed as reasoning_details.
 func OpenAIChat(url, key string) Provider {
 	return Provider{
-		URL:      base(url, "https://api.openai.com/v1") + "/chat/completions",
+		URL:      base(url, openaiURL) + "/chat/completions",
 		Key:      key,
-		Envelope: openaiChat{moonshot: base(url, "") == moonshotURL, mistral: base(url, "") == mistralURL},
+		Envelope: openaiChat{moonshot: base(url, "") == moonshotURL, mistral: base(url, "") == mistralURL, keyed: slices.Contains(KeyedURLs, base(url, openaiURL))},
 		Headers:  bearer,
 	}
 }
@@ -41,13 +41,27 @@ func OpenAIChat(url, key string) Provider {
 // openaiChat is the Chat Completions envelope. moonshot is Moonshot's own
 // API, the one endpoint known to take Kimi K3's prompt_cache_options: other
 // vendors that serve kimi-k3 are untested with it. mistral is Mistral's own
-// API, whose messages hold thinking as a chunk of content.
-type openaiChat struct{ moonshot, mistral bool }
+// API, whose messages hold thinking as a chunk of content. keyed sends
+// prompt_cache_key.
+type openaiChat struct{ moonshot, mistral, keyed bool }
 
 const (
 	moonshotURL = "https://api.moonshot.ai/v1"
 	mistralURL  = "https://api.mistral.ai/v1"
 )
+
+// KeyedURLs are OpenAI's own API and the catalog's openai-chat providers, the
+// endpoints known to take prompt_cache_key. A gateway may refuse the field:
+// LiteLLM by default answers 400 to it for Claude and Gemini. The catalog's
+// build fails on an openai-chat provider that is not here.
+var KeyedURLs = []string{
+	openaiURL, moonshotURL, mistralURL,
+	"https://api.deepseek.com",
+	"https://api.z.ai/api/paas/v4",
+	"https://api.xiaomimimo.com/v1",
+	"https://openrouter.ai/api/v1",
+	"https://opencode.ai/inference/go/openai/v1",
+}
 
 func (openaiChat) Name() string { return "openai-chat" }
 
@@ -169,8 +183,11 @@ type chatCallBody struct {
 func (e openaiChat) Compile(req Request) ([]byte, Cache, error) {
 	system, rest := Split(req.Context)
 	rest = fit(e, rest, chatLimits)
-	body := chatReq{Model: req.Model, Stream: true, StreamOptions: chatStreamOptions{IncludeUsage: true}, CacheKey: req.Key, Messages: []chatMsg{}}
-	var cache Cache // other vendors: prompt_cache_key routes to the prefix the server caches itself
+	body := chatReq{Model: req.Model, Stream: true, StreamOptions: chatStreamOptions{IncludeUsage: true}, Messages: []chatMsg{}}
+	if e.keyed {
+		body.CacheKey = req.Key // routes to the prefix the server caches itself
+	}
+	var cache Cache
 	var mark *anthCache
 	switch {
 	case claude(req.Model):
