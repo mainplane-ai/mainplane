@@ -16,7 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mainplane-ai/mainplane/pkg/harness"
 	"github.com/mainplane-ai/mainplane/pkg/provider"
+	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
 // A person signs in within minutes; a login left open past this is
@@ -27,24 +29,26 @@ const (
 )
 
 // logins runs provider logins, one at a time per provider name: a start
-// while one is pending joins it, so a code copied before the page was reloaded
-// still works. On success the provider joins the config at path,
-// with its shape and no key, and is served at once.
+// while one is pending for the same account joins it, so a code copied before
+// the page was reloaded still works, and one for another account ends it. On
+// success the provider joins the config at path, with its shape and no key,
+// and is served at once.
 type logins struct {
 	ctx   context.Context
 	path  string
-	serve func(map[string]provider.Provider)
+	serve func(map[string][]harness.Account)
 	mu    sync.Mutex
 	m     map[string]*login
 }
 
 type login struct {
-	mu     sync.Mutex
-	st     provider.LoginState
-	shown  chan struct{} // closed at the first prompt or the end
-	done   chan struct{} // closed at the end
-	paste  chan string
-	cancel context.CancelFunc
+	account string // its id, or newAccount
+	mu      sync.Mutex
+	st      provider.LoginState
+	shown   chan struct{} // closed at the first prompt or the end
+	done    chan struct{} // closed at the end
+	paste   chan string
+	cancel  context.CancelFunc
 }
 
 func (l *login) view() provider.LoginState {
@@ -53,14 +57,14 @@ func (l *login) view() provider.LoginState {
 	return l.st
 }
 
-// start is POST /providers/{name}/login with {"shape","url"}: a provider the
-// config has keeps its own unless the body names them. It replies with the
-// first prompt.
+// start is POST /providers/{name}/login with {"shape","url","account"}: a
+// provider the config has keeps its own unless the body names them. It replies
+// with the first prompt.
 func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	var in Provider
+	var in change
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxKey)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
-		fail(w, fmt.Errorf("the body is {\"shape\",\"url\"}: %w", err))
+		fail(w, fmt.Errorf("the body is {\"shape\",\"url\",\"account\"}: %w", err))
 		return
 	}
 	if name != filepath.Base(name) || !filepath.IsLocal(name) {
@@ -80,33 +84,48 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, fmt.Errorf("provider %s: shape %q has no login; it takes a key: mainplane key", name, in.Shape))
 		return
 	}
-	dir := providerDir(filepath.Dir(ls.path), name)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		fail(w, err)
+	id := c.Providers[name].accountFor(name, in.Account)
+	if !statefile.ValidID(id) {
+		fail(w, fmt.Errorf("bad account id %q", id))
 		return
 	}
+	if in.Account != newAccount {
+		in.Account = id
+	}
+	dir := accountDir(filepath.Dir(ls.path), name, id)
 	ls.mu.Lock()
 	if l := ls.m[name]; l != nil && l.view().State == "pending" {
-		ls.mu.Unlock()
-		l.reply(w)
-		return
+		if l.account == in.Account {
+			ls.mu.Unlock()
+			l.reply(w)
+			return
+		}
+		l.cancel()
+		<-l.done
 	}
 	ctx, cancel := context.WithTimeout(ls.ctx, loginTime)
-	l := &login{st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
+	l := &login{account: in.Account, st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
 	ls.m[name] = l
 	ls.mu.Unlock()
 	var once sync.Once
 	shown := func() { once.Do(func() { close(l.shown) }) }
 	go func() {
 		defer cancel()
-		err := run(ctx, dir, programsDir(filepath.Dir(ls.path)), func(p provider.Prompt) {
-			l.mu.Lock()
-			l.st.Prompt = p
-			l.mu.Unlock()
-			shown()
-		}, l.paste)
+		err := os.MkdirAll(dir, 0o700)
 		if err == nil {
-			err = saveProvider(ls.path, name, Provider{Shape: in.Shape, URL: in.URL}, ls.serve)
+			err = run(ctx, dir, programsDir(filepath.Dir(ls.path)), func(p provider.Prompt) {
+				l.mu.Lock()
+				l.st.Prompt = p
+				l.mu.Unlock()
+				shown()
+			}, l.paste)
+		}
+		if err == nil {
+			err = saveProvider(ls.path, name, change{Provider: Provider{Shape: in.Shape, URL: in.URL}, Account: id}, ls.serve)
+		}
+		// a failed first sign-in leaves no folder; one the config has may hold a good one
+		if now, e := loadConfig(ls.path); err != nil && e == nil && now.Providers[name].account(id) < 0 {
+			err = errors.Join(err, os.RemoveAll(dir))
 		}
 		l.mu.Lock()
 		l.st.State = "done"

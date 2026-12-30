@@ -162,7 +162,7 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 		if err := peek(r, &c); err != nil {
 			return err
 		}
-		if err := o.fill(r.Context(), &c, caller); err != nil {
+		if err := o.fill(r.Context(), &c, caller, a); err != nil {
 			return err
 		}
 		b, err := json.Marshal(c)
@@ -262,7 +262,7 @@ func (o *App) create(w http.ResponseWriter, r *http.Request, caller api.Agent) e
 	}
 	if c.Config == nil {
 		c.Config = &caller.Config
-	} else if err := o.fill(r.Context(), c.Config, caller); err != nil {
+	} else if err := o.fill(r.Context(), c.Config, caller, caller); err != nil {
 		return err
 	}
 	if c.Config.ColdLimit == 0 {
@@ -301,13 +301,16 @@ func (o *App) create(w http.ResponseWriter, r *http.Request, caller api.Agent) e
 	return nil
 }
 
-// fill gives a config what it leaves out: the caller's workers, and the
-// context limit, tools, input and params of its model's preset. A model
-// with no preset keeps what it has, and the harness says what is missing.
-func (o *App) fill(ctx context.Context, c *api.AgentConfig, caller api.Agent) error {
+// fill gives a config what it leaves out: the caller's workers, the account
+// of the agent it is for, else the caller's, when the provider has it, else
+// the provider's first, and the context limit, tools, input and params of
+// its model's preset. A model with no preset keeps what it has, and the
+// harness says what is missing.
+func (o *App) fill(ctx context.Context, c *api.AgentConfig, caller, self api.Agent) error {
 	if c.Workers == nil {
 		c.Workers = caller.Config.Workers
 	}
+	c.Account = cmp.Or(c.Account, o.h.Account(c.Model, self.Config.Account, caller.Config.Account))
 	if c.ContextLimit != 0 && c.Tools != "" && c.Input != nil && c.Params != nil {
 		return nil
 	}

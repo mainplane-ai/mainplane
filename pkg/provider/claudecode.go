@@ -39,7 +39,7 @@ import (
 // PreToolUse hook stops claude at the first tool call, so the call comes back
 // to the harness unrun. The harness never uses the login: claude keeps it in
 // the provider's dir, its CLAUDE_CONFIG_DIR, and claudeEnds reads there only
-// when it ends.
+// when it ends, and Email whose it is.
 //
 // The request hash covers what the harness hands claude (model, effort,
 // system prompt, tools, frames), not the wire bytes: claude adds its own
@@ -127,6 +127,16 @@ func ClaudeCode(dir, programs string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
 		Ends:     func() time.Time { return claudeEnds(dir) },
+		Email: func() string {
+			var c struct {
+				Account struct {
+					Email string `json:"emailAddress"`
+				} `json:"oauthAccount"`
+			}
+			b, _ := os.ReadFile(filepath.Join(dir, ".claude.json")) // none before the sign-in
+			_ = json.Unmarshal(b, &c)
+			return c.Account.Email
+		},
 		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
 			return runClaude(ctx, dir, programs, body, cache, emit, live)
 		},
@@ -780,6 +790,7 @@ func installClaude(ctx context.Context, dir, programs string) (string, error) {
 	if _, err := os.Stat(bin); err == nil {
 		return bin, nil
 	}
+	_ = os.RemoveAll(programs) // it holds only claude, and this harness runs only this version
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
 		return "", err
 	}

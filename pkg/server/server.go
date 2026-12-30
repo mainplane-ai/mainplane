@@ -61,6 +61,7 @@ const maxKey = 4 << 10
 // tunnel are there, and sessions in sessions/ under it, the one directory a
 // drive may ever share.
 type Config struct {
+	Version     int                          `json:"version"`          // of this shape: see migrate
 	HTTP        string                       `json:"http"`             // loopback address the tunnel or the user's proxy carries connectors and workers to
 	URL         string                       `json:"url,omitempty"`    // the harness URL, which the user's own proxy carries to HTTP: no tunnel
 	Tunnel      *Tunnel                      `json:"tunnel,omitempty"` // the user's own; none, and no URL, is a quick tunnel
@@ -104,32 +105,43 @@ func Key(dir string) (ed25519.PrivateKey, error) {
 // Provider is one the config names. Its name is free, and the catalog's ids
 // are the names connectors know; its shape picks the code.
 type Provider struct {
-	Shape   string `json:"shape"`
-	Key     string `json:"key,omitempty"`     // none for a shape that logs in
-	URL     string `json:"url,omitempty"`     // the base url its SDK takes; none is the vendor's own
-	Region  string `json:"region,omitempty"`  // bedrock
-	Session string `json:"session,omitempty"` // the header the session's routing key goes in, for a server that routes its cache on one
+	Shape    string    `json:"shape"`
+	Accounts []Account `json:"accounts"`          // in the user's order: a new session gets the first
+	URL      string    `json:"url,omitempty"`     // the base url its SDK takes; none is the vendor's own
+	Region   string    `json:"region,omitempty"`  // bedrock
+	Session  string    `json:"session,omitempty"` // the header the session's routing key goes in, for a server that routes its cache on one
 	// ContextLimit is a session's on a model the catalog does not have: under
 	// the window a local server loads its models with
 	ContextLimit int `json:"context_limit,omitempty"`
 }
 
-// providerDir is the directory of provider name's own state, such as a
-// login's tokens, in the harness's dir.
-func providerDir(dir, name string) string { return filepath.Join(dir, "providers", name) }
+// Account is one key or one sign-in at a provider. Sessions and agents name
+// it by ID, 8 hex digits which never change.
+type Account struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Key  string `json:"key,omitempty"` // none for a sign-in, or a server that takes none
+}
+
+// accountDir is the directory of an account's own state, such as a login's
+// tokens, in the harness's dir.
+func accountDir(dir, name, id string) string { return filepath.Join(dir, "accounts", name, id) }
 
 // programsDir is the directory of the programs providers run, in the
 // harness's dir. A Disconnect leaves it.
 func programsDir(dir string) string { return filepath.Join(dir, "programs") }
 
+// Load reads the config at path. One of another version is refused, so no
+// verb writes back a config it has read only a part of.
 func Load(path string) (Config, error) {
 	var c Config
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return c, err
 	}
-	err = json.Unmarshal(b, &c)
-	c.named()
+	if err = json.Unmarshal(b, &c); err == nil && c.Version != configVersion {
+		err = fmt.Errorf("%s has version %d, not %d: restart mainplane-server to bring it up to date", path, c.Version, configVersion)
+	}
 	return c, err
 }
 
@@ -142,31 +154,27 @@ func saveConfig(path string, c Config) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	// synced before the rename, so a power loss never leaves an empty config
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+	if err := writeSynced(path+".tmp", b); err != nil {
 		return err
 	}
 	return os.Rename(path+".tmp", path)
 }
 
-// named gives a provider with no shape its name as its shape, as each had in
-// v0.5.3, so a config from then still loads.
-func (c Config) named() {
-	for name, p := range c.Providers {
-		p.Shape = cmp.Or(p.Shape, name)
-		c.Providers[name] = p
+// writeSynced writes a file only its user reads, synced, so a power loss
+// after a rename never leaves an empty one.
+func writeSynced(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
 	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
-// providers builds the config's providers. Each has a directory of its own
-// under dir, where a login keeps what it needs.
-func providers(dir string, cfg map[string]Provider) (map[string]provider.Provider, error) {
-	out := map[string]provider.Provider{}
+// providers builds the config's providers, one for each account. Each account
+// has a directory of its own under dir, where a login keeps what it needs.
+func providers(dir string, cfg map[string]Provider) (map[string][]harness.Account, error) {
+	out := map[string][]harness.Account{}
 	for name, p := range cfg {
 		build, ok := provider.Shapes[p.Shape]
 		if !ok {
@@ -181,10 +189,18 @@ func providers(dir string, cfg map[string]Provider) (map[string]provider.Provide
 		if p.Session != "" && !httpguts.ValidHeaderFieldName(p.Session) {
 			return nil, fmt.Errorf("provider %s: session %q is not a header name", name, p.Session)
 		}
-		pp := build(provider.Config{Key: os.ExpandEnv(p.Key), URL: os.ExpandEnv(p.URL), Region: os.ExpandEnv(p.Region), Dir: providerDir(dir, name), Programs: programsDir(dir)})
-		pp.Session = cmp.Or(p.Session, pp.Session)
-		pp.ContextLimit = p.ContextLimit
-		out[name] = pp
+		if len(p.Accounts) == 0 {
+			return nil, fmt.Errorf("provider %s has no accounts: write \"accounts\": [{\"id\": %q, \"key\": \"<its key>\"}]", name, statefile.NewID())
+		}
+		for i, a := range p.Accounts {
+			if !statefile.ValidID(a.ID) || slices.ContainsFunc(p.Accounts[:i], func(b Account) bool { return b.ID == a.ID }) {
+				return nil, fmt.Errorf("provider %s: account id %q: each account has its own, 8 of 0-9 and a-f, such as %q", name, a.ID, statefile.NewID())
+			}
+			pp := build(provider.Config{Key: os.ExpandEnv(a.Key), URL: os.ExpandEnv(p.URL), Region: os.ExpandEnv(p.Region), Dir: accountDir(dir, name, a.ID), Programs: programsDir(dir)})
+			pp.Session = cmp.Or(p.Session, pp.Session)
+			pp.ContextLimit = p.ContextLimit
+			out[name] = append(out[name], harness.Account{ID: a.ID, Name: a.Name, Provider: pp})
+		}
 	}
 	return out, nil
 }
@@ -199,6 +215,9 @@ func providers(dir string, cfg map[string]Provider) (map[string]provider.Provide
 // at path is read again when it changes: providers, links and drives apply
 // at once.
 func Harness(ctx context.Context, path string) error {
+	if err := migrate(path); err != nil {
+		return err
+	}
 	c, err := Load(path)
 	if err != nil {
 		return err
@@ -293,10 +312,13 @@ func Harness(ctx context.Context, path string) error {
 	routes.HandleFunc("PUT "+api.ProviderPath, noContent(func(r *http.Request) error {
 		return setProvider(path, r.PathValue("name"), r.Body, h.SetProviders)
 	}))
+	routes.HandleFunc("PUT "+api.ProviderOrderPath, noContent(func(r *http.Request) error {
+		return orderAccounts(path, r.PathValue("name"), r.Body, h.SetProviders)
+	}))
 	logins := &logins{ctx: ctx, path: path, serve: h.SetProviders, m: map[string]*login{}}
 	routes.HandleFunc("DELETE "+api.ProviderPath, noContent(func(r *http.Request) error {
 		logins.stop(r.PathValue("name"))
-		return removeProvider(path, r.PathValue("name"), h.SetProviders)
+		return removeAccount(path, r.PathValue("name"), r.URL.Query().Get("account"), h.SetProviders)
 	}))
 	routes.HandleFunc("POST "+api.ProviderLoginPath, logins.start)
 	routes.HandleFunc("POST "+api.ProviderLoginCodePath, logins.paste)
@@ -435,33 +457,27 @@ func loadConfig(path string) (Config, error) {
 	return Load(path)
 }
 
-// setProvider makes the body, a Provider, the provider name in the config at
-// path: the fields it sets replace the ones there, so a key alone renews the
-// key of a provider the config has. A provider with a url of its own, such as
-// a local server, may have no key, and a key goes only to the url it came
-// with: a body with a url and no key leaves the provider none. It serves the
-// providers it makes at once: the README runs mainplane new right after
-// mainplane key, sooner than the watch rereads.
-func setProvider(path, name string, body io.Reader, serve func(map[string]provider.Provider)) error {
-	b, err := io.ReadAll(io.LimitReader(body, maxKey+1))
-	if err != nil {
+// change is the body of PUT /providers/{name} and of a login's start: the
+// fields it sets replace the provider's, and the account's.
+type change struct {
+	Provider
+	Account string  `json:"account"` // see accountFor
+	Name    *string `json:"name"`
+	Key     string  `json:"key"`
+}
+
+// setProvider is PUT /providers/{name}, whose body is a change.
+func setProvider(path, name string, body io.Reader, serve func(map[string][]harness.Account)) error {
+	var in change
+	if err := json.NewDecoder(io.LimitReader(body, maxKey)).Decode(&in); err != nil {
 		return err
-	}
-	var in Provider
-	if len(b) > maxKey || json.Unmarshal(b, &in) != nil {
-		return fmt.Errorf("the body is a provider of at most %d bytes: {\"shape\",\"key\",\"url\",\"region\",\"session\"}", maxKey)
-	}
-	in.Key = strings.TrimSpace(in.Key)
-	if in.Key == "" && os.ExpandEnv(in.URL) == "" || strings.ContainsAny(in.Key, "\r\n") {
-		return errors.New("a key is one line; only a provider with a url takes none")
 	}
 	return saveProvider(path, name, in, serve)
 }
 
-// saveProvider writes in over the provider name in the config at path, each
-// field in sets, and the key with a url, and serves the providers. The lock holds the write and serve
-// in one order.
-func saveProvider(path, name string, in Provider, serve func(map[string]provider.Provider)) error {
+// edit changes the config at path and serves its providers. The lock holds
+// the write and serve in one order.
+func edit(path string, serve func(map[string][]harness.Account), do func(*Config) error) error {
 	keyMu.Lock()
 	defer keyMu.Unlock()
 	c, err := Load(path)
@@ -471,17 +487,9 @@ func saveProvider(path, name string, in Provider, serve func(map[string]provider
 	if c.Providers == nil {
 		c.Providers = map[string]Provider{}
 	}
-	p := c.Providers[name]
-	if in.URL != "" {
-		p.Key = "" // the key there was for the url there
+	if err := do(&c); err != nil {
+		return err
 	}
-	for _, f := range [][2]*string{{&p.Shape, &in.Shape}, {&p.Key, &in.Key}, {&p.URL, &in.URL}, {&p.Region, &in.Region}, {&p.Session, &in.Session}} {
-		if *f[1] != "" {
-			*f[0] = *f[1]
-		}
-	}
-	p.ContextLimit = cmp.Or(in.ContextLimit, p.ContextLimit)
-	c.Providers[name] = p
 	ps, err := providers(filepath.Dir(path), c.Providers)
 	if err != nil {
 		return err
@@ -491,6 +499,66 @@ func saveProvider(path, name string, in Provider, serve func(map[string]provider
 	}
 	serve(ps)
 	return nil
+}
+
+// saveProvider makes the change in to the provider name in the config at
+// path. A key goes only to the url it came with: a new url takes the keys
+// there were. A provider with a url of its own, such as a local server, may
+// have no key. The providers are served at once: the README runs mainplane new
+// right after mainplane key, sooner than the watch rereads.
+func saveProvider(path, name string, in change, serve func(map[string][]harness.Account)) error {
+	return edit(path, serve, func(c *Config) error {
+		p := c.Providers[name]
+		if in.URL != "" && in.URL != p.URL {
+			for i := range p.Accounts {
+				p.Accounts[i].Key = ""
+			}
+		}
+		for _, f := range [][2]*string{{&p.Shape, &in.Shape}, {&p.URL, &in.URL}, {&p.Region, &in.Region}, {&p.Session, &in.Session}} {
+			if *f[1] != "" {
+				*f[0] = *f[1]
+			}
+		}
+		p.ContextLimit = cmp.Or(in.ContextLimit, p.ContextLimit)
+		id := p.accountFor(name, in.Account)
+		i := p.account(id)
+		if i < 0 {
+			i, p.Accounts = len(p.Accounts), append(p.Accounts, Account{ID: id})
+		}
+		a := &p.Accounts[i]
+		a.Key = cmp.Or(strings.TrimSpace(in.Key), a.Key)
+		if a.Key == "" && os.ExpandEnv(p.URL) == "" && provider.Logins[p.Shape] == nil || strings.ContainsAny(a.Key, "\r\n") {
+			return errors.New("a key is one line; only a provider with a url takes none")
+		}
+		if in.Name != nil {
+			a.Name = *in.Name
+		}
+		c.Providers[name] = p
+		return harness.CheckName(a.Name)
+	})
+}
+
+// account is the index of the account id, or -1.
+func (p Provider) account(id string) int {
+	return slices.IndexFunc(p.Accounts, func(a Account) bool { return a.ID == id })
+}
+
+// newAccount, where a request takes an account's id, adds an account.
+const newAccount = "new"
+
+// accountFor is the id of the account of p, the provider name, that a request
+// is for: the one it names, there or to make. One that names none means the
+// first, which a provider with none gets under the id a migration gives it.
+func (p Provider) accountFor(name, asked string) string {
+	switch {
+	case asked == newAccount:
+		return statefile.NewID()
+	case asked != "":
+		return asked
+	case len(p.Accounts) > 0:
+		return p.Accounts[0].ID
+	}
+	return accountID(name)
 }
 
 // noContent answers 204 when do succeeds and 400 with its error when not.
@@ -504,35 +572,50 @@ func noContent(do func(*http.Request) error) http.HandlerFunc {
 	}
 }
 
-// removeProvider takes the provider name out of the config at path and
-// serves the rest. A session on it fails at its next step. A sign-in's dir,
-// where its tokens are, goes with it: Disconnect signs out.
-func removeProvider(path, name string, serve func(map[string]provider.Provider)) error {
-	keyMu.Lock()
-	defer keyMu.Unlock()
-	c, err := Load(path)
-	if err != nil {
-		return err
-	}
-	p, ok := c.Providers[name]
-	if !ok || name != filepath.Base(name) || !filepath.IsLocal(name) {
-		return fmt.Errorf("no provider %q", name)
-	}
-	delete(c.Providers, name)
-	ps, err := providers(filepath.Dir(path), c.Providers)
-	if err != nil {
-		return err
-	}
-	if provider.Logins[p.Shape] != nil {
-		if err := os.RemoveAll(providerDir(filepath.Dir(path), name)); err != nil {
-			return err
+// removeAccount takes the account id, or with none every account, out of the
+// provider name in the config at path, and the provider with its last. A
+// session on it fails at its next step. A sign-in's dir, where its tokens
+// are, goes with it: Disconnect signs out.
+func removeAccount(path, name, id string, serve func(map[string][]harness.Account)) error {
+	err := edit(path, serve, func(c *Config) error {
+		p, ok := c.Providers[name]
+		if !ok || name != filepath.Base(name) || !filepath.IsLocal(name) {
+			return fmt.Errorf("no provider %q", name)
 		}
-	}
-	if err := saveConfig(path, c); err != nil {
+		n := len(p.Accounts)
+		p.Accounts = slices.DeleteFunc(p.Accounts, func(a Account) bool { return id == "" || a.ID == id })
+		c.Providers[name] = p
+		switch len(p.Accounts) {
+		case n:
+			return fmt.Errorf("provider %s has no account %q", name, id)
+		case 0:
+			delete(c.Providers, name)
+			id = ""
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	serve(ps)
-	return nil
+	return os.RemoveAll(accountDir(filepath.Dir(path), name, id))
+}
+
+// orderAccounts puts the accounts of the provider name in the order of the
+// ids in body, which names each once.
+func orderAccounts(path, name string, body io.Reader, serve func(map[string][]harness.Account)) error {
+	var ids []string
+	if err := json.NewDecoder(io.LimitReader(body, maxKey)).Decode(&ids); err != nil {
+		return fmt.Errorf("the body is a list of account ids: %w", err)
+	}
+	return edit(path, serve, func(c *Config) error {
+		p := c.Providers[name]
+		if len(ids) != len(p.Accounts) || slices.ContainsFunc(p.Accounts, func(a Account) bool { return !slices.Contains(ids, a.ID) }) {
+			return fmt.Errorf("the body names each account of provider %q once", name)
+		}
+		slices.SortFunc(p.Accounts, func(a, b Account) int { return slices.Index(ids, a.ID) - slices.Index(ids, b.ID) })
+		c.Providers[name] = p
+		return nil
+	})
 }
 
 // setDrives applies the drives and sends each worker its own. A drive that

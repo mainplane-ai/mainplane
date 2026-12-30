@@ -154,6 +154,8 @@ func config(args []string) (h handover, fresh, quick bool) {
 		b, err := os.ReadFile(args[0])
 		fatal(err)
 		fatal(json.Unmarshal(b, &h))
+		h.Config, _, err = server.Migrate(b)
+		fatal(err)
 		return h, false, false
 	}
 	usage()

@@ -351,19 +351,33 @@ func fail(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), code)
 }
 
+// minLabeled is the shortest key a label shows the end of: four characters
+// of a shorter one, such as a local server's, would be much of it.
+const minLabeled = 16
+
 // ProviderInfos is every provider the harness serves now, by name.
 func (h *Harness) ProviderInfos() ([]api.ProviderInfo, error) {
 	ps := h.providers()
 	out := []api.ProviderInfo{}
 	for _, name := range slices.Sorted(maps.Keys(ps)) {
-		u, err := url.Parse(ps[name].URL)
+		p := ps[name][0]
+		u, err := url.Parse(p.URL)
 		if err != nil {
 			return nil, err
 		}
 		u.User, u.RawQuery = nil, "" // where a URL may carry a secret
-		info := api.ProviderInfo{Name: name, Shape: ps[name].Envelope.Name(), URL: u.String(), ContextLimit: ps[name].ContextLimit}
-		if ps[name].Ends != nil {
-			info.SignInEnds = ps[name].Ends()
+		info := api.ProviderInfo{Name: name, Shape: p.Envelope.Name(), URL: u.String(), ContextLimit: p.ContextLimit}
+		for _, a := range ps[name] {
+			i := api.AccountInfo{ID: a.ID, Name: a.Name}
+			if a.Email != nil {
+				i.Label = a.Email()
+			} else if n := len(a.Key); n >= minLabeled {
+				i.Label = "Key ending " + a.Key[n-4:]
+			}
+			if a.Ends != nil {
+				i.SignInEnds = a.Ends()
+			}
+			info.Accounts = append(info.Accounts, i)
 		}
 		out = append(out, info)
 	}
@@ -373,8 +387,8 @@ func (h *Harness) ProviderInfos() ([]api.ProviderInfo, error) {
 // Models is the model ids an openai-chat provider's server lists at
 // GET /models, such as a local server's: the catalog has none of them.
 func (h *Harness) Models(ctx context.Context, name string) ([]string, error) {
-	p, ok := h.providers()[name]
-	if !ok || p.Envelope.Name() != "openai-chat" {
+	p, _, err := h.provider(statefile.Conf{Model: name + "/models"})
+	if err != nil || p.Envelope.Name() != "openai-chat" {
 		return nil, errors.New("only an openai-chat provider lists its models")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

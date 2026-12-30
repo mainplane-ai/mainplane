@@ -217,6 +217,8 @@ type Provider struct {
 	// Ends, if set, is when the login ends, zero for not known. Only a new
 	// sign-in moves it.
 	Ends func() time.Time
+	// Email, if set, is the login's, empty for not known.
+	Email func() string
 	// ContextLimit is a session's on a model the catalog does not have; 0 is
 	// unset.
 	ContextLimit int

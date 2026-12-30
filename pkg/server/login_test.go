@@ -35,14 +35,19 @@ func TestPasted(t *testing.T) {
 // refused code: its state has no program output, and the next start is new.
 func TestLogin(t *testing.T) {
 	n := 0
-	provider.Logins["test"] = func(_ context.Context, _, _ string, show func(provider.Prompt), paste <-chan string) error {
+	provider.Logins["test"] = func(ctx context.Context, _, _ string, show func(provider.Prompt), paste <-chan string) error {
 		n++
 		show(provider.Prompt{URL: fmt.Sprintf("https://x/?state=s%d", n)})
-		return errors.New("program output: " + <-paste)
+		select {
+		case text := <-paste:
+			return errors.New("program output: " + text)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	defer delete(provider.Logins, "test")
 	ls := &logins{ctx: t.Context(), path: filepath.Join(t.TempDir(), "config.json"), m: map[string]*login{}}
-	if err := os.WriteFile(ls.path, []byte("{}"), 0o600); err != nil {
+	if err := os.WriteFile(ls.path, []byte(`{"version":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	call := func(h http.HandlerFunc, body, want string) {
@@ -59,5 +64,9 @@ func TestLogin(t *testing.T) {
 	call(ls.paste, `{"code":"abc#s1"}`, "")
 	<-ls.m["p"].done
 	call(ls.get, "", "The sign-in ended")
-	call(ls.start, `{"shape":"test"}`, "state=s2")
+	if left, err := os.ReadDir(accountDir(filepath.Dir(ls.path), "p", "")); err != nil || len(left) != 0 {
+		t.Fatal(left, err)
+	}
+	call(ls.start, `{"shape":"test","account":"new"}`, "state=s2")
+	call(ls.start, `{"shape":"test"}`, "state=s3") // another account ends the one before
 }

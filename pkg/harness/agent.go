@@ -86,8 +86,8 @@ func (h *Harness) LoadAgents() error {
 	if err != nil {
 		return err
 	}
+	var old []api.Agent // from v0.6, with no account
 	h.lockAgents()
-	defer h.amu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(files)) {
 		var a api.Agent
 		err := json.Unmarshal(files[id].File, &a)
@@ -96,6 +96,17 @@ func (h *Harness) LoadAgents() error {
 			continue
 		}
 		h.agents[id], h.live[a.Live()] = a, id
+		if a.Config.Account == "" {
+			old = append(old, a)
+		}
+	}
+	h.amu.Unlock()
+	for _, a := range old {
+		if a.Config.Account = h.Account(a.Config.Model); a.Config.Account != "" {
+			if err := h.save(a); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -243,6 +254,9 @@ func (h *Harness) CreateAgent(ctx context.Context, c api.AgentCreate, via string
 			return a, errors.New("an agent takes a config, or a session to adopt")
 		}
 		a.Config = *c.Config
+		if a.Config.Conf, _, err = h.valid(a.Config.Conf); err != nil {
+			return a, err
+		}
 		id, err := h.next(ctx, a, statefile.NewID())
 		if err != nil {
 			return a, err
@@ -313,7 +327,7 @@ func (h *Harness) next(ctx context.Context, a api.Agent, id string) (string, err
 		return "", err
 	}
 	c := a.Config
-	if err := h.create(ctx, id, api.Create{Model: c.Model, ContextLimit: c.ContextLimit, Workers: c.Workers, Tools: c.Tools, Input: c.Input, Params: c.Params, Preset: c.Preset}, AgentVia+a.ID); err != nil {
+	if err := h.create(ctx, id, api.Create{Model: c.Model, Account: c.Account, ContextLimit: c.ContextLimit, Workers: c.Workers, Tools: c.Tools, Input: c.Input, Params: c.Params, Preset: c.Preset}, AgentVia+a.ID); err != nil {
 		return "", err
 	}
 	return id, h.note(h.session(id), id, opening...)
@@ -392,23 +406,32 @@ func core(c statefile.Conf) string {
 	return string(b)
 }
 
+// same is whether a session under c goes on under the agent's config a. A
+// session from v0.6 has the account its provider lists first.
+func (h *Harness) same(c, a statefile.Conf) bool {
+	c.Account = cmp.Or(c.Account, h.Account(c.Model), a.Account)
+	a.Account = cmp.Or(a.Account, c.Account)
+	return core(c) == core(a)
+}
+
 // SetAgentConfig is PUT /agents/{id}/config. It makes no session: the next
 // post does, if the live session cannot go on under the new config. When
 // only the workers or the context limit changed, the live session takes them
-// in place and keeps its prompt cache.
+// in place and keeps its prompt cache. A config with no account keeps the
+// agent's, if its provider has it, else gets the first.
 func (h *Harness) SetAgentConfig(id, via string, c api.AgentConfig) error {
-	var err error
+	a, unlock, err := h.holdAgent(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c.Account = cmp.Or(c.Account, h.Account(c.Model, a.Config.Account))
 	if c.Conf, _, err = h.valid(c.Conf); err != nil {
 		return err
 	}
 	if c.ColdLimit < 0 {
 		return errors.New("cold_limit is a count of tokens, or 0 for none")
 	}
-	a, unlock, err := h.holdAgent(id)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	a.Config = c // the agent's file says what was asked; the live session takes what it can
 	if err := h.save(a); err != nil {
 		return err
@@ -428,7 +451,7 @@ func (h *Harness) takeConf(id, via string, chain []statefile.Record, c api.Agent
 	if err != nil {
 		return err
 	}
-	if core(conf) == core(c.Conf) && (!slices.Equal(conf.Workers, c.Workers) || conf.ContextLimit != c.ContextLimit) {
+	if h.same(conf, c.Conf) && (!slices.Equal(conf.Workers, c.Workers) || conf.ContextLimit != c.ContextLimit) {
 		_, err = h.setConf(id, via, func(s *statefile.Conf) { s.Workers, s.ContextLimit = c.Workers, c.ContextLimit })
 	}
 	return err
@@ -644,14 +667,14 @@ func (h *Harness) stale(a api.Agent, chain []statefile.Record) string {
 		}
 	}
 	switch {
-	case core(conf) != core(a.Config.Conf):
+	case !h.same(conf, a.Config.Conf):
 		return "the agent's config changed"
 	case used >= conf.ContextLimit:
 		return fmt.Sprintf("context %d reached limit %d", used, conf.ContextLimit)
 	case a.Config.ColdLimit > 0 && used >= a.Config.ColdLimit && !time.Now().Before(cache.Until):
 		return fmt.Sprintf("context %d reached cold limit %d and the prompt cache expired", used, a.Config.ColdLimit)
 	}
-	if p, model, err := h.provider(conf.Model); err == nil && rebuilt(p, model, conf, chain) != "" {
+	if p, model, err := h.provider(conf); err == nil && rebuilt(p.Provider, model, conf, chain) != "" {
 		return "a new harness version builds its request differently"
 	}
 	return ""

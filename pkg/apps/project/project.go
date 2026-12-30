@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -825,7 +826,7 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 	// A provider connected or disconnected shows at once.
-	if a.listed != nil && time.Since(a.listedAt) < modelsAge && slices.Equal(served, a.served) {
+	if a.listed != nil && time.Since(a.listedAt) < modelsAge && reflect.DeepEqual(served, a.served) {
 		return a.listed, nil
 	}
 	if err := a.fetch(ctx); err != nil {

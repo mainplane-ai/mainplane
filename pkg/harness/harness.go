@@ -47,9 +47,16 @@ const (
 // they dial back in on their own, which took about 3.5 minutes after an update.
 const rejoin = 5 * time.Minute
 
+// Account is one account of a provider: the provider as built with its key
+// or sign-in.
+type Account struct {
+	ID, Name string
+	provider.Provider
+}
+
 type Harness struct {
 	Sessions  statefile.Sessions
-	Providers map[string]provider.Provider // read and replaced under pmu once the harness runs
+	Providers map[string][]Account // by name, never empty, the first is the default; read and replaced under pmu once the harness runs
 	Workers   *Pool
 	Remove    func(name string) error                // the coordinator's: the worker leaves the mesh for good
 	Exists    func(name string) bool                 // the coordinator's: a worker of this name is on the mesh, connected or not
@@ -80,32 +87,52 @@ type Harness struct {
 	rejoined time.Time // set by Resume: until then a step waits for its session's workers
 }
 
-// provider splits a config's provider/model string and finds the provider.
+// provider splits a config's provider/model string and finds the provider
+// with the config's account, or its first for a config that names none.
 // The model part is what the provider is asked for; an openrouter-style id
 // with its own slash survives, because only the first is cut. The model part
 // is not checked: the provider rejects one it does not know at the first step.
-func (h *Harness) provider(model string) (provider.Provider, string, error) {
-	name, m, ok := strings.Cut(model, "/")
+func (h *Harness) provider(conf statefile.Conf) (Account, string, error) {
+	name, m, ok := strings.Cut(conf.Model, "/")
 	if !ok || name == "" || m == "" {
-		return provider.Provider{}, "", fmt.Errorf("model %q is not provider/model", model)
+		return Account{}, "", fmt.Errorf("model %q is not provider/model", conf.Model)
 	}
 	ps := h.providers()
-	p, ok := ps[name]
+	as, ok := ps[name]
 	if !ok {
-		return provider.Provider{}, "", fmt.Errorf("unknown provider %q; this harness has: %s", name, strings.Join(slices.Sorted(maps.Keys(ps)), ", "))
+		return Account{}, "", fmt.Errorf("unknown provider %q; this harness has: %s", name, strings.Join(slices.Sorted(maps.Keys(ps)), ", "))
 	}
-	return p, m, nil
+	if conf.Account == "" {
+		return as[0], m, nil
+	}
+	i := slices.IndexFunc(as, func(a Account) bool { return a.ID == conf.Account })
+	if i < 0 {
+		return Account{}, "", fmt.Errorf("the account %s of provider %q was removed: pick the model again to go on with another account", conf.Account, name)
+	}
+	return as[i], m, nil
+}
+
+// Account is the first of ids that is an account of the provider of a
+// provider/model, else the provider's first, or empty when the harness does
+// not serve the provider.
+func (h *Harness) Account(model string, ids ...string) string {
+	for _, id := range append(ids, "") {
+		if p, _, err := h.provider(statefile.Conf{Model: model, Account: id}); err == nil {
+			return p.ID
+		}
+	}
+	return ""
 }
 
 // SetProviders replaces the providers: a session's next step uses the new
 // ones, a step running keeps its own.
-func (h *Harness) SetProviders(ps map[string]provider.Provider) {
+func (h *Harness) SetProviders(ps map[string][]Account) {
 	h.pmu.Lock()
 	defer h.pmu.Unlock()
 	h.Providers = ps
 }
 
-func (h *Harness) providers() map[string]provider.Provider {
+func (h *Harness) providers() map[string][]Account {
 	h.pmu.RLock()
 	defer h.pmu.RUnlock()
 	return h.Providers
@@ -124,7 +151,7 @@ func system(source, body string) statefile.Record {
 func (h *Harness) Create(ctx context.Context, c api.Create, via string) (string, error) {
 	id := statefile.NewID()
 	if c.From != "" {
-		if c.Model != "" || c.ContextLimit != 0 || c.Workers != nil || c.Tools != "" || c.Input != nil || c.Params != nil || c.Preset != "" || c.Name != "" {
+		if c.Model != "" || c.Account != "" || c.ContextLimit != 0 || c.Workers != nil || c.Tools != "" || c.Input != nil || c.Params != nil || c.Preset != "" || c.Name != "" {
 			return "", fmt.Errorf("a copy takes no config and no name")
 		}
 		if err := h.copy(c.From, id, via, c.N); err != nil {
@@ -138,10 +165,11 @@ func (h *Harness) Create(ctx context.Context, c api.Create, via string) (string,
 // valid is the provider and model of a config a session can start from, with
 // its defaults filled in, or why it cannot.
 func (h *Harness) valid(conf statefile.Conf) (statefile.Conf, string, error) {
-	p, model, err := h.provider(conf.Model)
+	p, model, err := h.provider(conf)
 	if err != nil {
 		return conf, "", err
 	}
+	conf.Account = p.ID
 	if conf.ContextLimit <= 0 {
 		return conf, "", fmt.Errorf("context_limit must be set")
 	}
@@ -169,7 +197,7 @@ func (h *Harness) valid(conf statefile.Conf) (statefile.Conf, string, error) {
 
 // create makes the fresh session id.
 func (h *Harness) create(ctx context.Context, id string, c api.Create, via string) error {
-	conf, model, err := h.valid(statefile.Conf{Model: c.Model, Tools: c.Tools, Workers: c.Workers, ContextLimit: c.ContextLimit, Input: c.Input, Params: c.Params, Preset: c.Preset})
+	conf, model, err := h.valid(statefile.Conf{Model: c.Model, Account: c.Account, Tools: c.Tools, Workers: c.Workers, ContextLimit: c.ContextLimit, Input: c.Input, Params: c.Params, Preset: c.Preset})
 	if err != nil {
 		return err
 	}
@@ -385,7 +413,7 @@ func (h *Harness) Step(ctx context.Context, id string) (status statefile.Status,
 	// or under a config no longer the agent's, the agent goes on in a new one.
 	changed := false
 	if a, ok := h.Holder(id); ok {
-		changed = core(conf) != core(a.Config.Conf)
+		changed = !h.same(conf, a.Config.Conf)
 	}
 	why := ""
 	if p := statefile.ContextUsed(chain); p > conf.ContextLimit {
@@ -534,7 +562,7 @@ func stepOf(r statefile.Record, step string) string {
 // record, every call not yet answered gets a stopped result, and the last
 // record is an error naming who stopped it.
 func (h *Harness) step(ctx context.Context, s *session, id string, conf statefile.Conf, chain []statefile.Record) (statefile.Status, error) {
-	p, model, err := h.provider(conf.Model)
+	p, model, err := h.provider(conf)
 	if err != nil { // removed since the session was made
 		_, err := h.append(s, errorRecord("", err.Error()))
 		return statefile.StatusFailed, err
@@ -582,7 +610,7 @@ func (h *Harness) step(ctx context.Context, s *session, id string, conf statefil
 		case ctx.Err() != nil: // the harness is shutting down: the session stays open for Resume
 			return "", err
 		}
-		_, err := h.append(s, errorRecord("", err.Error()+rebuilt(p, model, conf, chain)))
+		_, err := h.append(s, errorRecord("", err.Error()+rebuilt(p.Provider, model, conf, chain)))
 		return statefile.StatusFailed, err
 	}
 	hdr.Kind, hdr.ID, hdr.Upto, hdr.Harness = statefile.Step, stepID, upto, version.V

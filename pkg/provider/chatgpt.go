@@ -89,6 +89,10 @@ func ChatGPT(url, dir string) Provider {
 		// with prompt_cache_key alone; Codex and opencode send it.
 		Session: "session-id",
 		Socket:  base(url, resource) == openaiURL,
+		Email: func() string {
+			c, _ := loadCreds(dir) // none before the sign-in
+			return c.Email
+		},
 	}
 }
 

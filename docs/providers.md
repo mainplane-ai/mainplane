@@ -129,9 +129,16 @@ A provider in the config has a free name and a `shape`, the API it speaks:
 
 ```
 "providers": {
-  "openrouter": {"shape": "openai-chat", "url": "https://openrouter.ai/api/v1", "key": "sk-or-..."}
+  "openrouter": {"shape": "openai-chat", "url": "https://openrouter.ai/api/v1",
+    "accounts": [{"id": "9c41e07b", "name": "Work", "key": "sk-or-..."}]}
 }
 ```
+
+A provider has one or more accounts, each a key or a sign-in, or neither for a
+server that takes no key. A new session or agent gets the first and stays on it,
+whatever the order is later. An account's `id` is any 8 of 0-9 and a-f, its own
+within the provider, and never changes. When an account is removed, the sessions
+and agents on it stop with an error until you pick a model again.
 
 `mainplane provider <name> <shape> <url> [key]` adds one from the CLI.
 

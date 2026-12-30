@@ -125,6 +125,7 @@ func defaultConf(cat *catalog.Catalog, ps []api.ProviderInfo, newest []api.Info)
 		own := custom(cat, ps)
 		if i := slices.IndexFunc(own, func(p api.ProviderInfo) bool { return p.Name == name }); i >= 0 {
 			cf.ContextLimit = customConf(own[i], model).ContextLimit // the provider's now
+			cf.Account = ""                                          // the provider's first
 			return cf, nil
 		}
 	}
