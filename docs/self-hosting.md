@@ -366,7 +366,7 @@ The read-only `sessions` drive holds the server's session files. Only a Linux
 - A drive opens only file sharing, from its workers to its server: NFS (TCP
   2049) for Linux and macOS, SMB (TCP 445) for Windows. For anything else
   between them, add a [link](#links).
-- Before v0.6.17 a drive added links to the config. They stay, with every port
+- Before v0.7.0 a drive added links to the config. They stay, with every port
   open, until you remove them.
 - While the drive server is away, file operations wait.
 - Use fcntl locks (`fcntl.lockf`), not `flock`.
