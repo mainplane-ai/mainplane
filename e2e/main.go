@@ -11,12 +11,14 @@
 // need passwordless sudo. The Windows target must be an elevated login, with
 // the operator logged in at the console. The machines are the gate's alone:
 // a run begins by wiping every trace of mainplane from each. Each machine
-// becomes a harness at prev in one line, with a user's data: two providers and
-// a session that ran a command. It updates to v, which must keep that data and
-// step the session again, and then goes. Then each becomes a harness and its
-// worker admin at v in one line, a first install from no Dir, with every file
-// in Dir the operator's, the harness updates to prev and back, and its
-// uninstall takes both: a run ends with every machine clean. Each harness also runs the
+// becomes a harness and its worker admin at v in one line, a first install from
+// no Dir, with every file in Dir the operator's, the harness updates to prev
+// and back, and its uninstall takes both. Then it becomes a harness at prev in
+// one line, with a user's data: two providers and a session that ran a
+// command. It updates to v, which must keep that data and step the session
+// again, and then goes: a run ends with every machine clean. The one at prev
+// takes over the quick tunnel of the one at v: Cloudflare can take 10 minutes
+// to publish a new one's name, which an install before v0.7.0 does not wait for. Each harness also runs the
 // steps without the quickstart in docs/self-hosting.md with the lines its install printed, pointed at v: on its
 // own machine the worker and login lines say it is already both; the next
 // machine runs each twice, then sets an OpenAI key from OPENAI_API_KEY and
@@ -35,7 +37,8 @@
 // phase; and nothing of the mesh left after uninstall.
 //
 // Drives too: in the first phase the Linux worker serves one to every
-// worker (drives in the e2e func); the Linux harness gives its admin the
+// worker (drives in the e2e func), and again at prev, which the workers keep
+// mounted through their update to v; the Linux harness gives its admin the
 // sessions drive, read-only; and nothing of drives is left after uninstall.
 package main
 
@@ -188,30 +191,42 @@ for ($i = 0; $i -lt 180; $i++) { if (& $m tail %[2]s | Where-Object { $_ -eq 'co
 	serverInstall = map[bool]string{
 		false: `curl -fsSL %[1]s%[2]s/install.sh | sh -s -- server || exit 1
 /usr/local/bin/mainplane workers && echo workers-ok
-for i in $(seq 90); do /usr/local/bin/mainplane workers | grep -q '^admin ' && { echo admin-ok; break; }; sleep 1; done
+for i in $(seq 180); do /usr/local/bin/mainplane workers | grep -q '^admin ' && { echo admin-ok; break; }; sleep 1; done
 d=/var/lib/mainplane-server; [ -d $d ] || d="/Library/Application Support/mainplane-server"
 root=$(find "$d" ! -user "$(id -un)" 2>&1)
 [ -z "$root" ] && cat "$d/config.json" >/dev/null && touch "$d/config.json" "$d/sessions/e2e" && rm "$d/sessions/e2e" && echo dir-ok || echo "not the operator's: $root"
 u=$(/usr/local/bin/mainplane status | sed -n 's/^mainplane-server url: //p')
-curl -s -o /dev/null -w 'worker-%%{http_code}\n' -H "Authorization: Bearer $(sed 's/.*"key":"\([^"]*\)".*/\1/' ~/.mainplane/login.json)" "$u/worker"`,
+for i in $(seq 60); do
+c=$(curl -s -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $(sed 's/.*"key":"\([^"]*\)".*/\1/' ~/.mainplane/login.json)" "$u/worker")
+[ "$c" = 000 ] || break; sleep 2; done # 000: a resolver that does not have the new name yet
+echo "worker-$c"`,
 		true: `& ([scriptblock]::Create((irm %[1]s%[2]s/install.ps1))) server
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 mainplane workers
 if (!$LASTEXITCODE) { 'workers-ok' }
-for ($i = 0; $i -lt 90; $i++) { if (mainplane workers | Select-String '^admin ') { 'admin-ok'; break }; Start-Sleep 1 }
+for ($i = 0; $i -lt 180; $i++) { if (mainplane workers | Select-String '^admin ') { 'admin-ok'; break }; Start-Sleep 1 }
 $d = "$env:ProgramData\mainplane-server"
 if ((Test-Path "$d\sessions") -and ((Get-Acl $d).Access | Where-Object { $_.IdentityReference.Value -like "*\$env:USERNAME" -and $_.FileSystemRights -eq 'FullControl' -and $_.AccessControlType -eq 'Allow' })) { 'dir-ok' }
 $u = (mainplane status | Select-String '^mainplane-server url: (.+)').Matches.Groups[1].Value
 $k = (Get-Content "$HOME\.mainplane\login.json" | ConvertFrom-Json).key
-try { Invoke-WebRequest "$u/worker" -Headers @{ Authorization = "Bearer $k" } -UseBasicParsing | Out-Null; 'worker-200' } catch { "worker-$([int]$_.Exception.Response.StatusCode)" }
+for ($i = 0; $i -lt 60; $i++) {
+try { Invoke-WebRequest "$u/worker" -Headers @{ Authorization = "Bearer $k" } -UseBasicParsing | Out-Null; $c = 200 } catch { $c = [int]$_.Exception.Response.StatusCode }
+if ($c) { break }; Start-Sleep 2 }
+"worker-$c"
 ` + oneCLI,
 	}
+	// serverUpdate first waits until v no longer holds its tunnel for new: some
+	// of Cloudflare's resolvers miss the name for a minute after it is
+	// published, and a prev before v0.7.0 drops the tunnel on such a miss.
 	serverUpdate = map[bool]string{
 		false: `b=/usr/local/bin/mainplane-server
+d=/var/lib/mainplane-server; [ -d $d ] || d="/Library/Application Support/mainplane-server"
+for i in $(seq 180); do grep -q Pending "$d/tunnel.json" || break; sleep 1; done
 sudo $b update %[1]s >/dev/null 2>&1
 $b version
 systemctl is-active mainplane-server 2>/dev/null || { sudo launchctl print system/ai.mainplane.server >/dev/null 2>&1 && echo active; }`,
 		true: `$b = "$env:ProgramFiles\mainplane\mainplane-server.exe"
+for ($i = 0; $i -lt 180 -and (Select-String -Quiet Pending "$env:ProgramData\mainplane-server\tunnel.json"); $i++) { Start-Sleep 1 }
 & $b update %[1]s *> $null; & $b version; if ((Get-Service mainplane-server).Status -eq 'Running') { 'active' }`,
 	}
 	// tuiQuickstart drives the TUI on a Linux harness just installed, with no
@@ -279,6 +294,26 @@ Get-Item "$env:ProgramData\mainplane" -ErrorAction SilentlyContinue | ForEach-Ob
 %s
 'clean'`,
 	}
+	// tunnelOnly empties Dir after an uninstall but for its quick tunnel, for
+	// the next install there, and prints what is left.
+	tunnelOnly = map[bool]string{
+		false: `d=/var/lib/mainplane-server; [ -d $d ] || d="/Library/Application Support/mainplane-server"
+sudo rm -rf ~/.mainplane
+sudo find "$d" -mindepth 1 ! -path "$d/tunnel.json" -delete
+sudo ls -A "$d"`,
+		true: `$d = "$env:ProgramData\mainplane-server"
+Remove-Item "$HOME\.mainplane" -Recurse -Force -ErrorAction SilentlyContinue
+Get-ChildItem $d -Force | Where-Object Name -ne tunnel.json | Remove-Item -Recurse -Force
+Get-ChildItem $d -Force | ForEach-Object Name`,
+	}
+	// migrated prints ok when a config from v0.6 was brought to accounts and the
+	// one before it kept.
+	migrated = map[bool]string{
+		false: `d=/var/lib/mainplane-server; [ -d $d ] || d="/Library/Application Support/mainplane-server"
+grep -q '"version": 1' "$d/config.json" && grep -q '"accounts"' "$d/config.json" && ! grep -q '"accounts"' "$d/config.json.v0" && echo ok`,
+		true: `$d = "$env:ProgramData\mainplane-server"
+if ((Select-String -Quiet '"version": 1' "$d\config.json") -and (Select-String -Quiet '"accounts"' "$d\config.json") -and (Test-Path "$d\config.json.v0") -and !(Select-String -Quiet '"accounts"' "$d\config.json.v0")) { 'ok' }`,
+	}
 	// meshUp prints the mesh interface and its fd7c address, only when the
 	// rest is there too: on Linux the rule ahead of Tailscale's table, on
 	// Windows the firewall rule that lets peers in.
@@ -319,8 +354,10 @@ for i in $(seq 300); do findmnt -n /drives/sessions >/dev/null && break; sleep 1
 findmnt -n -o OPTIONS /drives/sessions | cut -d, -f1
 ls /drives/sessions >/dev/null && echo listed
 touch /drives/sessions/e2e 2>&1 | grep -q 'Read-only file system' && echo refused`
-	hostsFile = map[bool]string{false: `cat /etc/hosts`, true: `[IO.File]::ReadAllText("$env:SystemRoot\System32\drivers\etc\hosts")`}
-	tailscale = map[string]string{
+	// sessionsKept prints ok once admin, updated, has the sessions drive.
+	sessionsKept = `for i in $(seq 60); do findmnt -n /drives/sessions >/dev/null && ls /drives/sessions | grep -q . && { echo ok; break; }; sleep 1; done`
+	hostsFile    = map[bool]string{false: `cat /etc/hosts`, true: `[IO.File]::ReadAllText("$env:SystemRoot\System32\drivers\etc\hosts")`}
+	tailscale    = map[string]string{
 		"linux":   `tailscale status >/dev/null && echo ok`,
 		"darwin":  `/Applications/Tailscale.app/Contents/MacOS/Tailscale status >/dev/null && echo ok`,
 		"windows": `& "$env:ProgramFiles\Tailscale\tailscale.exe" status *> $null; if (!$LASTEXITCODE) { 'ok' }`,
@@ -482,7 +519,7 @@ func run(v, prev, port string, targets []string) {
 			case urls <- url:
 			default:
 			}
-		}, func(error) {})
+		}, func(err error) { fmt.Printf("%s == tunnel: %v\n", stamp(), err) })
 	}()
 	stop := func() {
 		cancel()
@@ -556,8 +593,8 @@ func run(v, prev, port string, targets []string) {
 		check("windows", "service: state dir SYSTEM and Administrators", strings.TrimSpace(l[1]) == `NT AUTHORITY\SYSTEM,BUILTIN\Administrators`, l[1])
 		check("windows", "service: killed, restarted", strings.TrimSpace(l[2]) == "restarted", l[2])
 	}
-	harnessAt(prev, nil, "connect")
-	harnessAt(v, nil, "connect")
+	harnessAt(prev, nil, "connect", "mount")
+	harnessAt(v, nil, "connect", "kept")
 	harnessAt(missing, nil, "refused", "404")
 	gone := oses[len(oses)-1]
 	harnessAt(v, nil, "remove", gone)
@@ -578,34 +615,47 @@ func run(v, prev, port string, targets []string) {
 	fmt.Printf("%s == %s in all\n", stamp(), time.Since(start).Round(time.Second))
 }
 
-// upgrade makes o a harness at prev with a user's data, updates it to v,
-// and checks v kept the providers and the session and steps it. Then that
-// harness is uninstalled, and wipe takes its Dir.
+// upgrade makes o a harness at prev with a user's data, on the quick tunnel of
+// the harness just uninstalled there, updates it to v, and checks v kept the
+// providers and the session and steps it, and on Linux admin's sessions drive.
+// Then that harness is uninstalled, and wipe takes its Dir.
 func upgrade(ssh map[string]string, o, v, prev, llm string) {
 	win := o == "windows"
-	out, err := remote(o, ssh[o], fmt.Sprintf(seed[win], release.DL, prev, llm, prevSession, ask))
+	out, err := remote(o, ssh[o], tunnelOnly[win])
+	check(o, "upgrade: Dir empty but for the tunnel", err == nil && strings.TrimSpace(out) == "tunnel.json", out)
+	out, err = remote(o, ssh[o], fmt.Sprintf(seed[win], release.DL, prev, llm, prevSession, ask))
 	id := strings.TrimPrefix(last(out), "id ")
 	check(o, "upgrade: harness at "+prev+", keys and a session that ran", err == nil && strings.Contains(out, "keys-ok") && strings.Contains(out, "ran-ok") && id != "", out)
+	if o == "linux" {
+		got, err := remote(o, ssh[o], sessionsDrive)
+		check(o, "upgrade: sessions drive on admin at "+prev, err == nil && strings.Join(strings.Fields(got), " ") == "ro listed refused", got)
+	}
 	out, err = remote(o, ssh[o], fmt.Sprintf(upgraded[win], v, id, again))
 	f := strings.Fields(out)
 	check(o, "upgrade: harness updated to "+v, err == nil && len(f) > 0 && f[0] == v, out)
 	check(o, "upgrade: both providers kept", strings.Contains(out, "providers-ok"), out)
 	check(o, "upgrade: the session kept", strings.Contains(out, "kept-ok"), out)
 	check(o, "upgrade: the session steps at "+v, strings.Contains(out, "stepped-ok"), out)
-	out, err = remote(o, ssh[o], fmt.Sprintf(uninstall[win], meshGone[o]))
+	if o == "linux" {
+		got, err := remote(o, ssh[o], sessionsKept)
+		check(o, "upgrade: sessions drive kept", err == nil && strings.TrimSpace(got) == "ok", got)
+	}
+	if strings.HasPrefix(prev, "v0.6.") {
+		got, err := remote(o, ssh[o], migrated[win])
+		check(o, "upgrade: config has accounts, the old one kept", err == nil && strings.TrimSpace(got) == "ok", got)
+	}
+	out, err = remote(o, ssh[o], fmt.Sprintf(uninstall[win], meshGone[o]+"\n"+drivesGone[o]))
 	check(o, "upgrade: uninstall leaves nothing", err == nil && strings.TrimSpace(out) == "clean", out)
 	out, err = remote(o, ssh[o], wipe[win])
 	check(o, "upgrade: wiped, Dir gone", err == nil && strings.TrimSpace(out) == "wiped", out)
 }
 
-// server makes o a harness at prev with a user's data and updates it to v,
-// then a harness in one line, a first install from no Dir, runs the steps
+// server makes o a harness in one line, a first install from no Dir, runs the steps
 // without the quickstart (docs/self-hosting.md) against it on q, holding qMu while q is its worker, then
-// updates it to prev and back and uninstalls it. before is o's hosts lines
-// from before the run.
+// updates it to prev and back and uninstalls it. Then upgrade. before is o's
+// hosts lines from before the run.
 func server(ssh map[string]string, o, q string, qMu *sync.Mutex, v, prev, llm string, before []string) {
 	win := o == "windows"
-	upgrade(ssh, o, v, prev, llm)
 	out, err := remote(o, ssh[o], fmt.Sprintf(serverInstall[win], release.DL, v))
 	check(o, "harness installed in one line, CLI logged in", err == nil && strings.Contains(out, "mainplane "+v+" installed") && strings.Contains(out, "mp_key_") && strings.Contains(out, "workers-ok"), last(out))
 	check(o, "harness: /worker is gone (404)", strings.Contains(out, "worker-404"), last(out))
@@ -641,6 +691,7 @@ func server(ssh map[string]string, o, q string, qMu *sync.Mutex, v, prev, llm st
 	hostsCheck(o, ssh[o], "uninstall: hosts block gone, other lines kept", before, 0)
 	out, err = remote(o, ssh[o], tailscale[o])
 	check(o, "tailscale status works after uninstall", err == nil && strings.TrimSpace(out) == "ok", out)
+	upgrade(ssh, o, v, prev, llm)
 }
 
 // joinLine finds the network name and device code in what an install printed.
@@ -672,7 +723,7 @@ func quick(ssh map[string]string, q, o, v, llm, out string, qMu *sync.Mutex) {
 	got, err = line(q, join)
 	check(q, "quickstart: worker line joins "+o, err == nil, last(got))
 	// the worker says it is joined once the harness has registered it
-	for i := 0; i < 60 && !strings.Contains(got, "this machine"); i++ {
+	for i := 0; i < 180 && !strings.Contains(got, "this machine"); i++ {
 		time.Sleep(time.Second)
 		got, _ = remote(q, ssh[q], status[win])
 	}
@@ -698,7 +749,7 @@ func quick(ssh map[string]string, q, o, v, llm, out string, qMu *sync.Mutex) {
 // remote runs script on a machine: sh on Linux and macOS, and Windows
 // PowerShell on Windows, encoded so the ssh server's cmd leaves it alone.
 func remote(goos, target, script string) (string, error) {
-	cmd := exec.Command("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, "sh -s")
+	cmd := exec.Command("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", target, "sh -s")
 	cmd.Stdin = strings.NewReader(script)
 	if goos == "windows" {
 		u := utf16.Encode([]rune("$ProgressPreference = 'SilentlyContinue'\n" + script))
@@ -706,7 +757,7 @@ func remote(goos, target, script string) (string, error) {
 		for i, c := range u {
 			binary.LittleEndian.PutUint16(b[2*i:], c)
 		}
-		cmd = exec.Command("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, "powershell -NoProfile -EncodedCommand "+base64.StdEncoding.EncodeToString(b))
+		cmd = exec.Command("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", target, "powershell -NoProfile -EncodedCommand "+base64.StdEncoding.EncodeToString(b))
 	}
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
@@ -830,6 +881,13 @@ func phase(listen, url, code, v string, oses []string, mode, text string) {
 	coord.Gone = p.Drop
 	coord.Handle(mux)
 	relay.Handle(mux, derp)
+	if text == "kept" { // as a harness's config says before any worker is back
+		b, err := os.ReadFile(served())
+		if err != nil {
+			die.Fatal(err)
+		}
+		coord.SetDrives(map[string]coordinator.Drive{driveName: {Server: string(b), Workers: []string{"*"}}})
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		die.Fatal(err)
@@ -882,6 +940,8 @@ func phase(listen, url, code, v string, oses []string, mode, text string) {
 		drives(coord, p, got, oses)
 	case "remove":
 		remove(coord, p, got, oses, text)
+	case "connect":
+		driveKept(coord, p, got, oses, text)
 	}
 	if failed {
 		os.Exit(1)
@@ -1082,8 +1142,7 @@ func link(coord *coordinator.Coordinator, p *harness.Pool, got map[string]api.Li
 // drives checks a drive the Linux worker serves to every worker: mounted at
 // its OS's path on each, a file written on each read on every other, a lock
 // held on the macOS client refusing the Windows client's and the other way,
-// then removal: the clients' mounts and mappings go, then the server's
-// exports, smbd and bind mount.
+// then removal.
 func drives(coord *coordinator.Coordinator, p *harness.Pool, got map[string]api.Listed, oses []string) {
 	if !slices.Contains(oses, "linux") {
 		return
@@ -1094,6 +1153,41 @@ func drives(coord *coordinator.Coordinator, p *harness.Pool, got map[string]api.
 		all = append(all, got[o].Name)
 	}
 	d.set(all...)
+	d.mount(oses, "")
+	if slices.Contains(oses, "darwin") && slices.Contains(oses, "windows") {
+		each([]string{"darwin", "windows"}, func(h string) { d.lock(h, map[string]string{"darwin": "windows", "windows": "darwin"}[h]) })
+	}
+	d.remove(oses)
+}
+
+// served is the file with the name of the worker that serves the drive at
+// prev, for the phase at v.
+func served() string { return filepath.Join(dir(), "drive-server") }
+
+// driveKept leaves a drive mounted on every worker at prev (text mount), and
+// checks at v (text kept), which the workers updated to with the drive
+// mounted, that each still has it, its files, and new ones. Then it goes.
+func driveKept(coord *coordinator.Coordinator, p *harness.Pool, got map[string]api.Listed, oses []string, text string) {
+	if !slices.Contains(oses, "linux") {
+		return
+	}
+	d := drive{coord: coord, p: p, got: got, at: map[string]string{}, session: "e2e-" + text}
+	if text == "mount" {
+		err := os.WriteFile(served(), []byte(got["linux"].Name), 0o600)
+		check("drive", "its server kept for the next phase", err == nil, fmt.Sprint(err))
+		d.set("*")
+		d.mount(oses, "-prev")
+		d.kill(oses)
+		return
+	}
+	d.find(oses) // before mount's writes: the files from prev
+	d.reads(oses, "-prev")
+	d.mount(oses, "-kept")
+	d.remove(oses)
+}
+
+// find waits for the drive on every worker, at its OS's path.
+func (d drive) find(oses []string) {
 	for _, o := range oses {
 		m, ok := d.wait(o, false)
 		want := map[string]string{"linux": "/drives/" + driveName, "darwin": "/Volumes/" + driveName}[o]
@@ -1104,23 +1198,36 @@ func drives(coord *coordinator.Coordinator, p *harness.Pool, got map[string]api.
 		}
 		check(o, "drive: mounted at its OS's path", ok && m.Path == want, fmt.Sprint(m))
 	}
+}
+
+// mount finds the drive, writes a file on each worker, named with tag, and
+// reads it on every other.
+func (d drive) mount(oses []string, tag string) {
+	d.find(oses)
 	for _, o := range oses {
-		_, err := d.sh(o, fmt.Sprintf(put[o == "windows"], d.at[o]+o+".txt", "from "+o))
+		_, err := d.sh(o, fmt.Sprintf(put[o == "windows"], d.at[o]+o+tag+".txt", "from "+o+tag))
 		check(o, "drive: write a file", err == nil, fmt.Sprint(err))
 	}
+	d.reads(oses, tag)
+}
+
+// reads checks every worker reads what every other wrote with tag.
+func (d drive) reads(oses []string, tag string) {
 	each(oses, func(o string) {
 		for _, q := range oses {
 			if q != o {
-				d.read(o, q)
+				d.read(o, q+tag)
 			}
 		}
 	})
-	if slices.Contains(oses, "darwin") && slices.Contains(oses, "windows") {
-		each([]string{"darwin", "windows"}, func(h string) { d.lock(h, map[string]string{"darwin": "windows", "windows": "darwin"}[h]) })
-	}
+}
+
+// remove takes the drive away: the clients' mounts and mappings go, then the
+// server's exports, smbd and bind mount.
+func (d drive) remove(oses []string) {
 	d.kill(oses)         // nothing of ours holds the drive open
 	d.session += "-gone" // a killed session's next run begins with "environment was reset"
-	d.set(got["linux"].Name)
+	d.set(d.got["linux"].Name)
 	for _, o := range oses {
 		if o != "linux" {
 			_, ok := d.wait(o, true)
