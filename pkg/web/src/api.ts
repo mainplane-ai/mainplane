@@ -163,3 +163,20 @@ export function avatar(p: Pick<Project, "id" | "name" | "color" | "monogram">): 
 // saveAvatar stores a project's custom color and monogram (empty resets each to its default).
 export const saveAvatar = async (id: string, color: string, monogram: string) =>
   (await api(`/projects/${id}/avatar`, { method: "PUT", json: { color, monogram } })).json() as Promise<Project>
+
+// ask is an alert of two choices, Cancel and an act: true when the act is chosen. The act destroys, or saves what
+// was filled in the form.
+export const ask = (title: string, text: string, act: string, form?: HTMLElement) => new Promise<boolean>(done => {
+  const end = (v: boolean) => { s.remove(); removeEventListener("keydown", keys, true); done(v) }
+  const keys = (e: KeyboardEvent) => { // before the sheet's Escape, which closes it
+    if (e.key === "Escape") { e.stopPropagation(); end(false) }
+    if (e.key === "Enter" && (e.target as Element).matches("input")) end(true)
+  }
+  const cancel = h("button", { className: "btn lg", onclick: () => end(false) }, "Cancel")
+  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s && !form) end(false) } },
+    h("div", { className: "alert", role: form ? "dialog" : "alertdialog", ariaModal: "true", ariaLabel: title }, h("h2", null, title), h("p", { hidden: !text }, text), ...(form ? [form] : []),
+      h("div", { className: "alert-actions" }, cancel, h("button", { className: "btn lg " + (form ? "filled" : "tinted danger"), onclick: () => end(true) }, act))))
+  document.body.append(s)
+  addEventListener("keydown", keys, true)
+  ;(form?.querySelector("input") ?? cancel).focus()
+})
