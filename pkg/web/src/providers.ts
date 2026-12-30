@@ -52,6 +52,9 @@ const phone = () => matchMedia("(max-width: 700px)").matches
 // button. The onboarding has done, called once a provider is connected, and shows the catalog alone.
 export type Host = { show: (title: string, back: (() => void) | null, nodes: Node[], go: HTMLButtonElement | null) => void; done?: () => void }
 
+// Read is what the server said of the providers, and when it was asked.
+export type Read = { at: number; infos: ProviderInfo[] }
+
 // The page tells of the providers as it reads them (the event "providers"), and the list follows, until signal.
 export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
   const panel = h("div", { className: "providers accounts" })
@@ -60,9 +63,12 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
   let adding = false, find = "", keying = "" // the catalog is open, its search, the provider whose key field is open
   const opened = new Set<string>()
   let drawn = "" // what the list said of the providers
+  let since = 0 // when the last change from here was saved: a read from before it may be old
   const said = () => JSON.stringify(infos.map(i => [i, i.accounts!.map(a => a.sign_in_ends && expires(a.sign_in_ends).text)]))
   if (!host.done) addEventListener("providers", e => {
-    infos = (e as CustomEvent<ProviderInfo[]>).detail
+    const read = (e as CustomEvent<Read>).detail
+    if (read.at < since) return
+    infos = read.infos
     if (!keying && said() !== drawn) draw()
   }, { signal })
   const connect = (form: HTMLFormElement, ready: () => boolean) => {
@@ -71,7 +77,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
     return go
   }
   const load = async () => ([offers, infos] = await Promise.all([get<Offer[]>("/catalog/providers"), get<ProviderInfo[]>(paths.Providers)]))
-  const reload = async () => { await load(); draw(); dispatchEvent(new CustomEvent("providers", { detail: infos })) }
+  const reload = async () => { await load(); since = Date.now(); draw(); dispatchEvent(new CustomEvent("providers", { detail: { at: since, infos } })) }
   const succeed = async (name: string) => {
     if (host.done) return host.done()
     adding = false
@@ -103,7 +109,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
     panel.replaceChildren(...(cs.length && !host.done ? [h("div", { className: "form" }, ...cs.flatMap(provider))] : []),
       ...(all ? catalog(cs) : [h("div", { className: "form add" }, plus("Add provider", () => { adding = true; keying = ""; draw("[type=search]") }))]))
     const el = focus ? panel.querySelector<HTMLElement>(focus) : null
-    el?.focus({ preventScroll: true })
+    el?.focus({ preventScroll: !el.matches("input") }) // iOS brings an input above its keyboard by itself
     el?.scrollIntoView({ block: "nearest" })
   }
   const plus = (label: string, onclick: () => void) => h("button", { className: "form-row in", type: "button", onclick }, gut(icon("plus")), h("span", { className: "who" }, label))
@@ -152,12 +158,13 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
   const move = (c: Connected, a: AccountInfo, to: number, focus: string) => {
     const ids = c.accounts.filter(b => b !== a).map(b => b.id)
     ids.splice(to, 0, a.id)
-    const calls = c.infos.map(i => {
+    const calls = infos.filter(i => c.infos.some(x => x.name === i.name)).map(i => { // not those of c: a refresh with no news leaves the rows as they are
       i.accounts!.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id))
       return [path(paths.ProviderOrder, i.name), i.accounts!.map(x => x.id)] as const
     })
     draw(`[data-id="${a.id}"] ${focus}`)
-    moved = moved.then(() => Promise.all(calls.map(([p, json]) => api(p, { method: "PUT", json })))).catch(e => { fail(e); return reload() })
+    since = Infinity
+    const last: Promise<unknown> = moved = moved.then(() => Promise.all(calls.map(([p, json]) => api(p, { method: "PUT", json })))).catch(e => { fail(e); return reload() }).then(() => { if (moved === last) since = Date.now() })
   }
   // movable lets a row be dragged: with a finger by a grip, the row lifts and the others make room (iOS); with a
   // mouse the row itself, and a line shows where it lands (macOS). Alt and an arrow key do the same.

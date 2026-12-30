@@ -21,7 +21,7 @@
 :is(.sheet, .onboard) button.form-row:first-child { border-radius: var(--radius-10) var(--radius-10) 0 0; }
 :is(.sheet, .onboard) button.form-row:last-child { border-bottom-left-radius: var(--radius-10); border-bottom-right-radius: var(--radius-10); }
 :is(.sheet, .onboard) button.form-row:only-child { border-radius: var(--radius-10); }
-:is(.sheet, .onboard) button.form-row:hover { background: var(--color-fill); }
+@media (hover: hover) { :is(.sheet, .onboard) button.form-row:hover { background: var(--color-fill); } }
 :is(.sheet, .onboard) button.form-row:active { background: var(--color-fill-pressed); }
 :is(.sheet, .onboard) button.form-row > mp-icon:first-child { --icon-size: 16px; flex: none; color: var(--color-text-2); }
 :is(.sheet, .onboard) .form-row > .chev { --icon-size: 14px; flex: none; color: var(--color-text-3); }

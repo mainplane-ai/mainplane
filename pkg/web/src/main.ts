@@ -8,7 +8,7 @@ import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
 import { drawer } from "./drawer"
-import { type Host, dot, ending, providersPanel } from "./providers"
+import { type Read, type Host, dot, ending, providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
 import { path, paths, type AgentInfo, type Conf, type ProviderInfo } from "./api.gen"
@@ -43,8 +43,8 @@ const mind = () => {
   document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", expiring)
 }
 const updated = (v: Settings["version"]) => { update = waiting(v); mind() }
-addEventListener("providers", e => { expiring = ending((e as CustomEvent<ProviderInfo[]>).detail); mind() })
-const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: await get<ProviderInfo[]>(paths.Providers) })) }
+addEventListener("providers", e => { expiring = ending((e as CustomEvent<Read>).detail.infos); mind() })
+const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: { at: Date.now(), infos: await get<ProviderInfo[]>(paths.Providers) } })) }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {
