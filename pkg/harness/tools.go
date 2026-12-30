@@ -93,7 +93,7 @@ Networking:
 - The Mainplane client on all workers contains networking code that connects all workers to a shared mesh
 - Reach another worker by its name, never its address: the short name, or the long name <name>--<project>.mainplane.net. On Windows use the long name
 - The mesh is IPv6 only. A server another worker should reach must listen on ::, not 0.0.0.0, or the other worker gets "connection refused"
-- Workers reach each other only when the server config links them. A worker name that does not resolve is not linked to this worker. A worker name that resolves but does not answer is offline or not listening
+- Workers reach each other only when the server config links them. A name that does not resolve is not linked. One that resolves but does not answer is offline, not listening, or shares only a drive.
 - mainplane status on a worker shows each peer's path, direct or relay
 
 Context Management:

@@ -239,12 +239,14 @@ Code: `pkg/mesh/mesh.go`, `pkg/mesh/hosts.go`.
 ### Links
 
 Every worker reaches the server. Two workers reach each other only when a
-link in the config names both. This isolates each worker from your other
-machines until you opt in:
+link in the config names both, or for [file drives](#file-drives). This
+isolates each worker from your other machines until you opt in:
 
 ```
 "links": [["laptop", "linuxbox"]]
 ```
+
+A link opens every port, both ways.
 
 Code: `pkg/coordinator/coordinator.go`.
 
@@ -341,8 +343,7 @@ server. A drive is set in the config:
 
 1. Pick a Linux worker with apt (Debian or Ubuntu) as the drive server. It can
    be any worker. It does not need to be the Mainplane server.
-2. Add the drive to the config, or call `PUT /drives/<name>`. The server adds
-   the links the drive needs.
+2. Add the drive to the config, or call `PUT /drives/<name>`.
 3. The first drive installs `nfs-kernel-server` and `samba` on the drive
    server.
 
@@ -362,6 +363,11 @@ The read-only `sessions` drive holds the server's session files. Only a Linux
 ### Behavior
 
 - Drives are reachable on the mesh only.
+- A drive opens only file sharing, from its workers to its server: NFS (TCP
+  2049) for Linux and macOS, SMB (TCP 445) for Windows. For anything else
+  between them, add a [link](#links).
+- Before v0.6.17 a drive added links to the config. They stay, with every port
+  open, until you remove them.
 - While the drive server is away, file operations wait.
 - Use fcntl locks (`fcntl.lockf`), not `flock`.
 - On Windows, each small read or write is a round trip. Work in a local
