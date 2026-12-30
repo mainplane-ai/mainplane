@@ -166,7 +166,7 @@ func (r *rig) serve(conn net.Conn) {
 }
 
 func (r *rig) conf(limit, cold int, workers ...string) *api.AgentConfig {
-	c := &api.AgentConfig{Conf: statefile.Conf{Model: "fake/m1", Account: "0000000a", ContextLimit: limit, Workers: []statefile.Worker{}}, ColdLimit: cold}
+	c := &api.AgentConfig{Conf: statefile.Conf{Model: "fake/m1", ContextLimit: limit, Workers: []statefile.Worker{}}, ColdLimit: cold}
 	for _, w := range workers {
 		c.Workers = append(c.Workers, statefile.Worker{Name: w})
 	}
@@ -1569,7 +1569,6 @@ func TestAccount(t *testing.T) {
 	order := func(as ...Account) { r.h.SetProviders(map[string][]Account{"fake": as}) }
 	order(one, two)
 	c := r.conf(100_000, 0)
-	c.Account = ""
 	a := r.create(api.AgentCreate{Config: c}, "web")
 	if _, err := r.h.setConf(a.Live(), "web", func(c *statefile.Conf) { c.Account = "" }); err != nil {
 		t.Fatal(err)
@@ -1585,6 +1584,9 @@ func TestAccount(t *testing.T) {
 		t.Fatal("the v0.6 session did not go on")
 	}
 	order(two, one)
+	if err := r.h.SetAgentConfig(a.ID, "web", *c); err != nil { // names no account: the agent keeps its own
+		t.Fatal(err)
+	}
 	s := r.post(a.ID, "hi")
 	order(two)
 	if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("hi")}}); err != nil {

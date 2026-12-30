@@ -47,10 +47,6 @@ const (
 // they dial back in on their own, which took about 3.5 minutes after an update.
 const rejoin = 5 * time.Minute
 
-// ErrOldClient answers a client from before accounts, whose change would
-// land on an account its user did not pick.
-var ErrOldClient = errors.New("Update this app: accounts need v0.7") //nolint:staticcheck // a sentence for the user
-
 // Account is one account of a provider: the provider as built with its key
 // or sign-in.
 type Account struct {
@@ -116,11 +112,16 @@ func (h *Harness) provider(conf statefile.Conf) (Account, string, error) {
 	return as[i], m, nil
 }
 
-// First is the id of the first account of the provider of a provider/model,
-// or empty when the harness does not serve the provider.
-func (h *Harness) First(model string) string {
-	p, _, _ := h.provider(statefile.Conf{Model: model})
-	return p.ID
+// Account is the first of ids that is an account of the provider of a
+// provider/model, else the provider's first, or empty when the harness does
+// not serve the provider.
+func (h *Harness) Account(model string, ids ...string) string {
+	for _, id := range append(ids, "") {
+		if p, _, err := h.provider(statefile.Conf{Model: model, Account: id}); err == nil {
+			return p.ID
+		}
+	}
+	return ""
 }
 
 // SetProviders replaces the providers: a session's next step uses the new

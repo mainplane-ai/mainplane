@@ -102,7 +102,7 @@ func (h *Harness) LoadAgents() error {
 	}
 	h.amu.Unlock()
 	for _, a := range old {
-		if a.Config.Account = h.First(a.Config.Model); a.Config.Account != "" {
+		if a.Config.Account = h.Account(a.Config.Model); a.Config.Account != "" {
 			if err := h.save(a); err != nil {
 				return err
 			}
@@ -409,7 +409,7 @@ func core(c statefile.Conf) string {
 // same is whether a session under c goes on under the agent's config a. A
 // session from v0.6 has the account its provider lists first.
 func (h *Harness) same(c, a statefile.Conf) bool {
-	c.Account = cmp.Or(c.Account, h.First(c.Model), a.Account)
+	c.Account = cmp.Or(c.Account, h.Account(c.Model), a.Account)
 	a.Account = cmp.Or(a.Account, c.Account)
 	return core(c) == core(a)
 }
@@ -417,23 +417,21 @@ func (h *Harness) same(c, a statefile.Conf) bool {
 // SetAgentConfig is PUT /agents/{id}/config. It makes no session: the next
 // post does, if the live session cannot go on under the new config. When
 // only the workers or the context limit changed, the live session takes them
-// in place and keeps its prompt cache.
+// in place and keeps its prompt cache. A config with no account keeps the
+// agent's, if its provider has it, else gets the first.
 func (h *Harness) SetAgentConfig(id, via string, c api.AgentConfig) error {
-	if c.Account == "" {
-		return ErrOldClient
+	a, unlock, err := h.holdAgent(id)
+	if err != nil {
+		return err
 	}
-	var err error
+	defer unlock()
+	c.Account = cmp.Or(c.Account, h.Account(c.Model, a.Config.Account))
 	if c.Conf, _, err = h.valid(c.Conf); err != nil {
 		return err
 	}
 	if c.ColdLimit < 0 {
 		return errors.New("cold_limit is a count of tokens, or 0 for none")
 	}
-	a, unlock, err := h.holdAgent(id)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	a.Config = c // the agent's file says what was asked; the live session takes what it can
 	if err := h.save(a); err != nil {
 		return err

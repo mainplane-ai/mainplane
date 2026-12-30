@@ -337,7 +337,7 @@ func TestSessionKeyRevokes(t *testing.T) {
 
 	// the agent moves on
 	c := conf()
-	c.Model, c.Account = "fake/m2", "0000000a"
+	c.Model = "fake/m2"
 	b, _ := json.Marshal(c)
 	r.want(204, "full", "PUT", "/agents/"+a.ID+"/config?via=test", string(b))
 	r.want(200, k1, "GET", "/skills/message", "") // an edit alone moves nothing

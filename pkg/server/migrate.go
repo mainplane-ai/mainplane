@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -18,65 +19,34 @@ import (
 // session that names no account.
 const configVersion = 1
 
-// Migrate is a config of an earlier version, brought to this one's, and the
-// id each provider's one account got. It is b itself, with no ids, when it is
-// of this version.
-func Migrate(b []byte) ([]byte, map[string]string, error) {
-	var c map[string]json.RawMessage
-	var version int
-	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, nil, err
+// Migrate reads a config of this version or an earlier one, brought to this
+// one's, and says if it was old.
+func Migrate(b []byte) (c Config, old bool, err error) {
+	var v0 struct {
+		Providers map[string]struct{ Key string }
 	}
-	if v, ok := c["version"]; ok {
-		if err := json.Unmarshal(v, &version); err != nil {
-			return nil, nil, fmt.Errorf("version: %w", err)
+	err = cmp.Or(json.Unmarshal(b, &c), json.Unmarshal(b, &v0))
+	if c.Version != 0 && c.Version != configVersion {
+		return c, false, fmt.Errorf("the config has version %d and this mainplane-server knows up to %d: it is from a newer release, so update to that one", c.Version, configVersion)
+	}
+	if err != nil || c.Version == configVersion {
+		return c, false, err
+	}
+	for name, p := range c.Providers {
+		p.Shape = cmp.Or(p.Shape, name) // v0.5.3 had none
+		if len(p.Accounts) == 0 {       // else written by hand for this version
+			p.Accounts = []Account{{ID: accountID(name), Key: v0.Providers[name].Key}}
 		}
+		c.Providers[name] = p
 	}
-	if version == configVersion {
-		return b, nil, nil
-	}
-	if version != 0 {
-		return nil, nil, fmt.Errorf("the config has version %d and this mainplane-server knows up to %d: it is from a newer release, so update to that one", version, configVersion)
-	}
-	var ps map[string]map[string]any
-	if raw, ok := c["providers"]; ok {
-		if err := json.Unmarshal(raw, &ps); err != nil {
-			return nil, nil, fmt.Errorf("providers: %w", err)
-		}
-	}
-	ids := map[string]string{}
-	for name, p := range ps {
-		if p == nil {
-			p = map[string]any{}
-			ps[name] = p
-		}
-		if _, ok := p["accounts"]; ok { // written by hand for this version
-			continue
-		}
-		if shape, _ := p["shape"].(string); shape == "" { // v0.5.3 had none
-			p["shape"] = name
-		}
-		ids[name] = accountID(name)
-		account := map[string]any{"id": ids[name]}
-		if key, ok := p["key"]; ok {
-			account["key"] = key
-			delete(p, "key")
-		}
-		p["accounts"] = []any{account}
-	}
-	var err error
-	if c["providers"], err = json.Marshal(ps); err != nil {
-		return nil, nil, err
-	}
-	c["version"] = json.RawMessage(fmt.Sprint(configVersion))
-	b, err = json.MarshalIndent(c, "", "  ")
-	return b, ids, err
+	c.Version = configVersion
+	return c, true, nil
 }
 
-// accountID is the id Migrate gives the one account of a v0.6 provider. It is
-// of the name, not random, so a migration that stopped midway, or runs again
-// on the same old config, finds what it moved. The OpenCode Go providers
-// share a key, and so an id.
+// accountID is the id of a v0.6 provider's one account, and of a new
+// provider's first. It is of the name, not random, so a migration that stopped
+// midway, or runs again on the same old config, finds what it moved. The
+// OpenCode Go providers share a key, and so an id.
 func accountID(name string) string {
 	if strings.HasPrefix(name, "opencode-go") {
 		name = "opencode-go"
@@ -93,19 +63,20 @@ func migrate(path string) error {
 	if err != nil {
 		return err
 	}
-	next, ids, err := Migrate(b)
+	c, old, err := Migrate(b)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if ids == nil {
+	if !old {
 		return nil
 	}
-	if err := errors.Join(writeSynced(path+".v0", b), writeSynced(path+".tmp", next)); err != nil {
+	next, err := json.MarshalIndent(c, "", "  ")
+	if err := errors.Join(err, writeSynced(path+".v0", b), writeSynced(path+".tmp", next)); err != nil {
 		return fmt.Errorf("the config is from v0.6 and cannot be brought up to date: %w", err)
 	}
 	dir := filepath.Dir(path)
-	for name, id := range ids {
-		old, to := filepath.Join(dir, "providers", name), accountDir(dir, name, id)
+	for name := range c.Providers {
+		old, to := filepath.Join(dir, "providers", name), accountDir(dir, name, accountID(name))
 		_, gone := os.Stat(old)
 		_, none := os.Stat(to)
 		// Nothing is ever deleted. One moved before a stop, or before a way

@@ -841,7 +841,7 @@ func (s *session) providers(a *App) {
 			}
 			pick := func(a *App, _ *MenuItem) { s.keyDialog(a, cat, id) }
 			if _, ok := provider.Logins[p.Shape]; ok {
-				pick = func(a *App, _ *MenuItem) { s.signin(a, id, api.Account(ps, id), p) }
+				pick = func(a *App, _ *MenuItem) { s.signin(a, id, p) }
 			}
 			m.Items = append(m.Items, MenuItem{Label: p.Name, Hint: hint, Section: e.Section, Pick: pick})
 		}
@@ -858,7 +858,7 @@ const signinStarting = "Starting the sign-in..."
 // this machine shows a browser, the URL opens in it, and catch serves the
 // URL's loopback callback here, where the browser lands, so the login ends
 // with no paste. Esc ends the login here.
-func (s *session) signin(a *App, id, account string, p catalog.Provider) {
+func (s *session) signin(a *App, id string, p catalog.Provider) {
 	ctx, cancel := context.WithTimeout(context.Background(), signinTime)
 	words, in := &Node{}, NewInput()
 	in.Cursor = true
@@ -884,7 +884,7 @@ func (s *session) signin(a *App, id, account string, p catalog.Provider) {
 	}
 	a.Go(func() {
 		defer cancel()
-		st, err := s.c.SignIn(ctx, id, account, p.Shape, p.URL)
+		st, err := s.c.SignIn(ctx, id, p.Shape, p.URL)
 		if err == nil {
 			go catch(ctx, st.URL, func(text string) error { return s.c.SignInPaste(ctx, id, text) })
 			openBrowser(st.URL)
@@ -1019,19 +1019,17 @@ func ask(a *App, title, placeholder string, then func(a *App, text string)) *Lay
 	return l
 }
 
-// connect sets the key on the first account of provider id and of each that takes it.
+// connect sets the key on provider id and each that takes it.
 func (s *session) connect(a *App, cat *catalog.Catalog, id, region, key string) {
 	a.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), callTime)
 		defer cancel()
-		ps, err := s.c.Providers(ctx)
-		account := api.Account(ps, id)
+		var errs []error
 		for _, k := range cat.Keyed(id) {
-			if err == nil {
-				p := cat.Providers[k]
-				account, err = s.c.SetProvider(ctx, k, account, p.Shape, p.URL, region, p.Session, key)
-			}
+			p := cat.Providers[k]
+			errs = append(errs, s.c.SetProvider(ctx, k, p.Shape, p.URL, region, p.Session, key))
 		}
+		err := errors.Join(errs...)
 		a.Post(func() {
 			if err != nil {
 				a.SayError(err)

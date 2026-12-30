@@ -58,13 +58,15 @@ func TestLogin(t *testing.T) {
 			t.Fatalf("%s: %s, want %s", body, w.Body, want)
 		}
 	}
-	call(ls.start, `{"shape":"test","account":"new"}`, "state=s1")
-	call(ls.start, `{"shape":"test","account":"new"}`, "state=s1")
+	call(ls.start, `{"shape":"test"}`, "state=s1")
+	call(ls.start, `{"shape":"test"}`, "state=s1")
 	call(ls.paste, `{"code":"abc#s0"}`, "earlier sign-in")
 	call(ls.paste, `{"code":"abc#s1"}`, "")
 	<-ls.m["p"].done
 	call(ls.get, "", "The sign-in ended")
+	if left, err := os.ReadDir(accountDir(filepath.Dir(ls.path), "p", "")); err != nil || len(left) != 0 {
+		t.Fatal(left, err)
+	}
 	call(ls.start, `{"shape":"test","account":"new"}`, "state=s2")
-	call(ls.start, `{"shape":"test","account":"0000000b"}`, "state=s3") // another account ends the one before
-	call(ls.start, `{"shape":"test"}`, "Update this app")
+	call(ls.start, `{"shape":"test"}`, "state=s3") // another account ends the one before
 }

@@ -478,12 +478,12 @@ func (c *Client) Models(ctx context.Context, provider string) ([]string, error) 
 // signinPoll is how often a login is asked how it stands.
 const signinPoll = 2 * time.Second
 
-// SignIn starts the login of an account of provider name on the harness, with
-// the shape and url for a provider it does not have, and returns its first
-// prompt, or its end. The prompt may wait on a download, such as a provider's binary.
-func (c *Client) SignIn(ctx context.Context, name, account, shape, u string) (provider.LoginState, error) {
+// SignIn starts provider name's login on the harness, with the shape and url
+// for a provider it does not have, and returns its first prompt, or its end.
+// The prompt may wait on a download, such as a provider's binary.
+func (c *Client) SignIn(ctx context.Context, name, shape, u string) (provider.LoginState, error) {
 	var st provider.LoginState
-	b, err := json.Marshal(map[string]string{"account": account, "shape": shape, "url": u})
+	b, err := json.Marshal(map[string]string{"shape": shape, "url": u})
 	if err != nil {
 		return st, err
 	}
@@ -538,16 +538,13 @@ func (c *Client) signinPoll(ctx context.Context, name string, st provider.LoginS
 }
 
 // SetProvider makes the harness serve provider name with this shape, url,
-// region and session header, and this key on account, at once. It returns the
-// account's id.
-func (c *Client) SetProvider(ctx context.Context, name, account, shape, u, region, session, key string) (string, error) {
-	b, err := json.Marshal(map[string]string{"account": account, "shape": shape, "url": u, "region": region, "session": session, "key": key})
+// region, session header and key, at once.
+func (c *Client) SetProvider(ctx context.Context, name, shape, u, region, session, key string) error {
+	b, err := json.Marshal(map[string]string{"shape": shape, "url": u, "region": region, "session": session, "key": key})
 	if err != nil {
-		return "", err
+		return err
 	}
-	var out struct{ Account string }
-	err = c.Call(ctx, "PUT", api.Path(api.ProviderPath, name), "application/json", bytes.NewReader(b), &out)
-	return out.Account, err
+	return c.Call(ctx, "PUT", api.Path(api.ProviderPath, name), "application/json", bytes.NewReader(b), nil)
 }
 
 // Network is the state of the harness's tunnel: starting, ready, or its error.

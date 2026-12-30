@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mainplane-ai/mainplane/pkg/api"
 	"github.com/mainplane-ai/mainplane/pkg/harness"
 	"github.com/mainplane-ai/mainplane/pkg/provider"
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
@@ -43,7 +42,7 @@ type logins struct {
 }
 
 type login struct {
-	account string // as the start named it
+	account string // its id, or newAccount
 	mu      sync.Mutex
 	st      provider.LoginState
 	shown   chan struct{} // closed at the first prompt or the end
@@ -72,17 +71,6 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, fmt.Errorf("provider %q: a name is one path element", name))
 		return
 	}
-	if in.Account == "" {
-		fail(w, harness.ErrOldClient)
-		return
-	}
-	asked := in.Account
-	if asked == api.NewAccount {
-		in.Account = statefile.NewID()
-	} else if !statefile.ValidID(asked) {
-		fail(w, fmt.Errorf("bad account id %q", asked))
-		return
-	}
 	c, err := loadConfig(ls.path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -96,10 +84,18 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		fail(w, fmt.Errorf("provider %s: shape %q has no login; it takes a key: mainplane key", name, in.Shape))
 		return
 	}
-	dir := accountDir(filepath.Dir(ls.path), name, in.Account)
+	id := c.Providers[name].accountFor(name, in.Account)
+	if !statefile.ValidID(id) {
+		fail(w, fmt.Errorf("bad account id %q", id))
+		return
+	}
+	if in.Account != newAccount {
+		in.Account = id
+	}
+	dir := accountDir(filepath.Dir(ls.path), name, id)
 	ls.mu.Lock()
 	if l := ls.m[name]; l != nil && l.view().State == "pending" {
-		if l.account == asked {
+		if l.account == in.Account {
 			ls.mu.Unlock()
 			l.reply(w)
 			return
@@ -108,7 +104,7 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 		<-l.done
 	}
 	ctx, cancel := context.WithTimeout(ls.ctx, loginTime)
-	l := &login{account: asked, st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
+	l := &login{account: in.Account, st: provider.LoginState{State: "pending"}, shown: make(chan struct{}), done: make(chan struct{}), paste: make(chan string), cancel: cancel}
 	ls.m[name] = l
 	ls.mu.Unlock()
 	var once sync.Once
@@ -125,9 +121,10 @@ func (ls *logins) start(w http.ResponseWriter, r *http.Request) {
 			}, l.paste)
 		}
 		if err == nil {
-			_, err = saveProvider(ls.path, name, change{Provider: Provider{Shape: in.Shape, URL: in.URL}, Account: in.Account}, ls.serve)
+			err = saveProvider(ls.path, name, change{Provider: Provider{Shape: in.Shape, URL: in.URL}, Account: id}, ls.serve)
 		}
-		if err != nil && asked == api.NewAccount {
+		// a failed first sign-in leaves no folder; one the config has may hold a good one
+		if now, e := loadConfig(ls.path); err != nil && e == nil && now.Providers[name].account(id) < 0 {
 			err = errors.Join(err, os.RemoveAll(dir))
 		}
 		l.mu.Lock()

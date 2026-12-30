@@ -62,14 +62,14 @@ func TestMigrate(t *testing.T) {
 func TestAccounts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	put(t, path, `{"version":1}`)
-	keys := ""
+	keys, ids := "", []string{}
 	serve := func(ps map[string][]harness.Account) {
-		keys = ""
+		keys, ids = "", nil
 		for _, a := range ps["openai"] {
-			keys += "[" + a.Key + "]"
+			keys, ids = keys+"["+a.Key+"]", append(ids, a.ID)
 		}
 	}
-	check := func(id string, err error, want string) string {
+	check := func(err error, want string) {
 		t.Helper()
 		if err != nil {
 			keys = err.Error()
@@ -77,25 +77,24 @@ func TestAccounts(t *testing.T) {
 		if !strings.HasPrefix(keys, want) {
 			t.Fatalf("got %s, want %s", keys, want)
 		}
-		return id
 	}
-	set := func(c change, want string) string {
+	set := func(c change, want string) {
 		t.Helper()
-		id, err := saveProvider(path, "openai", c, serve)
-		return check(id, err, want)
+		check(saveProvider(path, "openai", c, serve), want)
 	}
-	set(change{Key: "a"}, "Update this app")
-	a := set(change{Provider: Provider{Shape: "openai"}, Account: "new", Key: "a"}, "[a]")
-	b := set(change{Account: "new", Key: "b"}, "[a][b]")
+	set(change{Provider: Provider{Shape: "openai"}, Key: "z"}, "[z]")
+	set(change{Account: "new", Key: "b"}, "[z][b]")
+	set(change{Key: "a"}, "[a][b]") // no account is the first
+	a, b := ids[0], ids[1]
 	set(change{Account: "new"}, "a key is one line")
-	check("", orderAccounts(path, "openai", []string{b, a}, serve), "[b][a]")
-	check("", orderAccounts(path, "openai", []string{b, b}, serve), "the body names")
+	check(orderAccounts(path, "openai", strings.NewReader(`["`+b+`","`+a+`"]`), serve), "[b][a]")
+	check(orderAccounts(path, "openai", strings.NewReader(`["`+b+`","`+b+`"]`), serve), "the body names")
 	// b's key was for the url before
 	set(change{Provider: Provider{URL: "http://new"}, Account: a, Key: "c"}, "[][c]")
 	dir := accountDir(filepath.Dir(path), "openai", "")
 	put(t, filepath.Join(dir, a, "login"), "")
 	put(t, filepath.Join(dir, b, "login"), "")
-	check("", removeAccount(path, "openai", b, serve), "[c]")
+	check(removeAccount(path, "openai", b, serve), "[c]")
 	if left, err := os.ReadDir(dir); len(left) != 1 || left[0].Name() != a {
 		t.Fatal(left, err)
 	}

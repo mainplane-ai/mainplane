@@ -309,13 +309,11 @@ func Harness(ctx context.Context, path string) error {
 	relay.Handle(mux, derp)
 	routes := http.NewServeMux()
 	routes.Handle("/", harness.Handler(ctx, h))
-	routes.HandleFunc("PUT "+api.ProviderPath, setProvider(path, h.SetProviders))
+	routes.HandleFunc("PUT "+api.ProviderPath, noContent(func(r *http.Request) error {
+		return setProvider(path, r.PathValue("name"), r.Body, h.SetProviders)
+	}))
 	routes.HandleFunc("PUT "+api.ProviderOrderPath, noContent(func(r *http.Request) error {
-		var ids []string
-		if err := json.NewDecoder(io.LimitReader(r.Body, maxKey)).Decode(&ids); err != nil {
-			return fmt.Errorf("the body is a list of account ids: %w", err)
-		}
-		return orderAccounts(path, r.PathValue("name"), ids, h.SetProviders)
+		return orderAccounts(path, r.PathValue("name"), r.Body, h.SetProviders)
 	}))
 	logins := &logins{ctx: ctx, path: path, serve: h.SetProviders, m: map[string]*login{}}
 	routes.HandleFunc("DELETE "+api.ProviderPath, noContent(func(r *http.Request) error {
@@ -460,30 +458,21 @@ func loadConfig(path string) (Config, error) {
 }
 
 // change is the body of PUT /providers/{name} and of a login's start: the
-// fields it sets replace the provider's, and the account's. Account is
-// api.NewAccount, or the id of one there or to make.
+// fields it sets replace the provider's, and the account's.
 type change struct {
 	Provider
-	Account string  `json:"account"`
+	Account string  `json:"account"` // see accountFor
 	Name    *string `json:"name"`
 	Key     string  `json:"key"`
 }
 
-// setProvider is PUT /providers/{name}. It replies with the account's id.
-func setProvider(path string, serve func(map[string][]harness.Account)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var in change
-		if err := json.NewDecoder(io.LimitReader(r.Body, maxKey)).Decode(&in); err != nil {
-			fail(w, err)
-			return
-		}
-		id, err := saveProvider(path, r.PathValue("name"), in, serve)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		reply(w, map[string]string{"account": id})
+// setProvider is PUT /providers/{name}, whose body is a change.
+func setProvider(path, name string, body io.Reader, serve func(map[string][]harness.Account)) error {
+	var in change
+	if err := json.NewDecoder(io.LimitReader(body, maxKey)).Decode(&in); err != nil {
+		return err
 	}
+	return saveProvider(path, name, in, serve)
 }
 
 // edit changes the config at path and serves its providers. The lock holds
@@ -512,19 +501,13 @@ func edit(path string, serve func(map[string][]harness.Account), do func(*Config
 	return nil
 }
 
-// saveProvider makes the change in to the provider name in the config at path
-// and returns the account's id. A key goes only to the url it came with: a
-// new url takes the keys there were. A provider with a url of its own, such as
-// a local server, may have no key. The providers are served at once: the README
-// runs mainplane new right after mainplane key, sooner than the watch rereads.
-func saveProvider(path, name string, in change, serve func(map[string][]harness.Account)) (string, error) {
-	switch in.Account {
-	case "":
-		return "", harness.ErrOldClient
-	case api.NewAccount:
-		in.Account = statefile.NewID()
-	}
-	return in.Account, edit(path, serve, func(c *Config) error {
+// saveProvider makes the change in to the provider name in the config at
+// path. A key goes only to the url it came with: a new url takes the keys
+// there were. A provider with a url of its own, such as a local server, may
+// have no key. The providers are served at once: the README runs mainplane new
+// right after mainplane key, sooner than the watch rereads.
+func saveProvider(path, name string, in change, serve func(map[string][]harness.Account)) error {
+	return edit(path, serve, func(c *Config) error {
 		p := c.Providers[name]
 		if in.URL != "" && in.URL != p.URL {
 			for i := range p.Accounts {
@@ -537,9 +520,10 @@ func saveProvider(path, name string, in change, serve func(map[string][]harness.
 			}
 		}
 		p.ContextLimit = cmp.Or(in.ContextLimit, p.ContextLimit)
-		i := p.account(in.Account)
+		id := p.accountFor(name, in.Account)
+		i := p.account(id)
 		if i < 0 {
-			i, p.Accounts = len(p.Accounts), append(p.Accounts, Account{ID: in.Account})
+			i, p.Accounts = len(p.Accounts), append(p.Accounts, Account{ID: id})
 		}
 		a := &p.Accounts[i]
 		a.Key = cmp.Or(strings.TrimSpace(in.Key), a.Key)
@@ -557,6 +541,24 @@ func saveProvider(path, name string, in change, serve func(map[string][]harness.
 // account is the index of the account id, or -1.
 func (p Provider) account(id string) int {
 	return slices.IndexFunc(p.Accounts, func(a Account) bool { return a.ID == id })
+}
+
+// newAccount, where a request takes an account's id, adds an account.
+const newAccount = "new"
+
+// accountFor is the id of the account of p, the provider name, that a request
+// is for: the one it names, there or to make. One that names none means the
+// first, which a provider with none gets under the id a migration gives it.
+func (p Provider) accountFor(name, asked string) string {
+	switch {
+	case asked == newAccount:
+		return statefile.NewID()
+	case asked != "":
+		return asked
+	case len(p.Accounts) > 0:
+		return p.Accounts[0].ID
+	}
+	return accountID(name)
 }
 
 // noContent answers 204 when do succeeds and 400 with its error when not.
@@ -598,9 +600,13 @@ func removeAccount(path, name, id string, serve func(map[string][]harness.Accoun
 	return os.RemoveAll(accountDir(filepath.Dir(path), name, id))
 }
 
-// orderAccounts puts the accounts of the provider name in the order of ids,
-// which names each once.
-func orderAccounts(path, name string, ids []string, serve func(map[string][]harness.Account)) error {
+// orderAccounts puts the accounts of the provider name in the order of the
+// ids in body, which names each once.
+func orderAccounts(path, name string, body io.Reader, serve func(map[string][]harness.Account)) error {
+	var ids []string
+	if err := json.NewDecoder(io.LimitReader(body, maxKey)).Decode(&ids); err != nil {
+		return fmt.Errorf("the body is a list of account ids: %w", err)
+	}
 	return edit(path, serve, func(c *Config) error {
 		p := c.Providers[name]
 		if len(ids) != len(p.Accounts) || slices.ContainsFunc(p.Accounts, func(a Account) bool { return !slices.Contains(ids, a.ID) }) {

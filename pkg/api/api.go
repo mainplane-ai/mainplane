@@ -126,26 +126,11 @@ type AccountInfo struct {
 	SignInEnds time.Time `json:"sign_in_ends,omitzero"`
 }
 
-// NewAccount, where a request takes an account's id, adds an account.
-const NewAccount = "new"
-
 // Listed is a worker as GET /workers shows it: its hello, and why its last
 // connection was refused, when it was.
 type Listed struct {
 	worker.Header
 	Refused string `json:"refused,omitempty"`
-}
-
-// Account is the id of the provider name's first account, or NewAccount when
-// ps does not have the provider: what a client with no choice of account
-// sets a key or a sign-in on.
-func Account(ps []ProviderInfo, name string) string {
-	for _, p := range ps {
-		if p.Name == name {
-			return p.Accounts[0].ID
-		}
-	}
-	return NewAccount
 }
 
 // Live is the agent's live session.

@@ -121,8 +121,9 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	_, err := os.Stat(Conf)
+	b, _ := os.ReadFile(Conf) // none, or a broken one, is not old
 	// stopped first: a v0.6 one that runs would write back a config with no keys
-	if _, old := Load(Conf); err == nil && old != nil {
+	if _, old, _ := Migrate(b); old {
 		if err := stop(); err != nil {
 			return err
 		}

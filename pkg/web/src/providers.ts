@@ -89,7 +89,6 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
     }
     return out
   }
-  const first = (id: string) => infos.find(i => i.name === id)?.accounts![0].id ?? "new"
   const kind = (c: Connected) => (c.offer ? (c.offer.sign_in ? "Subscription" : "API key") : "Local server · " + hostOf(c.info.url))
 
   // A login that ends says when, with Sign in again beside it for one of the catalog's.
@@ -140,12 +139,8 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       e.preventDefault()
       if (!k.value.trim()) return k.focus()
       go.disabled = true
-      const save = async () => { // one after the other: a new account gets its id at the first, and the group shares it
-        let account = first(o.id)
-        for (const [id, p] of Object.entries(o.keyed))
-          account = (await (await api(path(paths.Provider, id), { method: "PUT", json: { account, shape: p.shape, url: p.url, session: p.session, key: k.value.trim(), region: region.value.trim() || (bedrock ? "us-east-1" : "") } })).json()).account
-      }
-      save().then(succeed, e => { go.disabled = false; fail(e) })
+      Promise.all(Object.entries(o.keyed).map(([id, p]) => api(path(paths.Provider, id), { method: "PUT", json: { shape: p.shape, url: p.url, session: p.session, key: k.value.trim(), region: region.value.trim() || (bedrock ? "us-east-1" : "") } })))
+        .then(succeed, e => { go.disabled = false; fail(e) })
     }
     show("Key for " + o.name, add, [form], go)
     k.focus()
@@ -171,7 +166,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       steps.replaceChildren()
       status.after(h("div", { className: "actions" }, h("button", { className: "btn", type: "button", onclick: () => signin(o, back) }, "Try Again")))
     }
-    const start = async () => (await api(path(paths.ProviderLogin, id), { json: { account: first(id), shape: p.shape, url: p.url } })).json() as Promise<Login>
+    const start = async () => (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url } })).json() as Promise<Login>
     // The harness may end it with no paste (a browser on its own machine), show its link late (after a download) or
     // have a new one (from a second page): watch it the whole time. After a refused paste a new one starts on this page.
     const watch = async () => {
@@ -241,7 +236,7 @@ export function providersPanel(host?: Host, signal?: AbortSignal): HTMLElement {
       const n = name.value.trim()
       if (infos.some(i => i.name === n) || offers.some(o => n in o.keyed)) return fail(`The name "${n}" is taken.`)
       go.disabled = true
-      api(path(paths.Provider, n), { method: "PUT", json: { account: "new", shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
+      api(path(paths.Provider, n), { method: "PUT", json: { shape: "openai-chat", url: url.value.trim(), key: k.value.trim(), context_limit: Number(limit.value) || 0 } })
         .then(load).then(() => (host ? host.done() : detail(connected().find(c => c.name === n)!)), e => { go.disabled = false; fail(e) })
     }
     show("Local Server", add, [form], go)

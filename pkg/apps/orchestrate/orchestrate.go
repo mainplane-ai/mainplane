@@ -302,21 +302,15 @@ func (o *App) create(w http.ResponseWriter, r *http.Request, caller api.Agent) e
 }
 
 // fill gives a config what it leaves out: the caller's workers, the account
-// of the agent it is for, else the caller's, when the provider is the same,
-// else the provider's first, and the context limit, tools, input and params of
+// of the agent it is for, else the caller's, when the provider has it, else
+// the provider's first, and the context limit, tools, input and params of
 // its model's preset. A model with no preset keeps what it has, and the
 // harness says what is missing.
 func (o *App) fill(ctx context.Context, c *api.AgentConfig, caller, self api.Agent) error {
 	if c.Workers == nil {
 		c.Workers = caller.Config.Workers
 	}
-	prov, _, _ := strings.Cut(c.Model, "/")
-	for _, a := range []api.Agent{self, caller} {
-		if c.Account == "" && strings.HasPrefix(a.Config.Model, prov+"/") {
-			c.Account = a.Config.Account
-		}
-	}
-	c.Account = cmp.Or(c.Account, o.h.First(c.Model))
+	c.Account = cmp.Or(c.Account, o.h.Account(c.Model, self.Config.Account, caller.Config.Account))
 	if c.ContextLimit != 0 && c.Tools != "" && c.Input != nil && c.Params != nil {
 		return nil
 	}

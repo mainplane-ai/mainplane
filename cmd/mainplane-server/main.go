@@ -153,9 +153,9 @@ func config(args []string) (h handover, fresh, quick bool) {
 	case len(args) == 1 && !quick && !noPointer && !noAdmin:
 		b, err := os.ReadFile(args[0])
 		fatal(err)
-		b, _, err = server.Migrate(b)
-		fatal(err)
 		fatal(json.Unmarshal(b, &h))
+		h.Config, _, err = server.Migrate(b)
+		fatal(err)
 		return h, false, false
 	}
 	usage()
