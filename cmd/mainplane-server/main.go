@@ -195,12 +195,19 @@ func logIn(h handover) error {
 	return nil
 }
 
+// slowText is said once when Cloudflare is slow to give the server its URL.
+const slowText = "Cloudflare has not published the server's URL yet. This can take 10 minutes or more.\nThe server goes on by itself. You can stop here with Ctrl+C, and run the install again later for the link."
+
 // network waits, behind the spinner, until workers can reach the harness,
 // and returns its URL, which the link that finishes setup names.
 func network(h handover) string {
 	fmt.Println()
 	stop := spin("initializing network")
-	u, err := server.Reached(h.Harness, h.URL, h.NoPointer)
+	u, err := server.Reached(h.Harness, h.URL, h.NoPointer, func() {
+		stop("")
+		fmt.Println(slowText)
+		stop = spin("initializing network")
+	})
 	if err != nil {
 		stop("")
 		fatal(err)
@@ -333,7 +340,7 @@ func move(args []string) {
 		usage()
 	}
 	elevate.Root(args...)
-	u, err := server.Move(url, t)
+	u, err := server.Move(url, t, func() { fmt.Println(slowText) })
 	fatal(err)
 	if c, err := server.Load(server.Conf); err == nil && c.NoPointer {
 		fmt.Printf("server reached at %s; with no pointer, workers and logins join again with new lines: mainplane-server join, mainplane-server key new\n", u)

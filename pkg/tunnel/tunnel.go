@@ -42,10 +42,13 @@ const (
 	// does after about 10 minutes without a connection: it retries "Tunnel
 	// not found" forever. Its name, gone then too, is checked this often.
 	nameCheck = time.Minute
-	// A new quick tunnel's name resolves seconds after Cloudflare makes it,
-	// but a resolver asked before then keeps the miss for up to 60s, the
-	// trycloudflare.com negative TTL.
-	nameWait = 90 * time.Second
+	// NameWait is how long a new quick tunnel is kept while its name does not
+	// resolve. Cloudflare mostly publishes the name in seconds, but at times
+	// takes 2 to 13 minutes. A new tunnel would start that wait again, and
+	// count against the 429 limit.
+	NameWait = 30 * time.Minute
+	// A name not published yet is looked up this often.
+	nameRetry = 5 * time.Second
 )
 
 // assets are the release file for each platform and the sha256 of the
@@ -62,19 +65,22 @@ var assets = map[string][2]string{
 }
 
 // credentials is a quick tunnel as cloudflared reads it from a credentials
-// file, with the hostname Cloudflare gave it, which cloudflared ignores.
+// file, with what cloudflared ignores: the hostname Cloudflare gave it, and
+// when it was made, until that name has resolved for a while.
 type credentials struct {
 	AccountTag   string
 	TunnelSecret []byte
 	TunnelID     string
 	Hostname     string
+	Pending      time.Time `json:",omitzero"`
 }
 
 // Quick runs a quick tunnel to origin until ctx ends, and calls up with its
-// URL each time cloudflared starts. dir keeps cloudflared and the tunnel's
-// credentials, so a restart comes back at the same URL while Cloudflare keeps
-// the tunnel, about 10 minutes after its last connection. It calls failed
-// with why a tunnel did not start, and tries again later.
+// URL each time cloudflared starts, for a new tunnel once its name resolves.
+// dir keeps cloudflared and the tunnel's credentials, so a restart comes back
+// at the same URL while Cloudflare keeps the tunnel, about 10 minutes after
+// its last connection. It calls failed with why a tunnel did not start, and
+// tries again later.
 func Quick(ctx context.Context, dir, origin string, up func(url string), failed func(error)) error {
 	bin, conf, err := prepare(ctx, dir)
 	if err != nil {
@@ -82,23 +88,30 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 	}
 	file := filepath.Join(dir, "tunnel.json")
 	for wait := restartWait; ; {
-		c, fresh, err := quick(ctx, file)
+		c, err := quick(ctx, file)
 		ok := false
 		if err == nil {
-			ok, err = named(ctx, c.Hostname, fresh)
+			ok, err = named(ctx, c.Hostname)
+		}
+		resolves := func() {
+			ok, wait = true, restartWait
+			up("https://" + c.Hostname)
 		}
 		switch {
 		case ctx.Err() != nil:
 		case err != nil:
 			failed(err)
-		case ok:
-			up("https://" + c.Hostname)
-			wait = restartWait
-			err = watched(ctx, c.Hostname, func(ctx context.Context) error {
+		case ok || time.Since(c.Pending) < NameWait:
+			if ok {
+				resolves()
+			} else {
+				log.Printf("tunnel: Cloudflare has not published %s yet; waiting", c.Hostname)
+			}
+			err = watched(ctx, c, file, ok, resolves, func(ctx context.Context) error {
 				return run(ctx, bin, conf, origin, nil, "--credentials-file", file, c.TunnelID)
 			})
-		case fresh:
-			err = errors.Join(fmt.Errorf("new tunnel %s does not resolve after %s", c.Hostname, nameWait), os.Remove(file))
+		case !c.Pending.IsZero():
+			err = errors.Join(fmt.Errorf("no DNS name for %s after %s: Cloudflare did not publish it", c.Hostname, NameWait), os.Remove(file))
 			failed(err)
 		default:
 			err = errors.Join(fmt.Errorf("%s does not resolve: Cloudflare dropped the tunnel", c.Hostname), os.Remove(file))
@@ -161,30 +174,44 @@ func run(ctx context.Context, bin, conf, origin string, env []string, args ...st
 	return errors.New("cloudflared exited")
 }
 
-// watched is run of a quick tunnel named host, stopped when host stops
-// resolving, so the loop around it gets a new tunnel. A failed lookup, as
-// while the network is down, stops nothing.
-func watched(ctx context.Context, host string, run func(context.Context) error) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(nameCheck):
-			}
-			if ok, err := named(ctx, host, false); err == nil && !ok {
-				cancel(fmt.Errorf("%s stopped resolving: Cloudflare dropped the tunnel", host))
-				return
+// watched is run of the quick tunnel c, saved in file, whose name resolves if
+// ok. It calls resolves when the name of a new one does, and stops run when
+// that takes longer than NameWait or the name stops resolving, so the loop
+// around it gets a new tunnel. A failed lookup, as while the network is down,
+// stops nothing.
+func watched(ctx context.Context, c credentials, file string, ok bool, resolves func(), run func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	exited := make(chan error, 1)
+	go func() { exited <- run(ctx) }()
+	for {
+		wait := nameCheck
+		if !ok {
+			wait = nameRetry
+		}
+		select {
+		case err := <-exited:
+			return err
+		case <-time.After(wait):
+		}
+		switch found, err := named(ctx, c.Hostname); {
+		case err != nil:
+		case !found && time.Since(c.Pending) > NameWait:
+			cancel()
+			<-exited
+			return fmt.Errorf("%s does not resolve", c.Hostname)
+		case found && !ok:
+			ok = true
+			resolves()
+		case found && !c.Pending.IsZero():
+			// only now, nameCheck later: some of Cloudflare's resolvers still
+			// answer with the miss they kept in the first minute
+			c.Pending = time.Time{}
+			if err := c.save(file); err != nil {
+				log.Printf("tunnel: %v", err)
 			}
 		}
-	}()
-	err := run(ctx)
-	if cause := context.Cause(ctx); cause != nil {
-		return cause
 	}
-	return err
 }
 
 // pause logs why the tunnel stopped and waits, unless ctx ends first; then it
@@ -202,65 +229,63 @@ func pause(ctx context.Context, err error, wait time.Duration) error {
 	}
 }
 
-// named is whether host resolves: at once for a saved tunnel's name, which
-// goes when Cloudflare drops the tunnel, and within nameWait for a fresh one.
-// It asks Cloudflare's resolver over HTTPS, so this machine's resolver never
-// caches a miss for a name about to exist. A lookup that fails, as SERVFAIL
-// does, is an error, not a missing name.
-func named(ctx context.Context, host string, fresh bool) (bool, error) {
-	client := http.Client{Timeout: 10 * time.Second}
-	for end := time.Now().Add(nameWait); ; {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dohAPI+host, nil)
-		if err != nil {
-			return false, err
-		}
-		req.Header.Set("Accept", "application/dns-json")
-		resp, err := client.Do(req)
-		if err != nil {
-			return false, err
-		}
-		var r struct {
-			Status int // an RCODE: 0 NOERROR, 3 NXDOMAIN
-			Answer []json.RawMessage
-		}
-		err = json.NewDecoder(resp.Body).Decode(&r)
-		_ = resp.Body.Close()
-		if err != nil {
-			return false, fmt.Errorf("%s%s: %s: %w", dohAPI, host, resp.Status, err)
-		}
-		if r.Status != 0 && r.Status != 3 {
-			return false, fmt.Errorf("%s%s: rcode %d", dohAPI, host, r.Status)
-		}
-		if len(r.Answer) > 0 || !fresh || time.Now().After(end) {
-			return len(r.Answer) > 0, nil
-		}
-		select {
-		case <-ctx.Done():
-			return false, ctx.Err()
-		case <-time.After(time.Second):
-		}
+// named is whether host resolves: a new tunnel's name does once Cloudflare
+// publishes it, until Cloudflare drops the tunnel. It asks Cloudflare's
+// resolver over HTTPS, so this machine's resolver never caches a miss for a
+// name about to exist; Cloudflare's own keeps one for up to 60s. A lookup that
+// fails, as SERVFAIL does, is an error, not a missing name.
+func named(ctx context.Context, host string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dohAPI+host, nil)
+	if err != nil {
+		return false, err
 	}
+	req.Header.Set("Accept", "application/dns-json")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Status int // an RCODE: 0 NOERROR, 3 NXDOMAIN
+		Answer []json.RawMessage
+	}
+	err = json.NewDecoder(resp.Body).Decode(&r)
+	_ = resp.Body.Close()
+	if err != nil {
+		return false, fmt.Errorf("%s%s: %s: %w", dohAPI, host, resp.Status, err)
+	}
+	if r.Status != 0 && r.Status != 3 {
+		return false, fmt.Errorf("%s%s: rcode %d", dohAPI, host, r.Status)
+	}
+	return len(r.Answer) > 0, nil
 }
 
-// quick is the tunnel saved in file, or a new one from Cloudflare, saved, and
-// whether it is new.
-func quick(ctx context.Context, file string) (credentials, bool, error) {
+// save writes c to file, for cloudflared and the next start.
+func (c credentials) save(file string) error {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, b, 0o600)
+}
+
+// quick is the tunnel saved in file, or a new one from Cloudflare, saved.
+func quick(ctx context.Context, file string) (credentials, error) {
 	var c credentials
 	b, err := os.ReadFile(file)
 	if err == nil {
-		return c, false, json.Unmarshal(b, &c)
+		return c, json.Unmarshal(b, &c)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return c, false, err
+		return c, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, quickAPI, nil)
 	if err != nil {
-		return c, false, err
+		return c, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return c, false, err
+		return c, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var r struct {
@@ -273,13 +298,10 @@ func quick(ctx context.Context, file string) (credentials, bool, error) {
 	}
 	b, _ = io.ReadAll(resp.Body)
 	if err := json.Unmarshal(b, &r); err != nil || r.Result.ID == "" || r.Result.Hostname == "" {
-		return c, false, fmt.Errorf("%s answered %s: %s", quickAPI, resp.Status, b)
+		return c, fmt.Errorf("%s answered %s: %s", quickAPI, resp.Status, b)
 	}
-	c = credentials{AccountTag: r.Result.AccountTag, TunnelSecret: r.Result.Secret, TunnelID: r.Result.ID, Hostname: r.Result.Hostname}
-	if b, err = json.Marshal(c); err != nil {
-		return c, false, err
-	}
-	return c, true, os.WriteFile(file, b, 0o600)
+	c = credentials{AccountTag: r.Result.AccountTag, TunnelSecret: r.Result.Secret, TunnelID: r.Result.ID, Hostname: r.Result.Hostname, Pending: time.Now()}
+	return c, c.save(file)
 }
 
 // fetch is the path of this platform's cloudflared in dir, checked against
