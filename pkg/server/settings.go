@@ -124,7 +124,10 @@ func latest() (l, n string) {
 // ahead of the latest release, and a local build is never behind. A failed
 // check gives none.
 func offer(l, cur string) string {
-	if semver.IsValid(l) && (!semver.IsValid(cur) || semver.Compare(l, cur) <= 0) {
+	if !semver.IsValid(l) {
+		return ""
+	}
+	if !semver.IsValid(cur) || semver.Compare(l, cur) <= 0 {
 		return cur
 	}
 	return l
