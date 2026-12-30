@@ -5,6 +5,7 @@ import { api, ask, get, h, icon } from "./api"
 import { type AccountInfo, type AgentInfo, type ProviderInfo, path, paths } from "./api.gen"
 import codeMotion from "./signin-claude.svg"
 import addressMotion from "./signin-chatgpt.svg"
+import deviceMotion from "./signin-x.svg"
 
 type Cat = { name: string; shape: string; url?: string; session?: string }
 type Offer = { id: string; name: string; section: string; sign_in?: boolean; keyed: Record<string, Cat> }
@@ -314,6 +315,10 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
       const loopback = new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://")
       const vendor = o.name.split(" ")[0]
       const first = h("li", null, "Open " + vendor + " below and sign in", ...(a?.label ? [" as ", h("b", null, a.label)] : []), ".")
+      motion.innerHTML = !st.paste ? deviceMotion : loopback ? addressMotion : codeMotion
+      motion.hidden = false
+      const svg = motion.querySelector("svg")!
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { svg.pauseAnimations(); svg.setCurrentTime(!st.paste ? 8.5 : loopback ? 12 : 11) } // its Signed in frame
       if (!st.paste) {
         Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
         go.hidden = true
@@ -322,10 +327,6 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
       }
       // The steps come first, so they are read before the person leaves for the vendor's site.
       Object.assign(open, { href: st.url, textContent: "Open " + vendor, hidden: false })
-      motion.innerHTML = loopback ? addressMotion : codeMotion
-      motion.hidden = false
-      const svg = motion.querySelector("svg")!
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { svg.pauseAnimations(); svg.setCurrentTime(loopback ? 12 : 11) } // its Signed in frame
       steps.replaceChildren(
         first,
         ...(loopback
