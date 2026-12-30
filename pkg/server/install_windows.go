@@ -166,6 +166,9 @@ func prepare() error {
 	})
 }
 
+// handBack has nothing to do: prepare keeps the operator's access to Dir.
+func handBack() error { return nil }
+
 // agents writes admin's AGENTS.md in the operator's scratch.
 func agents() error {
 	op, err := user.Current()

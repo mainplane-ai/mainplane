@@ -71,6 +71,15 @@ func prepare() error {
 	})
 }
 
+// handBack gives Dir back to the operator after an install that failed.
+func handBack() error {
+	u, err := operator()
+	if err != nil {
+		return err
+	}
+	return own(u, Dir)
+}
+
 // operator is the user who ran sudo, or root in a root shell with no sudo.
 // The harness runs as them, since it needs no root, and Dir is theirs: so
 // every file the harness makes is theirs too, and admin, whose code runs as
