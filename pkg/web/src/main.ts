@@ -784,7 +784,7 @@ async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLEl
       h("div", { className: "form-row foot" }, ...(notes ? [more] : []), now)), line)
   }
 
-  // A sign-in or a local server takes the whole of Settings: a page pushed over the tabs, its back arrow the way out.
+  // A sign-in or a custom server takes the whole of Settings: a page pushed over the tabs, its back arrow the way out.
   const show: Host["show"] = (title, back, nodes, go) => {
     const sheet = s.querySelector<HTMLElement>(".sheet")!, old = sheet.querySelector<HTMLElement>(":scope > .focus")
     const slide = (el: HTMLElement, out: boolean) => el.animate([{ transform: "translateX(100%)" }, { transform: "none" }], { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 350, easing: "cubic-bezier(.3,1,.4,1)", direction: out ? "reverse" : "normal" })
