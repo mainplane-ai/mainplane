@@ -70,8 +70,8 @@
   const close = (p) => { const t = document.querySelector(`[data-picker="${p.id}"]`); if (!t) return; p.hidden = true; shut(p); t.setAttribute("aria-expanded", "false"); t.classList.remove("is-open"); t.focus(); };
   const place = (p, t) => {
     const s = p.offsetParent.getBoundingClientRect(), b = t.getBoundingClientRect();
-    p.style.top = b.bottom - s.top + 4 + "px";
     p.style.maxHeight = Math.max(200, innerHeight - b.bottom - 12) + "px"; // the list gives way, the foot stays in the window
+    p.style.top = Math.min(b.bottom + 4, innerHeight - p.offsetHeight - 8) - s.top + "px";
     p.style.left = Math.max(8, b.right - s.left - p.offsetWidth + 2) + "px";
   };
   const open = (p, t) => {
