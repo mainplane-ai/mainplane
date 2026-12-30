@@ -55,6 +55,7 @@ type Provider struct {
 	Shape   string `json:"shape"`
 	URL     string `json:"url,omitempty"`     // the config's url, where it is not the shape's default
 	Session string `json:"session,omitempty"` // the config's session header
+	Plan    bool   `json:"plan,omitempty"`    // a subscription: its use counts against the user's plan, not per token, so its presets cost nothing
 	Group   string `json:"group,omitempty"`   // providers that take one key, one per shape a vendor's models span: a connector asks once and sets it on each
 }
 
@@ -126,6 +127,8 @@ type Preset struct {
 	Input        []string                   `json:"input"`
 	Params       map[string]json.RawMessage `json:"params"`
 	Cost         Cost                       `json:"cost"`
+	PlanCost     Cost                       `json:"plan_cost,omitzero"` // on a subscription: about what its use takes up of the plan's fee, not billed
+	ListCost     Cost                       `json:"list_cost,omitzero"` // beside PlanCost: what the same use costs on the model's API
 	Settings     []Setting                  `json:"settings,omitempty"`
 }
 

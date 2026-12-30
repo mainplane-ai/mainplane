@@ -1,6 +1,5 @@
 // The composer is where the user writes to an agent (the design system's
-// composer): + adds files, the mic dictates and is stop while it listens,
-// send is next to it when there is text or a file (Messages). Enter sends,
+// composer): + adds files, and send shows when there is text or a file. Enter sends,
 // Shift+Enter is a new line. On a touch screen Return is a new line and only the send button
 // sends.
 
@@ -8,24 +7,6 @@ import { acted, api, h, icon } from "./api"
 import { path, paths } from "./api.gen"
 
 declare const MPMenu: { open: (menu: HTMLElement, at: Element) => void }
-type Result = ArrayLike<{ transcript: string }> & { isFinal: boolean }
-type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<Result> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
-const Speech = (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition
-// Where the microphone is turned on: iOS has it per browser app in Settings, other browsers per site.
-const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-const app = ([["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"]].find(([k]) => navigator.userAgent.includes(k)) ?? ["", "Safari"])[1]
-// refused is dictation not allowed since the page loaded: every composer hides its mic.
-let refused = false
-const micOff = "The microphone is off for this site. " + (ios ? `Reload to be asked again, or allow it in Settings > Apps > ${app} > Microphone. The keyboard's mic works too` : "Allow it in the site settings next to the address, then reload")
-
-// gap is the space between two pieces of dictated text: none where one is there, after an opening bracket or
-// quote, before punctuation, or next to a script written without spaces.
-const unspaced = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\uff00-\uffef]/u
-const gap = (a: string, b: string) => {
-  const l = a.match(/[^\s\p{Ps}\p{Pi}]$/u), r = b.match(/^[^\s.,!?;:…\p{Pe}\p{Pf}]/u)
-  return l && r && !unspaced.test(l[0] + r[0]) ? " " : ""
-}
-
 const size = (n: number) => (n < 1e3 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`)
 // limit is the harness's bound on one post (harness.MaxPost).
 const limit = 8 << 20
@@ -120,7 +101,6 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // What is written and not sent is kept for its chat: it is there after a visit elsewhere and after a reload.
   const draft = "draft:" + agent
   const box = h("textarea", { rows: 1, placeholder, ariaLabel: placeholder, value: sessionStorage.getItem(draft) ?? "" })
-  const mic = h("button", { type: "button", className: "btn icon ghost" })
   const act = h("button", { type: "submit", className: "btn icon send", ariaLabel: "Send" }, icon("arrow-up"))
   const chips = h("div", { className: "attachments", hidden: true })
   // A reply to a dashboard's question shows what it replies to over the box, and goes with the message.
@@ -136,16 +116,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     const d = (e as CustomEvent<{ agent: string; title: string }>).detail
     if (d.agent === agent) replying(d.title)
   })
-  // A note says for a few seconds why dictation stopped.
-  const note = h("div", { className: "note", role: "status", hidden: true })
-  let noting = 0
-  const say = (text: string, ms = 5000) => {
-    note.textContent = text
-    note.hidden = false
-    clearTimeout(noting)
-    noting = setTimeout(() => (note.hidden = true), ms)
-  }
-  const field = h("div", { className: "field glass" }, quote, chips, note, h("div", { className: "line" }, box, mic, act))
+  const field = h("div", { className: "field glass" }, quote, chips, h("div", { className: "line" }, box, act))
   const pick = (accept: string, capture = false) => () => {
     const i = h("input", { type: "file", multiple: !capture, accept })
     if (capture) i.setAttribute("capture", "environment")
@@ -164,24 +135,10 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   plus.onclick = () => MPMenu.open(menu, plus)
   const form = h("form", { className: "composer" }, plus, field, menu)
 
-  let listening: Recognition | null = null
-  // The mic hides while the site may not use the microphone, and once dictation was refused. iOS says
-  // "prompt" even when Settings deny it, so there it hides after the first refusal.
-  let denied = false
-  navigator.permissions?.query({ name: "microphone" as PermissionName }).then(p => {
-    const set = () => ((denied = p.state === "denied"), update())
-    p.onchange = () => ((refused = false), set()) // a change of the site's permission is a new try
-    set()
-  }, () => {})
-  // At the end of the line: the mic, stop while dictation listens, and send when there is something to send.
   const update = () => {
     if (box.value) sessionStorage.setItem(draft, box.value)
     else sessionStorage.removeItem(draft)
     act.hidden = !box.value.trim() && !files.length
-    mic.hidden = !listening && (!Speech || denied || refused)
-    mic.ariaLabel = listening ? "Stop dictation" : "Dictate"
-    mic.ariaPressed = String(!!listening)
-    mic.replaceChildren(icon(listening ? "stop" : "mic"))
   }
   const add = (more: File[]) => {
     for (const f of more) {
@@ -203,109 +160,6 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     update()
     box.focus()
   }
-  const why: Record<string, string> = {
-    "not-allowed": micOff,
-    "service-not-allowed": ios ? "Dictation is off: turn it on in Settings > General > Keyboard > Enable Dictation" : "Dictation is not allowed: allow Speech Recognition for the browser, and turn on Dictation, in the device's settings",
-    "audio-capture": "Dictation found no microphone",
-    "network": "Dictation needs the network",
-    "language-not-supported": `Dictation does not know ${navigator.language}`,
-  }
-  // Dictation listens until a tap on stop, a send, or 2 minutes with no words. A browser ends recognition after
-  // a pause or a while (iOS, Android): a new one starts at once, and what it hears goes on at the caret. It ends
-  // on a hard error, with its chat not shown or the page in the background, and when 3 in a row end in under a
-  // second with no words (a loop). One recognition hears at most 40 s, and it ends at the first pause after 15 s:
-  // Safari's slows down as it goes, and after about a minute it hears nothing more, with no end and no error.
-  // One that sends no words for 8 s after it heard some is taken for stuck, and a new one starts.
-  let on = false, quick = 0, idle = 0, last = ""
-  const wait = () => (clearTimeout(idle), (idle = setTimeout(() => (say("Dictation stopped after 2 minutes with no words"), end()), 120e3)))
-  const end = (now = false) => ((on = false), clearTimeout(idle), now ? listening?.abort() : listening?.stop())
-  document.addEventListener("visibilitychange", () => document.hidden && end(true))
-  const dictate = () => {
-    if (listening) return end()
-    if (!isSecureContext) return say("Dictation works only on an https page")
-    ;(on = true), (quick = 0), (note.hidden = true), wait()
-    listen()
-  }
-  const listen = () => {
-    const r = new Speech!(), began = Date.now()
-    let heard = false, changed = began, stopped = 0
-    const tick = setInterval(() => {
-      const now = Date.now(), quiet = now - changed, age = now - began
-      if (!on) stopped ||= now // a tap on stop
-      if ((heard && quiet > 8e3) || (stopped && now - stopped > 3e3)) return over()
-      if (!stopped && (age > 40e3 || (age > 15e3 && heard && quiet > 1e3))) (stopped = now), r.stop() // its last words come final, then its end
-    }, 250)
-    // over ends one that does not end by itself: what it heard stays in the box.
-    const over = () => ((r.onresult = r.onerror = r.onend = null), r.abort(), ended())
-    r.lang = navigator.language
-    r.interimResults = true
-    r.continuous = true
-    // What is heard goes in at the caret: the box shows results from from on at at..at+len, and cut is where
-    // the first one not yet final starts. A key typed after them keeps what is final; the one still changing
-    // is held where it is until it is final, and what is heard after it goes in at the caret then. A key typed
-    // anywhere else keeps all that is there, and what is heard next goes in at the caret.
-    let at = box.selectionStart, len = 0, from = 0, cut = at, hold = -1, size = box.value.length
-    let results: ArrayLike<Result> = []
-    // Chrome starts a later result with a space, Safari does not: gap alone decides.
-    const words = (l: Result[]) => l.map(x => x[0].transcript.replace(/^ +| +$/g, "")).reduce((a, t) => a + gap(a, t) + t, "").trim()
-    const put = (upto: number) => {
-      const list = Array.from(results).slice(from, upto), fin = list.filter(x => x.isFinal).length // results are final in order
-      const head = box.value.slice(0, at), tail = box.value.slice(at + len)
-      let heard = words(list)
-      const pad = gap(head, heard)
-      if (heard) heard = pad + heard + gap(heard, tail)
-      const c = box.selectionStart
-      box.value = head + heard + tail
-      const to = c >= at + len ? c + heard.length - len : c // the caret stays where it was in the text
-      box.setSelectionRange(to, to)
-      len = heard.length
-      cut = fin < list.length && fin ? at + pad.length + words(list.slice(0, fin)).length : fin ? at + len : at
-      size = box.value.length
-    }
-    r.onresult = e => {
-      if (form.hidden || !form.isConnected) return end(true) // its chat is no longer shown
-      ;(heard = true), (changed = Date.now()), wait()
-      results = e.results
-      if (hold >= 0 && results[hold].isFinal) {
-        put(hold + 1)
-        ;(from = hold + 1), (at = box.selectionStart), (len = 0), (hold = -1)
-      }
-      put(results.length)
-      update()
-    }
-    const typed = () => {
-      const d = box.value.length - size, c = box.selectionStart, k = Array.from(results).findIndex((x, i) => i >= from && !x.isFinal)
-      if (c - Math.max(d, 0) >= at + len && k >= 0) (hold = from = k), (len = at + len - cut), (at = cut)
-      else (from = results.length), (at = c), (len = 0), (hold = -1)
-      size = box.value.length
-    }
-    box.addEventListener("input", typed)
-    const ended = () => {
-      clearInterval(tick)
-      box.removeEventListener("input", typed)
-      if (listening !== r) return
-      quick = !heard && Date.now() - began < 1000 ? quick + 1 : 0
-      if (on && quick < 3 && !document.hidden && !form.hidden && form.isConnected) return listen()
-      if (on && quick >= 3) say(why[last] ?? "Dictation keeps stopping")
-      ;(on = false), clearTimeout(idle), (listening = null)
-      update()
-    }
-    r.onend = ended
-    // Safari ends with an error and no end event when it is not allowed; Chrome sends both.
-    r.onerror = e => {
-      const off = e.error === "not-allowed" || (ios && e.error === "service-not-allowed")
-      if (off) refused = true
-      last = e.error
-      // A pause, a lost network, or the end of a segment (Safari ends one stopped with no words with "aborted"): a new one starts.
-      if (e.error === "no-speech" || e.error === "network" || (stopped && on && e.error === "aborted")) return r.onend?.()
-      if (on && e.error !== "aborted") say(why[e.error] ?? `Dictation stopped: ${e.error}`, off || e.error === "service-not-allowed" ? 10000 : 5000)
-      on = false
-      r.onend?.()
-    }
-    listening = r
-    r.start()
-    update()
-  }
   // A touch on Send does not take the focus from the box, so the keyboard stays up for the next message.
   // A mouse click is as it was: the focus goes to the button.
   let keep = false
@@ -317,7 +171,6 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (keep) box.focus()
     keep = false
   }
-  mic.onclick = dictate
 
   // One message's posts end before the next one's begin: its last post wakes the agent to all of its parts.
   let queue: Promise<unknown> = Promise.resolve()
@@ -327,7 +180,6 @@ export function composer(agent: string, placeholder: string): HTMLElement {
     if (!box.value.trim() && !files.length) return
     const typed = box.value, was = to, sending = files.splice(0)
     const text = was && typed.trim() ? `Replying to: "${was}"\n\n${typed}` : typed
-    end(true) // what it would still hear would go in the emptied box
     // Each part is one post and one message record: the text, then each file with its type, photos shrunk.
     // A post at a time stays far under the bound of one; all but the last say more follow, so the agent
     // wakes once, to all of them. left is what has not reached the harness.
@@ -388,7 +240,6 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   }
   // A composer kept in the page while another one of its chat was written in shows what that one left.
   form.addEventListener("show", () => {
-    end(true)
     box.value = sessionStorage.getItem(draft) ?? ""
     update()
   })
@@ -396,7 +247,7 @@ export function composer(agent: string, placeholder: string): HTMLElement {
   // The composer floats (iOS glass): what is above goes on under it, padded by its height.
   // A kept project's composer hidden behind another view says nothing: its 0 would unpad the one shown.
   new ResizeObserver(() => {
-    if (form.hidden || !form.isConnected) return end(true) // nothing listens for a chat not shown
+    if (form.hidden || !form.isConnected) return
     form.parentElement?.style.setProperty("--composer-h", form.offsetHeight + "px")
   }).observe(form)
   return form

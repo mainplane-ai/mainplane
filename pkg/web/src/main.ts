@@ -1,17 +1,17 @@
 // The page: a list of projects beside the one in view. A project is seen as
 // its dashboard, with the place to write to its orchestrator always there.
 
-import { type Key, type Model, type Project, acted, api, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
+import { type Key, type Member, type Model, type Project, acted, api, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
 import { chat } from "./chat"
 import { rich } from "./rich"
 import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
 import { drawer } from "./drawer"
-import { providersPanel } from "./providers"
+import { dot, ends, expires, providersPanel } from "./providers"
 import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
 import lockup from "./lockup.svg"
-import { path, paths, type AgentInfo, type Conf } from "./api.gen"
+import { path, paths, type AgentInfo, type Conf, type ProviderInfo } from "./api.gen"
 declare const MPMenu: { open: (menu: HTMLElement, at: Element | { x: number; y: number }, target?: Element) => void }
 
 const statuses = ["open", "waiting", "closed"]
@@ -29,18 +29,28 @@ const list = h("div", { className: "list side separated", role: "listbox", ariaL
 const pins = h("div", { className: "pins" })
 const pinned = () => JSON.parse(localStorage.getItem("pins") ?? "[]") as string[]
 const pin = (id: string) => localStorage.setItem("pins", JSON.stringify(pinned().includes(id) ? pinned().filter(x => x !== id) : [...pinned(), id]))
-// The list's bar (Messages): Settings, with a dot while an update waits (iOS); the filter shows one status.
+// The list's bar (Messages): Settings, with a dot while an update waits (iOS) or a subscription's login is about to end; the filter shows one status.
 let only = ""
 // mark is the Mainplane icon and wordmark, its ink in the text color so it shows in dark too.
 const mark = () => Object.assign(h("span", { className: "mark" }), { innerHTML: lockup })
 const menuButton = (button: HTMLElement, menu: HTMLElement) => (button.onclick = () => MPMenu.open(menu, button), [button, menu])
 const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"), h("span", { className: "badge dot danger corner" }))
 const waiting = (v: Settings["version"]) => !!v.latest && v.latest !== v.current
-const updated = (v: Settings["version"]) => { gear.classList.toggle("update", waiting(v)); gear.ariaLabel = waiting(v) ? "Settings, update available" : "Settings" }
+let update = false, ending = false
+const mind = () => {
+  gear.classList.toggle("update", update || ending)
+  gear.ariaLabel = ["Settings", update && "update available", ending && "sign in again"].filter(Boolean).join(", ")
+  document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", ending)
+}
+const updated = (v: Settings["version"]) => { update = waiting(v); mind() }
+addEventListener("providers", e => { ending = (e as CustomEvent<ProviderInfo[]>).detail.some(p => ends(p) && expires(ends(p)!).soon); mind() })
+const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: await get<ProviderInfo[]>(paths.Providers) })) }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {
-  if (key()) get<Settings>(paths.Settings).then(s => { checked = true; updated(s.version) }, () => {}) // one that failed is asked again at the next view
+  if (!key()) return
+  void logins().catch(() => {})
+  get<Settings>(paths.Settings).then(s => { checked = true; updated(s.version) }, () => {}) // one that failed is asked again at the next view
 }
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
@@ -70,7 +80,7 @@ let projects: Project[] = []
 // A project visited keeps its views in the page, hidden while another view
 // shows: the way back to one draws nothing and waits for nothing. show takes
 // the view of it to show, null for none.
-type Kept = { nodes: HTMLElement[]; show: (sub: string | null) => void; end: AbortController }
+type Kept = { nodes: HTMLElement[]; agents: HTMLElement; show: (sub: string | null) => void; end: AbortController }
 const kept = new Map<string, Kept>()
 // most is how many projects are kept: each holds a loaded dashboard and a chat.
 const most = 8
@@ -161,7 +171,7 @@ let reading = false
 const quietly = () => {
   if (document.visibilityState !== "visible" || reading) return
   reading = true
-  void refresh().catch(() => {}).finally(() => { reading = false })
+  void Promise.all([refresh(), logins()]).catch(() => {}).finally(() => { reading = false })
 }
 setInterval(quietly, 5000)
 document.addEventListener("visibilitychange", quietly)
@@ -283,7 +293,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kind === "settings") {
     const to = projects.find(p => p.id === localStorage.getItem(last))
     if (to && !kept.has(to.id)) keep(to)
-    return [...(to ? [] : [none]), await harnessSettings(id ?? "")]
+    return [...(to ? [] : [none]), await harnessSettings(id ?? "", signal)]
   }
   if (kind === "agents" && id) return agentView(id, `/agents/${id}`, sub, signal)
   if (kind === "projects" && sub === "agents" && agent) return agentView(agent, `/projects/${id}/agents/${agent}`, more, signal, `/projects/${id}/agents`)
@@ -302,7 +312,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kept.get(p.id)?.nodes.some(n => n.querySelector(".error-line, .thread > .error"))) drop(p.id)
   if (!kept.has(p.id)) keep(p)
   if (sub === "files") return [await stored(p, location.pathname.split("/").slice(4).join("/"), signal)]
-  return sub === "settings" ? [await settings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [await agentsSheet(p, signal)] : []
+  return sub === "settings" ? [await settings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [sheet("Agents", `/projects/${p.id}`, [kept.get(p.id)!.agents], [])] : []
 }
 
 // raster is a picture's type, so Open image in new tab shows it. Not SVG: opened in a tab
@@ -344,7 +354,7 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
     void render() // the header and the sheet show the new name
   })
   field.onkeydown = e => e.key === "Enter" && field.blur()
-  return [...view, sheet("Agent", name, at, [h("div", { className: "form" }, row("Name", field)), instructions(a)], [])]
+  return [...view, sheet("Agent", at, [h("div", { className: "form" }, row("Name", field)), instructions(a)], [])]
   return view
 }
 
@@ -353,9 +363,22 @@ async function agentView(id: string, at: string, sub: string, signal: AbortSigna
 function keep(p: Project) {
   const end = new AbortController(), signal = end.signal
   const at = `/projects/${p.id}`
-  // The agents button counts the project's agents; the count comes when the list does.
+  // The agents button counts the agents its sheet lists: not the orchestrator, which is the project's own chat.
   const count = h("span", { className: "count" })
   const agents = h("a", { href: at + "/agents", className: "btn ghost agents", ariaLabel: "Agents" }, icon("people"), count)
+  // The sheet opens on the rows the last read made; a new read changes them in place.
+  const members = h("div", null, h("div", { className: "empty" }, h("p", null, "Loading...")))
+  let drawn = "", asked = 0
+  const recount = async () => {
+    const n = ++asked
+    const list = (await get<Member[]>(at + "/agents", signal)).filter(a => a.id !== p.orchestrator).sort((a, b) => +new Date(b.updated) - +new Date(a.updated))
+    if (n !== asked) return // a later read has the word
+    count.textContent = String(list.length)
+    const now = JSON.stringify([cur.color, list])
+    if (now === drawn) return // rows that say the same stay: a click may be on one
+    drawn = now
+    members.replaceChildren(list.length ? h("div", { className: "list side separated" }, ...list.map(a => agentRow(cur, a))) : h("div", { className: "empty" }, h("p", null, "No other agents yet.")))
+  }
   const more = h("a", { href: at + "/settings", className: "btn icon ghost", ariaLabel: "Settings" }, icon("more-vertical"))
   // The star pins the project (Slack's channel star); a phone has Pin in the title's menu instead.
   const star = h("button", { className: "btn icon ghost star", ariaPressed: String(pinned().includes(p.id)), ariaLabel: "Star project", onclick: () => { pin(p.id); drawList(); star.ariaPressed = String(pinned().includes(p.id)) } } as Partial<HTMLButtonElement>, icon("star"))
@@ -390,23 +413,18 @@ function keep(p: Project) {
     log.style.cssText = chatting ? "" : skip
     ;["", "chat"].forEach((name, i) => (tabs.children[i].ariaSelected = String(sub === name)))
     if (back) matchMedia("(max-width: 700px)").matches ? log.dispatchEvent(new Event("show")) : (log.scrollTop = top)
-    // The agents are counted again behind each view shown.
-    if (on) void get<AgentInfo[]>(at + "/agents", signal).then(list => (count.textContent = String(list.length)), () => {})
+    // The agents are read again behind each view shown.
+    if (on) recount().catch(e => drawn || members.replaceChildren(h("p", { className: "error-line" }, String(e))))
   }
   main.append(...nodes)
   show(null)
-  kept.set(p.id, { nodes, show, end })
+  kept.set(p.id, { nodes, agents: members, show, end })
   if (kept.size > most) drop(kept.keys().next().value!) // the first kept goes
 }
 
-// agentsSheet is a project's agents as a sheet over it, as its settings are: rows as the project list has them, the last active first.
-async function agentsSheet(p: Project, signal: AbortSignal): Promise<HTMLElement> {
-  const at = `/projects/${p.id}`
-  const list = (await get<AgentInfo[]>(at + "/agents", signal)).sort((a, b) => +new Date(b.updated) - +new Date(a.updated))
-  const rows = list.map(a => h("a", { href: `${at}/agents/${a.id}`, className: "row" }, avatar({ id: p.id, color: p.color, name: a.name || a.id }),
-    h("span", { className: "row-main" }, h("span", { className: "h" }, h("b", null, a.name || a.id), h("span", { className: "row-trail" }, when(a.updated))), h("small", null, `${a.status} · ${a.config.model}`))))
-  return sheet("Agents", p.name, at, [h("div", { className: "list side separated" }, ...rows)], [])
-}
+// agentRow is one of a project's agents in its list, as the project list has its rows.
+const agentRow = (p: Project, a: Member) => h("a", { href: `/projects/${p.id}/agents/${a.id}`, className: "row" }, avatar({ id: p.id, color: p.color, name: a.name || a.id }),
+  h("span", { className: "row-main" }, h("span", { className: "h" }, h("b", null, a.name || a.id), h("span", { className: "row-trail" }, when(a.updated))), h("small", null, `${a.status} · ${a.model}`)))
 
 // island opens a project's title on a phone into a larger island over the view (Slack iPhone's channel header, his sketch):
 // the views with the one shown filled, then Pin and Delete. It grows out of the title and goes back into it.
@@ -526,10 +544,10 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
 
 // sheet is a dialog over the view, its buttons in its foot. Close goes back
 // to where it was opened. What floats over it (a picker) goes in the scrim.
-function sheet(title: string, sub: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
+function sheet(title: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
   const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) dismiss() } },
     h("div", { className: "sheet", role: "dialog", ariaModal: "true", ariaLabel: title },
-      h("header", null, h("hgroup", null, h("h2", null, title), ...(sub ? [h("p", null, sub)] : [])), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
+      h("header", null, h("hgroup", null, h("h2", null, title)), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
       h("div", { className: "body" }, ...body), ...(foot.length ? [h("footer", null, ...foot)] : [])), ...over)
   // The sheet goes down first, then its path: no view transition over it.
   const dismiss = drawer(s, () => { const from = location.pathname; history.pushState(null, "", close); move(from, true) })
@@ -693,10 +711,11 @@ async function settings(p: Project, signal: AbortSignal, tab = ""): Promise<HTML
   return s
 }
 
-// Usage is what GET /projects/{id}/usage says: USD at today's list prices, of the sessions on a priced model.
+// Usage is what GET /projects/{id}/usage says: cost is USD at today's list prices, of the sessions on a priced model.
+// plan is of the ones on a subscription: about what they take up of its fee, and list what they cost on the API. Never add plan to cost.
 type Tokens = { input?: number; output?: number; cache_read?: number; cache_write?: number } // a zero count is left out
-type Spend = { id: string; name: string; provider?: string; billing: "tokens" | "subscription" | "none"; cost: number; tokens: Tokens }
-type Usage = { cost: number; tokens: Tokens; since?: string; agents: Spend[]; models: Spend[] }
+type Spend = { id: string; name: string; provider?: string; billing: "tokens" | "subscription" | "none"; cost: number; plan: number; list: number; tokens: Tokens }
+type Usage = { cost: number; plan: number; list: number; tokens: Tokens; since?: string; agents: Spend[]; models: Spend[] }
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 })
 const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" })
 const money = (n: number) => (n > 0 && n < 0.01 ? "<" + usd.format(0.01) : usd.format(n))
@@ -704,28 +723,32 @@ const all = (t: Tokens) => (t.input ?? 0) + (t.output ?? 0) + (t.cache_read ?? 0
 const tokens = (t: Tokens) => compact.format(all(t)) + " tokens"
 const split = (t: Tokens) => ([["Input", t.input], ["Output", t.output], ["Cache read", t.cache_read], ["Cache write", t.cache_write]] as const).map(([k, n]) => k + " " + compact.format(n ?? 0)).join(" · ")
 
-// usageView is the total large, then the agents and the models that make it up, as a phone's battery usage.
-// A subscription's use and a model with no price show so in place of a cost.
+// usageView is the total large, the plan's when nothing is billed, then the agents and the models that make it up, as a phone's battery usage.
+// A subscription's use with no estimate and a model with no price show so in place of a cost.
 function usageView(u: Usage): HTMLElement[] {
   if (!all(u.tokens)) return [h("div", { className: "empty" }, h("h3", null, "No usage yet"), h("p", null, "What this project's agents use shows here."))]
-  const bill = (s: Spend) => (s.billing === "tokens" ? money(s.cost) : s.billing === "subscription" ? "Subscription" : "No price")
-  const line = (s: Spend, sub: string) => h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, s.name), h("small", { title: split(s.tokens) }, sub)), h("span", { className: "amount" }, bill(s)))
-  const has = (b: string) => u.models.some(m => m.billing === b)
+  const about = (n: number) => (n < 0.01 ? "" : "~") + money(n)
+  const atList = (s: { list: number }) => money(s.list) + " at API list price"
+  const bill = (s: Spend) => {
+    const parts = [s.billing === "tokens" && (s.cost > 0 || !s.plan) && h("span", null, money(s.cost)), s.plan > 0 && h("span", { title: atList(s) }, about(s.plan) + " plan usage")].filter(x => x !== false)
+    return parts.length ? parts : [s.billing === "subscription" ? "Subscription" : "No price"]
+  }
+  const line = (s: Spend, sub: string) => h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, s.name), h("small", { title: split(s.tokens) }, sub)), h("span", { className: "amount" }, ...bill(s)))
   const since = u.since ? new Date(u.since) : null
   const day = since?.toLocaleDateString(undefined, { month: "short", day: "numeric", year: since.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })
-  const notes = [has("tokens") && "Estimated at today's list prices.", has("subscription") && "Use on a subscription is part of its plan's price.", has("none") && "Models with no list price, such as local ones, are not counted."]
+  const total = u.plan > 0 && !u.cost ? [h("b", { title: atList(u) }, about(u.plan)), h("small", null, "plan usage")]
+    : [h("b", null, money(u.cost)), ...(u.plan > 0 ? [h("small", { title: atList(u) }, about(u.plan) + " plan usage")] : [])]
   return [
-    h("div", { className: "usage-total" }, h("b", null, money(u.cost)), h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
+    h("div", { className: "usage-total" }, ...total, h("small", { title: split(u.tokens) }, tokens(u.tokens) + (day ? " since " + day : ""))),
     ...section("Agents", ...u.agents.filter(a => all(a.tokens)).map(a => line(a, tokens(a.tokens)))),
-    ...section("Models", ...u.models.map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
-    h("p", { className: "note" }, notes.filter(Boolean).join(" ")),
+    ...section("Models", ...u.models.filter(m => all(m.tokens)).map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
   ]
 }
 
 // harnessSettings is what is about the harness, not one project: its network and the login, its version,
 // providers, the instructions every session gets, and data sharing. Each part saves on its own (iOS Settings).
 type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
-async function harnessSettings(tab: string): Promise<HTMLElement> {
+async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLElement> {
   const [st, root] = await Promise.all([get<Settings>(paths.Settings), get<{ name: string; version: string }>(paths.Root)])
   const post = (body: object) => api(paths.Settings, { method: "POST", json: body })
   const value = (v: string) => h("span", { className: "value" }, v)
@@ -774,7 +797,7 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
       h("div", { className: "form-row foot" }, ...(notes ? [more] : []), now)), line)
   }
 
-  const provs = providersPanel()
+  const provs = providersPanel(undefined, signal)
 
   // Instructions: the lines every new session gets after the system prompt.
   const box = h("textarea", { className: "input textarea", rows: 16, value: st.prompt.lines.join("\n"), ariaLabel: "Instructions" })
@@ -856,7 +879,10 @@ async function harnessSettings(tab: string): Promise<HTMLElement> {
   const head = toolbar("Settings", "", null)
   head.querySelector(".avatar")!.remove()
   const s = tabbed("Settings", "/settings", "/", [["general", "General", general], ["update", "Update", update], ["providers", "Providers", provs], ["workers", "Workers", workers], ["devices", "Devices", devices], ["instructions", "Instructions", told], ["privacy", "Privacy", privacy]], tab, [], [], [], head)
-  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(h("span", { className: "badge dot danger" }))
+  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(dot())
+  const subs = s.querySelector("[role=tab][value=providers]")!
+  subs.append(dot())
+  subs.classList.toggle("ending", ending)
   return s
 }
 
@@ -872,7 +898,7 @@ function tabbed(title: string, base: string, close: string, panels: [string, str
     if (write) history.replaceState(null, "", base + (k === panels[0][0] ? "" : "/" + k))
   }
   const tabs = h("div", { className: "tabs", role: "tablist" }, ...panels.map(([k, name]) => h("button", { role: "tab", value: k, onclick: () => show(k) } as Partial<HTMLButtonElement>, name)))
-  const s = sheet(title, "", close, [...panels.map(p => p[2]), ...more], foot, ...over)
+  const s = sheet(title, close, [...panels.map(p => p[2]), ...more], foot, ...over)
   s.querySelector(".sheet")!.classList.add("large", "tabbed")
   s.querySelector(".sheet > header")!.after(tabs)
   show(panels.some(p => p[0] === tab) ? tab : panels[0][0], false)

@@ -7,7 +7,8 @@
 // OpenRouter model whose price changes by time of day costs its peak price,
 // from OpenRouter, since models.dev holds whichever price held when it looked.
 // DeepSeek's models on its own API and on OpenCode Go cost their peak price too,
-// twice what models.dev has.
+// twice what models.dev has. OpenCode Go publishes what its plan is worth on
+// each model, so its presets have their multiple from there.
 //
 //	go run ./pkg/catalog/build > catalog.json
 package main
@@ -32,7 +33,13 @@ import (
 const (
 	modelsDev       = "https://models.dev/api.json"
 	openRouterPrice = "https://openrouter.ai/api/v1/models"
+	goModels        = "https://opencode.ai/inference/go/v1/models"
 )
+
+// goFee is the USD a month of OpenCode Go, its smallest plan (opencode.ai/docs/go,
+// 2026-12-29). A key does not say its plan. Go Plus is worth half to all of Go's
+// multiple on a model.
+const goFee = 10
 
 // contextLimit caps every preset's context: past it a session costs more per
 // step than it gains, and /continue starts over with a summary.
@@ -54,7 +61,6 @@ type source struct {
 	Providers map[string]struct {
 		catalog.Provider
 		ModelsDev string `json:"models_dev"`
-		Plan      bool   `json:"plan"` // its use counts against the user's plan, not per token: its presets cost nothing
 	} `json:"providers"`
 	Params  map[string]map[string]any `json:"params"` // by provider: what every preset of it sends
 	Effort  map[string]map[string]any `json:"effort"` // by provider: the params an effort is, "$" the value
@@ -67,12 +73,14 @@ type sourcePreset struct {
 	Effort   string         `json:"effort"`    // the one the provider uses when none is sent
 	EffortAs map[string]any `json:"effort_as"` // the params an effort is for this preset, where not its provider's: a provider that serves several labs' models
 	Tools    string         `json:"tools"`
-	Variant  string         `json:"variant"`      // the id suffix and name suffix: provider/model:variant, "<name> <Variant>"
-	Params   map[string]any `json:"params"`       // this preset's own, merged over the provider's and the effort's
-	Price    float64        `json:"price"`        // a variant's price as a multiple of the model's
-	Source   string         `json:"price_source"` // where a variant's price is published
-	Audio    bool           `json:"audio"`        // lists the audio its envelope takes, on a shape other than google: harnesses before v0.6.10 refuse it there
-	Default  bool           `json:"default"`      // the provider's model for a new session when none is chosen: its smallest one that every plan of it can use: most people never change it
+	Variant  string         `json:"variant"`         // the id suffix and name suffix: provider/model:variant, "<name> <Variant>"
+	Params   map[string]any `json:"params"`          // this preset's own, merged over the provider's and the effort's
+	Price    float64        `json:"price"`           // a variant's price as a multiple of the model's
+	Source   string         `json:"price_source"`    // where a variant's price is published
+	Multiple float64        `json:"multiple"`        // on a plan: a full month's use at list price over the plan's fee
+	MultSrc  string         `json:"multiple_source"` // where the multiple is published, and when it was read
+	Audio    bool           `json:"audio"`           // lists the audio its envelope takes, on a shape other than google: harnesses before v0.6.10 refuse it there
+	Default  bool           `json:"default"`         // the provider's model for a new session when none is chosen: its smallest one that every plan of it can use: most people never change it
 }
 
 type devProvider struct {
@@ -133,12 +141,25 @@ func run() error {
 			dev["openrouter"].Models[id] = m
 		}
 	}
+	limits, err := goLimits()
+	if err != nil {
+		return err
+	}
 	c := catalog.Catalog{Version: time.Now().UTC().Format(time.RFC3339), Providers: map[string]catalog.Provider{}, Presets: map[string]catalog.Preset{}, Groups: map[string][]string{}}
 	for id, p := range src.Providers {
+		if p.Shape == "openai-chat" && !slices.Contains(provider.KeyedURLs, p.URL) {
+			return fmt.Errorf("%s: %q is not in provider.KeyedURLs, so it would get no prompt_cache_key", id, p.URL)
+		}
 		c.Providers[id] = p.Provider
 	}
 	defaults := map[string]string{}
 	for _, s := range src.Presets {
+		if src.Providers[s.Provider].Group == "opencode-go" {
+			if limits[s.Model] == 0 {
+				return fmt.Errorf("%s/%s: no monthly limit in %s", s.Provider, s.Model, goModels)
+			}
+			s.Multiple, s.MultSrc = limits[s.Model]/goFee, goModels
+		}
 		pr, err := preset(src, dev, s)
 		if err != nil {
 			return err
@@ -210,6 +231,29 @@ func peakPrices() (map[string]catalog.Rates, error) {
 	return peak, nil
 }
 
+// goLimits are the USD at list price that a month of OpenCode Go covers when it
+// is all of one model, by model.
+func goLimits() (map[string]float64, error) {
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+			Go struct {
+				MonthlyUsage struct {
+					Go float64 `json:"go"`
+				} `json:"monthly_usage"`
+			} `json:"go"`
+		} `json:"data"`
+	}
+	if err := get(goModels, &list); err != nil {
+		return nil, err
+	}
+	limits := map[string]float64{}
+	for _, m := range list.Data {
+		limits[m.ID] = m.Go.MonthlyUsage.Go
+	}
+	return limits, nil
+}
+
 // preset is the catalog's preset for one in source.json.
 func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Preset, error) {
 	p, ok := src.Providers[s.Provider]
@@ -224,15 +268,12 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 		return catalog.Preset{}, fmt.Errorf("%s/%s: deprecated in models.dev %s", s.Provider, s.Model, p.ModelsDev)
 	}
 	envelope := provider.Shapes[p.Shape](provider.Config{}).Envelope
-	if p.Plan {
-		m.Cost = devCost{}
-	}
 	limit := min(contextLimit, m.Limit.Context)
-	price, err := cost(s, m.Cost, limit)
+	billed, share, list, err := prices(p.Plan, s, m.Cost, limit)
 	if err != nil {
 		return catalog.Preset{}, err
 	}
-	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: cmp.Or(s.Tools, "default"), ContextLimit: limit, Input: []string{}, Cost: price}
+	pr := catalog.Preset{Name: m.Name, Provider: s.Provider, Model: s.Model, Tools: cmp.Or(s.Tools, "default"), ContextLimit: limit, Input: []string{}, Cost: billed, PlanCost: share, ListCost: list}
 	for _, mod := range m.Modalities.Input {
 		for _, t := range media[mod] {
 			if listed(envelope, p.Shape, t, s.Audio) {
@@ -273,6 +314,28 @@ func preset(src source, dev map[string]devProvider, s sourcePreset) (catalog.Pre
 	}
 	pr.Params = raw(merge(params, s.Params))
 	return pr, nil
+}
+
+// prices are preset s's cost, plan_cost and list_cost. On a plan nothing is
+// billed, and the use takes up its list price over the plan's multiple of the
+// fee; with no multiple there is no estimate.
+func prices(plan bool, s sourcePreset, c devCost, limit int) (billed, share, list catalog.Cost, err error) {
+	if (s.Multiple == 0) != (s.MultSrc == "") || s.Multiple != 0 && !plan {
+		return billed, share, list, fmt.Errorf("%s/%s: only a plan's preset has multiple, with multiple_source", s.Provider, s.Model)
+	}
+	if !plan {
+		billed, err = cost(s, c, limit)
+		return billed, share, list, err
+	}
+	if s.Multiple == 0 {
+		return billed, share, list, nil
+	}
+	if list, err = cost(s, c, limit); err != nil {
+		return billed, share, list, err
+	}
+	s.Price = cmp.Or(s.Price, 1) / s.Multiple
+	share, err = cost(s, c, limit)
+	return billed, share, list, err
 }
 
 // cost is c, a model's models.dev price, as preset s pays it, limit its

@@ -12,13 +12,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mainplane-ai/mainplane/pkg/auth"
 	"github.com/mainplane-ai/mainplane/pkg/mesh"
 	"github.com/mainplane-ai/mainplane/pkg/pointer"
 	"github.com/mainplane-ai/mainplane/pkg/release"
+	"github.com/mainplane-ai/mainplane/pkg/tunnel"
 	"github.com/mainplane-ai/mainplane/pkg/worker"
 )
 
@@ -28,6 +31,9 @@ import (
 const (
 	startWait  = 10 * time.Second
 	tunnelWait = 3 * time.Minute
+	// Cloudflare mostly gives a quick tunnel its URL in seconds. When it has
+	// not after this, the user hears why install still waits.
+	slowWait = time.Minute
 	// Behind the user's own proxy nothing has to start: the URL answers at
 	// once, or a part the user set up is wrong.
 	urlWait = 20 * time.Second
@@ -67,11 +73,11 @@ const adminAgents = `# Admin:
 // the catalog's, in pkg/catalog/build/source.json: install runs before any
 // network is sure.
 var envProviders = map[string]Provider{
-	"anthropic":  {Shape: "anthropic", Key: "$ANTHROPIC_API_KEY"},
-	"openai":     {Shape: "openai", Key: "$OPENAI_API_KEY"},
-	"google":     {Shape: "google", Key: "$GEMINI_API_KEY"},
-	"bedrock":    {Shape: "bedrock", Key: "$AWS_BEARER_TOKEN_BEDROCK", Region: "$AWS_REGION"},
-	"openrouter": {Shape: "openai-chat", Key: "$OPENROUTER_API_KEY", URL: "https://openrouter.ai/api/v1"},
+	"anthropic":  {Shape: "anthropic", Accounts: []Account{{ID: accountID("anthropic"), Key: "$ANTHROPIC_API_KEY"}}},
+	"openai":     {Shape: "openai", Accounts: []Account{{ID: accountID("openai"), Key: "$OPENAI_API_KEY"}}},
+	"google":     {Shape: "google", Accounts: []Account{{ID: accountID("google"), Key: "$GEMINI_API_KEY"}}},
+	"bedrock":    {Shape: "bedrock", Accounts: []Account{{ID: accountID("bedrock"), Key: "$AWS_BEARER_TOKEN_BEDROCK"}}, Region: "$AWS_REGION"},
+	"openrouter": {Shape: "openai-chat", Accounts: []Account{{ID: accountID("openrouter"), Key: "$OPENROUTER_API_KEY"}}, URL: "https://openrouter.ai/api/v1"},
 }
 
 // Default is the config install writes when given none and none is
@@ -79,9 +85,9 @@ var envProviders = map[string]Provider{
 // loopback, and every provider whose key is set in this environment serves.
 // With none set, keys go in the config after install.
 func Default() Config {
-	c := Config{HTTP: "127.0.0.1:8080", Providers: map[string]Provider{}}
+	c := Config{Version: configVersion, HTTP: "127.0.0.1:8080", Providers: map[string]Provider{}}
 	for name, p := range envProviders {
-		if os.ExpandEnv(p.Key) != "" {
+		if os.ExpandEnv(p.Accounts[0].Key) != "" {
 			c.Providers[name] = p
 		}
 	}
@@ -91,9 +97,13 @@ func Default() Config {
 // Expand fills provider values in from this process's environment, which a
 // service will not have, and refuses a provider the harness does not know.
 func (c *Config) Expand() error {
-	c.named()
 	for name, p := range c.Providers {
-		for _, s := range []*string{&p.Key, &p.URL, &p.Region} {
+		p.Accounts = slices.Clone(p.Accounts)
+		values := []*string{&p.URL, &p.Region}
+		for i := range p.Accounts {
+			values = append(values, &p.Accounts[i].Key)
+		}
+		for _, s := range values {
 			if *s != "" && os.ExpandEnv(*s) == "" {
 				return fmt.Errorf("provider %s: %s is empty; set it or put the value in the config. sudo drops the environment, and install asks for root itself", name, *s)
 			}
@@ -116,6 +126,16 @@ func Install(c *Config, keep bool) error {
 		return err
 	}
 	_, err := os.Stat(Conf)
+	b, _ := os.ReadFile(Conf) // none, or a broken one, is not old
+	// stopped first: a v0.6 one that runs would write back a config with no keys
+	if _, old, _ := Migrate(b); old {
+		if err := stop(); err != nil {
+			return err
+		}
+		if err := migrate(Conf); err != nil {
+			return err
+		}
+	}
 	write := !keep || err != nil
 	if !write {
 		if write, err = kept(c); err != nil {
@@ -277,8 +297,8 @@ func run(name string, args ...string) error {
 // Move makes the installed harness reached at url, behind the user's own
 // proxy, or through t, or through a quick tunnel when both are none, restarts
 // it, and returns its URL once workers can reach it there. Workers follow
-// through the pointer.
-func Move(url string, t *Tunnel) (string, error) {
+// through the pointer. slow is Reached's.
+func Move(url string, t *Tunnel, slow func()) (string, error) {
 	c, err := Load(Conf)
 	if err != nil {
 		return "", fmt.Errorf("no installed server: %w", err)
@@ -301,19 +321,22 @@ func Move(url string, t *Tunnel) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return Reached(pointer.Encode(k), url, c.NoPointer)
+	return Reached(pointer.Encode(k), url, c.NoPointer, slow)
 }
 
 // Reached waits until workers can reach the harness with key where they find
 // it, at url when the user's own proxy carries it, and returns that URL. With
 // noPointer they find it where it says it is on loopback. A tunnel that stops
-// the harness fails it at once.
-func Reached(key, url string, noPointer bool) (string, error) {
+// the harness fails it at once. While the harness has no URL, as when
+// Cloudflare is slow to publish a quick tunnel's name, it waits on for up to
+// tunnel.NameWait, and calls slow once.
+func Reached(key, url string, noPointer bool, slow func()) (string, error) {
 	wait := tunnelWait
 	if url != "" {
 		wait = urlWait
 	}
-	for end := time.Now().Add(wait); ; time.Sleep(time.Second) {
+	start, slow := time.Now(), sync.OnceFunc(slow)
+	for end := start.Add(wait); ; time.Sleep(time.Second) {
 		if b, err := os.ReadFile(filepath.Join(Dir, tunnelFailed)); err == nil {
 			return "", fmt.Errorf("the server could not start its tunnel, and tries again: %s", b)
 		}
@@ -333,10 +356,20 @@ func Reached(key, url string, noPointer bool) (string, error) {
 		if err == nil {
 			return u, nil
 		}
+		if d := time.Since(start); url == "" && d > slowWait && d < tunnel.NameWait && starts(key) {
+			slow()
+			end = time.Now().Add(tunnelWait)
+		}
 		if time.Now().After(end) {
-			return "", fmt.Errorf("workers cannot reach the server after %s: %w", wait, err)
+			return "", fmt.Errorf("workers cannot reach the server after %s: %w", time.Since(start).Round(time.Second), err)
 		}
 	}
+}
+
+// starts is whether the harness with key runs but has no URL yet.
+func starts(key string) bool {
+	u, err := pointer.Self(context.Background(), key)
+	return err == nil && u == ""
 }
 
 // reach is the URL a worker finds the harness with key at, url when its token

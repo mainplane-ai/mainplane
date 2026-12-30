@@ -48,7 +48,7 @@ func start() error {
 	if err := run("systemctl", "enable", "mainplane-server"); err != nil {
 		return err
 	}
-	if err := run("systemctl", "stop", "mainplane-server"); err != nil {
+	if err := stop(); err != nil {
 		return err
 	}
 	if err := own(u, Dir); err != nil {
@@ -76,6 +76,14 @@ func rewrite() error {
 		return err
 	}
 	return run("systemctl", "daemon-reload")
+}
+
+// stop stops the harness; none installed is fine.
+func stop() error {
+	if _, err := os.Stat(unitPath); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return run("systemctl", "stop", "mainplane-server")
 }
 
 func restart() error { return run("systemctl", "restart", "mainplane-server") }

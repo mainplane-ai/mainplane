@@ -80,7 +80,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r.h = &Harness{
 		Sessions:  statefile.Sessions{Dir: filepath.Join(r.dir, "sessions")},
-		Providers: map[string]provider.Provider{"fake": p},
+		Providers: map[string][]Account{"fake": {{ID: "0000000a", Provider: p}}},
 		Workers:   NewPool(func(string) worker.Desired { return worker.Desired{} }, func(string) string { return "" }),
 		Prompt:    func() ([]string, error) { return nil, nil },
 		Agents:    filepath.Join(r.dir, "agents"),
@@ -863,7 +863,7 @@ func TestHandoffStepping(t *testing.T) {
 	r.settled(a.ID)
 	// a later run of the session before, as from a post to it, is not the agent's
 	s1 := r.h.session(a.Sessions[0])
-	r.until(func() bool { return !r.h.handing(s1.id) })
+	r.until(func() bool { return !r.h.Working(a) })
 	r.h.mu.Lock()
 	s1.running = true
 	r.h.mu.Unlock()
@@ -1434,7 +1434,7 @@ func TestContinueAgentStops(t *testing.T) {
 		}
 		return turn{input: 100}
 	}
-	p := r.h.Providers["fake"]
+	p := &r.h.Providers["fake"][0]
 	run, n := p.Run, 0
 	stepping, cut := make(chan struct{}), make(chan bool, 1)
 	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
@@ -1450,7 +1450,6 @@ func TestContinueAgentStops(t *testing.T) {
 		}
 		return run(ctx, body, cache, emit, live)
 	}
-	r.h.Providers["fake"] = p
 	ctx, stop := context.WithCancel(context.Background())
 	if _, _, err := r.h.PostAgent(ctx, a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
 		t.Fatal(err)
@@ -1487,12 +1486,11 @@ func TestConnectHelloTimeout(t *testing.T) {
 // of the attempts tried again, which belong to no step.
 func TestProviderGaveUp(t *testing.T) {
 	r := newRig(t)
-	p := r.h.Providers["fake"]
+	p := &r.h.Providers["fake"][0]
 	p.Run = func(ctx context.Context, body []byte, cache *provider.Cache, emit func(statefile.Record), live provider.Live) (statefile.Header, error) {
 		emit(statefile.Record{Header: statefile.Header{Kind: statefile.System, Type: "text/plain", Source: "provider"}, Body: []byte("fake: no answer for 1m0s; retry 2 of 6")})
 		return statefile.Header{}, errors.New("fake: no answer for 1m0s (gave up after 5m30s, attempt 5 of 6)")
 	}
-	r.h.Providers["fake"] = p
 	a := r.create(api.AgentCreate{Config: r.conf(100_000, 0, "w1")}, "web")
 	if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
 		t.Fatal(err)
@@ -1503,6 +1501,34 @@ func TestProviderGaveUp(t *testing.T) {
 	note, last := c[len(c)-2], c[len(c)-1]
 	if note.Kind != statefile.System || note.Source != "provider" || note.Step != "" || !strings.HasSuffix(string(last.Body), "(gave up after 5m30s, attempt 5 of 6)") {
 		t.Fatalf("%+v %q, %+v %q", note.Header, note.Body, last.Header, last.Body)
+	}
+}
+
+// An agent whose provider is removed says so in its session, and its log still
+// reaches the worker. One at its limit does not say that it continues.
+func TestProviderRemoved(t *testing.T) {
+	for input, want := range map[int]string{
+		10:   `unknown provider "fake"`,
+		1500: `context 1500 exceeds limit 1000; the next session cannot start: unknown provider "fake"`,
+	} {
+		r := newRig(t)
+		r.step = func(string) turn {
+			r.h.SetProviders(nil)
+			return turn{code: "x", input: input}
+		}
+		a := r.create(api.AgentCreate{Config: r.conf(1000, 0, "w1")}, "web")
+		if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("start")}}); err != nil {
+			t.Fatal(err)
+		}
+		r.until(func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.stopped) > 0 })
+		s := r.sessions(a.ID)
+		chain := r.chain(s[0])
+		if tip := chain[len(chain)-1]; len(s) != 1 || tip.Kind != statefile.Error || !strings.HasPrefix(string(tip.Body), want) || len(r.bodies(s[0], statefile.System, "continue")) != 0 {
+			t.Fatalf("sessions %v, tip %+v %q", s, tip.Header, tip.Body)
+		}
+		if b, err := os.ReadFile(filepath.Join(r.dir, "scratch", "logs", s[0]+".log")); err != nil || !strings.Contains(string(b), want) {
+			t.Fatalf("log on the worker: %v\n%s", err, b)
+		}
 	}
 }
 
@@ -1520,5 +1546,56 @@ func TestOfflineSince(t *testing.T) {
 	want := "error: worker away is not connected (offline since " + lost.UTC().Format(time.RFC3339) + ", 12m"
 	if got := string(r.h.execute(context.Background(), "s", conf, call).Body); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "s ago)") {
 		t.Fatalf("got %q, want %q...s ago)", got, want)
+	}
+}
+
+// TestAccount runs an agent on the account it names, in one order and another,
+// then with the account gone. An agent and a session from v0.6 name none: they
+// go on, in the same session, on the first.
+func TestAccount(t *testing.T) {
+	r := newRig(t)
+	ran := ""
+	account := func(id string) Account {
+		p := r.h.Providers["fake"][0].Provider
+		p.Run = func(context.Context, []byte, *provider.Cache, func(statefile.Record), provider.Live) (statefile.Header, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			ran += id
+			return statefile.Header{Stop: "end_turn", Usage: &statefile.Usage{Input: 10}}, nil
+		}
+		return Account{ID: id, Provider: p}
+	}
+	one, two := account("00000001"), account("00000002")
+	order := func(as ...Account) { r.h.SetProviders(map[string][]Account{"fake": as}) }
+	order(one, two)
+	c := r.conf(100_000, 0)
+	a := r.create(api.AgentCreate{Config: c}, "web")
+	if _, err := r.h.setConf(a.Live(), "web", func(c *statefile.Conf) { c.Account = "" }); err != nil {
+		t.Fatal(err)
+	}
+	a.Config.Account = ""
+	if err := errors.Join(r.h.save(a), r.h.LoadAgents()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.h.Agent(a.ID); got.Config.Account != one.ID {
+		t.Fatalf("account %q", got.Config.Account)
+	}
+	if s := r.post(a.ID, "hi"); s != a.Live() {
+		t.Fatal("the v0.6 session did not go on")
+	}
+	order(two, one)
+	if err := r.h.SetAgentConfig(a.ID, "web", *c); err != nil { // names no account: the agent keeps its own
+		t.Fatal(err)
+	}
+	s := r.post(a.ID, "hi")
+	order(two)
+	if _, _, err := r.h.PostAgent(context.Background(), a.ID, "web", "", []Part{{Type: "text/plain", Body: []byte("hi")}}); err != nil {
+		t.Fatal(err)
+	}
+	r.until(func() bool { return strings.Contains(Ending(r.chain(s)), "was removed") })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ran != one.ID+one.ID {
+		t.Fatalf("ran %s", ran)
 	}
 }

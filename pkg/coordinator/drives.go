@@ -80,36 +80,8 @@ func on(d Drive, n *node) bool {
 	return !n.Removed && n.Name != worker.Harness && (slices.Contains(d.Workers, n.Name) || !n.Ephemeral && slices.Contains(d.Workers, everyone))
 }
 
-// Unlinked is each link drives ds need that links lacks: the server of a
-// drive and each worker that mounts it, "*" for every persistent one. A drive
-// a check refuses gets none. A drive opens no path on the mesh by itself;
-// the links are the one rule.
-func Unlinked(links [][2]string, ds map[string]Drive) [][2]string {
-	have := map[[2]string]bool{}
-	for _, p := range links {
-		have[pair(p[0], p[1])] = true
-	}
-	var out [][2]string
-	for _, name := range slices.Sorted(maps.Keys(ds)) {
-		server := ds[name].Server
-		switch {
-		case name == worker.Sessions && slices.Contains(ds[name].Workers, everyone), name != worker.Sessions && server == "":
-			continue // a drive check refuses it, and it gets no links
-		case name == worker.Sessions:
-			server = worker.Admin
-		}
-		for _, w := range ds[name].Workers {
-			if p := pair(server, w); w != server && !have[p] {
-				have[p] = true
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
 // Desired is what the worker named name should serve, to which addresses,
-// and mount, from where: the access rule again, for the file servers.
+// and mount, from where.
 func (c *Coordinator) Desired(name string) worker.Desired {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -141,7 +113,7 @@ func (c *Coordinator) Desired(name string) worker.Desired {
 // a server learns only its own clients' passwords, and nothing is stored.
 // Other OSes mount over NFS and get none.
 func (c *Coordinator) smb(s, n *node) *worker.SMB {
-	if n.Hostinfo == nil || n.Hostinfo.OS != "windows" {
+	if !windows(n) {
 		return nil
 	}
 	h := hmac.New(sha256.New, c.secret)
@@ -149,3 +121,6 @@ func (c *Coordinator) smb(s, n *node) *worker.SMB {
 	// A Linux user's name starts with a letter, and a worker's need not.
 	return &worker.SMB{User: "mp-" + n.Name, Password: hex.EncodeToString(h.Sum(nil))}
 }
+
+// windows is whether n mounts drives over SMB and not NFS.
+func windows(n *node) bool { return n.Hostinfo != nil && n.Hostinfo.OS == "windows" }

@@ -125,6 +125,7 @@ func defaultConf(cat *catalog.Catalog, ps []api.ProviderInfo, newest []api.Info)
 		own := custom(cat, ps)
 		if i := slices.IndexFunc(own, func(p api.ProviderInfo) bool { return p.Name == name }); i >= 0 {
 			cf.ContextLimit = customConf(own[i], model).ContextLimit // the provider's now
+			cf.Account = ""                                          // the provider's first
 			return cf, nil
 		}
 	}
@@ -150,15 +151,15 @@ func defaultConf(cat *catalog.Catalog, ps []api.ProviderInfo, newest []api.Info)
 	return cf, nil
 }
 
-// price is the cost of a config: its preset's when that is of its model, else
-// the preset of its model's; unknown is free.
-func price(cat *catalog.Catalog, cf statefile.Conf) catalog.Cost {
+// priced is the preset with the prices of a config: its own when that is of its
+// model, else the preset of its model; unknown is free.
+func priced(cat *catalog.Catalog, cf statefile.Conf) catalog.Preset {
 	for _, id := range []string{cf.Preset, cf.Model} {
 		if p, ok := cat.Presets[id]; ok && p.Provider+"/"+p.Model == cf.Model {
-			return p.Cost
+			return p
 		}
 	}
-	return catalog.Cost{}
+	return catalog.Preset{}
 }
 
 // merge is patch over params: an object into an object, key by key; any

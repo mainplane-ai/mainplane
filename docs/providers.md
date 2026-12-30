@@ -57,8 +57,14 @@ key the same way: `meta`, `xai`, `deepseek`, `moonshot`, `zai`, `minimax`,
 It is recommended to turn off extra usage on the Claude account, so a step the
 plan does not cover fails instead of billing.
 
-The server runs a pinned Claude Code release with your login. Use it only on a
-server you host for yourself.
+Your server runs the unmodified Claude Code program, and you sign in with your
+own account. Mainplane runs `claude -p` with a custom system prompt and tools.
+Anthropic says `claude -p` and third-party app usage
+[draw from your subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan).
+
+Use it only for your own work on your own server.
+[Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) decide
+what a plan covers, and they can change.
 
 Code: `pkg/provider/claudecode.go`.
 
@@ -124,9 +130,16 @@ A provider in the config has a free name and a `shape`, the API it speaks:
 
 ```
 "providers": {
-  "openrouter": {"shape": "openai-chat", "url": "https://openrouter.ai/api/v1", "key": "sk-or-..."}
+  "openrouter": {"shape": "openai-chat", "url": "https://openrouter.ai/api/v1",
+    "accounts": [{"id": "9c41e07b", "name": "Work", "key": "sk-or-..."}]}
 }
 ```
+
+A provider has one or more accounts, each a key or a sign-in, or neither for a
+server that takes no key. A new session or agent gets the first and stays on it,
+whatever the order is later. An account's `id` is any 8 of 0-9 and a-f, its own
+within the provider, and never changes. When an account is removed, the sessions
+and agents on it stop with an error until you pick a model again.
 
 `mainplane provider <name> <shape> <url> [key]` adds one from the CLI.
 
@@ -142,18 +155,18 @@ LiteLLM 1.114.2, with Claude, GPT and Gemini models behind it:
 | Shape | URL | Behavior |
 |---|---|---|
 | `anthropic` | `https://gateway.example.com` | Claude, GPT and Gemini work. The API requires `max_tokens` in a session's `params`. Claude reasoning is kept between steps |
-| `openai` | `https://gateway.example.com/v1` | GPT works and keeps its reasoning. Gemini works. Claude works, but nothing is cached |
-| `openai-chat` | `https://gateway.example.com/v1` | Claude and Gemini work. Claude reasoning is not kept. GPT-6.2 Sol works only in a session whose `params` set `reasoning_effort`, and its reasoning is not kept |
+| `openai` | `https://gateway.example.com/v1` | GPT works and keeps its reasoning. Claude and Gemini work only with `drop_params: true` in LiteLLM's config, and nothing is cached for Claude |
+| `openai-chat` | `https://gateway.example.com/v1` | Claude and Gemini work. Claude reasoning is not kept. GPT-5.6 Sol, GPT-6.1 Sol and GPT-6.2 Sol work only in a session whose `params` set `reasoning_effort`, and their reasoning is not kept |
 
-- LiteLLM 1.114.2 refuses the `prompt_cache_key` field, which `openai` and
-  `openai-chat` send, for Claude and Gemini, unless its config has
-  `drop_params: true`. The `anthropic` shape does not send the field.
-- Claude caches only what a request marks. Mainplane sends the marks when the
-  model name contains `claude`. Under another name, such as `team-smart`, each
-  step pays the full input price.
+- Without `drop_params: true`, LiteLLM 1.114.2 refuses the `prompt_cache_key`
+  field for Claude and Gemini. Of the three shapes, only `openai` sends the
+  field to a gateway.
+- Claude caches only what a request marks. `anthropic` and `openai-chat` send
+  the marks when the model name contains `claude`. Under another name, such as
+  `team-smart`, each step pays the full input price.
 - The web UI and the terminal app list the models of an `openai-chat` provider.
   A session on one of them has no `params`, no image input, and the provider's
-  `context_limit`, or 30,000 tokens. The CLI sets all three:
+  `context_limit`, or 30,000 tokens. The CLI can set all three:
 
   ```shell
   echo '{"model":"gateway/claude-haiku-5-5","context_limit":200000,"input":["image/png","image/jpeg"],"params":{"max_tokens":32000},"workers":[{"name":"admin"}]}' | mainplane new

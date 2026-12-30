@@ -119,6 +119,7 @@ type Record struct {
 // envelope decides.
 type Conf struct {
 	Model        string                     `json:"model"`
+	Account      string                     `json:"account,omitempty"` // the id of one of the provider's; none, in a session from v0.6: its first
 	Tools        string                     `json:"tools"`
 	Workers      []Worker                   `json:"workers"`
 	ContextLimit int                        `json:"context_limit"`

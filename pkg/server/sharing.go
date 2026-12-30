@@ -97,8 +97,10 @@ func shipAll(ctx context.Context, dir, path string, c Config) error {
 	}
 	sh := shipper{install: s.Install, since: c.DataSharing.At, config: path}
 	for _, p := range c.Providers {
-		if k := os.ExpandEnv(p.Key); len(k) >= 8 {
-			sh.known = append(sh.known, []byte(k))
+		for _, a := range p.Accounts {
+			if k := os.ExpandEnv(a.Key); len(k) >= 8 {
+				sh.known = append(sh.known, []byte(k))
+			}
 		}
 	}
 	if c.Tunnel != nil {

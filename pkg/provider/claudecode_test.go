@@ -14,9 +14,38 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
+
+// TestClaudeEnds reads the files claude writes: a login, one Anthropic refused
+// before its date, one with no date, and none, as with the macOS Keychain.
+func TestClaudeEnds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".credentials.json")
+	wrote := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	if got := claudeEnds(dir); !got.IsZero() {
+		t.Errorf("no file: %s", got)
+	}
+	for file, want := range map[string]time.Time{
+		`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","refreshTokenExpiresAt":1800736230883}}`: time.UnixMilli(1800736230883),
+		`{"claudeAiOauth":{"accessToken":"","refreshToken":"","refreshTokenExpiresAt":1800736348814}}`:   wrote,
+		`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}`:                                       {},
+		`{}`: {},
+		``:   {},
+	} {
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, wrote, wrote); err != nil {
+			t.Fatal(err)
+		}
+		if got := claudeEnds(dir); !got.Equal(want) {
+			t.Errorf("%s: %s, want %s", file, got, want)
+		}
+	}
+}
 
 // An image of 4 MB, under the Messages API's limit but over the 5 MiB of
 // base64 claude -p takes, goes re-encoded under it.
@@ -104,7 +133,7 @@ func TestClaudeCodeResume(t *testing.T) {
 		dir := t.TempDir()
 		turn, old := filepath.Join(dir, "turns", key), filepath.Join(dir, "projects", "p", "s1.jsonl")
 		for p, b := range map[string]string{
-			filepath.Join(dir, "claude-"+claudeVersion, "claude"): fmt.Sprintf(fakeClaude, stderr),
+			filepath.Join(dir, "programs", "claude-"+claudeVersion, "claude"): fmt.Sprintf(fakeClaude, stderr),
 			turn: `{"session":"s1","uuid":"u1"}`,
 			old:  "",
 		} {
@@ -116,7 +145,7 @@ func TestClaudeCodeResume(t *testing.T) {
 			}
 		}
 		var got strings.Builder
-		_, err := runClaude(context.Background(), dir, body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) }, c.live)
+		_, err := runClaude(context.Background(), dir, filepath.Join(dir, "programs"), body, &Cache{}, func(r statefile.Record) { got.Write(r.Body) }, c.live)
 		_, noTurnFile := os.Stat(turn)
 		_, noTranscript := os.Stat(old)
 		if (err == nil) != replays || (got.String() == "d") != replays || (noTurnFile != nil) != replays || (noTranscript != nil) != replays || pieces != c.pieces {

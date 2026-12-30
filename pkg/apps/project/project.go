@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/mainplane-ai/mainplane/pkg/api"
 	"github.com/mainplane-ai/mainplane/pkg/catalog"
 	"github.com/mainplane-ai/mainplane/pkg/harness"
+	"github.com/mainplane-ai/mainplane/pkg/provider"
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
@@ -260,7 +262,7 @@ func New(ctx context.Context, h *harness.Harness, dir string) (*App, error) {
 //	                                  open, and posts the orchestrator its first message.
 //	                                  What config leaves out comes from its model's preset
 //	GET    /projects                  -> [Project and "working": an agent of it is stepping]
-//	GET    /projects/{id}/agents      -> [AgentInfo]: the orchestrator, then the agents under it
+//	GET    /projects/{id}/agents      -> [Member]: the orchestrator, then the agents under it
 //	PUT    /projects/{id}/status      {"status","line"}; ?via= required. the orchestrator    -> Project
 //	                                  reads a note of it at its next step, and is not woken
 //	PUT    /projects/{id}/name        {"name"}; ?via= required. the orchestrator reads a note of it -> Project
@@ -397,11 +399,22 @@ func (a *App) members() map[string][]api.Agent {
 	return out
 }
 
-func (a *App) agents(p Project) []api.AgentInfo {
-	out := []api.AgentInfo{}
+// Member is an agent as a list of a project's agents shows it: not its
+// config or instructions, which are most of an AgentInfo's bytes.
+type Member struct {
+	ID       string           `json:"id"`
+	Name     string           `json:"name,omitempty"`
+	Model    string           `json:"model"`
+	Status   statefile.Status `json:"status"`
+	Updated  time.Time        `json:"updated"`
+	Sessions []string         `json:"sessions"`
+}
+
+func (a *App) agents(p Project) []Member {
+	out := []Member{}
 	for _, g := range a.members()[p.ID] {
 		if i, err := a.h.AgentInfo(g.ID); err == nil {
-			out = append(out, i)
+			out = append(out, Member{i.ID, i.Name, i.Config.Model, i.Status, i.Updated, i.Sessions})
 		}
 	}
 	return out
@@ -813,7 +826,7 @@ func (a *App) presets(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 	// A provider connected or disconnected shows at once.
-	if a.listed != nil && time.Since(a.listedAt) < modelsAge && slices.Equal(served, a.served) {
+	if a.listed != nil && time.Since(a.listedAt) < modelsAge && reflect.DeepEqual(served, a.served) {
 		return a.listed, nil
 	}
 	if err := a.fetch(ctx); err != nil {
@@ -874,14 +887,17 @@ func (a *App) fetch(ctx context.Context) error {
 // Usage is what a project's agents have used: in USD at the catalog's list
 // price of each session's model today, and in tokens. A session's model is
 // priced, on a subscription (its use counts against a plan, not per token),
-// or has no price, such as a local model. Cost is of the priced ones. A
-// deleted session is not counted.
+// or has no price, such as a local model. Cost is of the priced ones. Plan and
+// List are of the ones on a subscription, and never part of Cost. A deleted
+// session is not counted.
 type Usage struct {
 	Cost   float64         `json:"cost"`
+	Plan   float64         `json:"plan"`
+	List   float64         `json:"list"`
 	Tokens statefile.Usage `json:"tokens"`
 	Since  time.Time       `json:"since,omitzero"` // its oldest session's start
 	Agents []Spend         `json:"agents"`         // the orchestrator, then the agents under it
-	Models []Spend         `json:"models"`         // most cost first, then most tokens
+	Models []Spend         `json:"models"`         // most cost first, then most plan, then most tokens
 }
 
 // Spend is one agent's or one model's part. Billing is "tokens",
@@ -893,11 +909,10 @@ type Spend struct {
 	Provider string          `json:"provider,omitempty"` // a model's
 	Billing  string          `json:"billing"`
 	Cost     float64         `json:"cost"`
+	Plan     float64         `json:"plan"` // an estimate of what a subscription's use takes up of its plan's fee; 0 when the catalog has none
+	List     float64         `json:"list"` // what the use in Plan costs on the API
 	Tokens   statefile.Usage `json:"tokens"`
 }
-
-// plans are the shapes of the providers a subscription pays for.
-var plans = []string{"chatgpt", "claude-code", "xai-oauth"}
 
 func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 	a.cmu.Lock()
@@ -916,11 +931,13 @@ func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 	for _, i := range infos {
 		byID[i.ID] = i
 	}
-	add := func(s *Spend, billing string, cost float64, u statefile.Usage) {
-		s.Cost += cost
-		s.Tokens.Add(u)
-		if s.Billing != "tokens" && billing != "none" {
-			s.Billing = billing
+	add := func(s *Spend, x Spend) {
+		s.Cost += x.Cost
+		s.Plan += x.Plan
+		s.List += x.List
+		s.Tokens.Add(x.Tokens)
+		if s.Billing != "tokens" && x.Billing != "none" {
+			s.Billing = x.Billing
 		}
 	}
 	out := Usage{Agents: []Spend{}, Models: []Spend{}}
@@ -937,49 +954,49 @@ func (a *App) usage(w http.ResponseWriter, r *http.Request, p Project) error {
 				out.Since = i.Created
 			}
 			prov, _, _ := strings.Cut(i.Config.Model, "/")
-			name, billing, cost := price(cat, i)
+			spent := price(cat, i)
 			m := models[i.Config.Model]
 			if m == nil {
-				m = &Spend{ID: i.Config.Model, Name: name, Provider: cmp.Or(cat.Providers[prov].Name, prov), Billing: "none"}
+				m = &Spend{ID: i.Config.Model, Name: spent.Name, Provider: cmp.Or(cat.Providers[prov].Name, prov), Billing: "none"}
 				models[i.Config.Model] = m
 			}
-			add(m, billing, cost, i.Usage)
-			add(&ag, billing, cost, i.Usage)
-			add(&total, billing, cost, i.Usage)
+			add(m, spent)
+			add(&ag, spent)
+			add(&total, spent)
 		}
 		out.Agents = append(out.Agents, ag)
 	}
-	out.Cost, out.Tokens = total.Cost, total.Tokens
+	out.Cost, out.Plan, out.List, out.Tokens = total.Cost, total.Plan, total.List, total.Tokens
 	for _, m := range models {
 		out.Models = append(out.Models, *m)
 	}
 	sum := func(u statefile.Usage) int { return u.Input + u.Output + u.CacheRead + u.CacheWrite }
 	slices.SortFunc(out.Models, func(x, y Spend) int {
-		return cmp.Or(cmp.Compare(y.Cost, x.Cost), cmp.Compare(sum(y.Tokens), sum(x.Tokens)), strings.Compare(x.ID, y.ID))
+		return cmp.Or(cmp.Compare(y.Cost, x.Cost), cmp.Compare(y.Plan, x.Plan), cmp.Compare(sum(y.Tokens), sum(x.Tokens)), strings.Compare(x.ID, y.ID))
 	})
 	return reply(w, out)
 }
 
-// price is the name of a session's model, its billing and its cost at the
-// catalog's list price.
-func price(cat catalog.Catalog, i api.Info) (name, billing string, cost float64) {
+// price is what a session used of its model, at the catalog's prices.
+func price(cat catalog.Catalog, i api.Info) Spend {
 	c := i.Config
 	prov, name, _ := strings.Cut(c.Model, "/")
+	s := Spend{Name: name, Billing: "none", Tokens: i.Usage}
 	// a config's preset only names it: it prices the session only when it is of the session's model
 	pr, priced := cat.Presets[c.Preset]
 	if !priced || pr.Provider+"/"+pr.Model != c.Model {
 		pr, priced = cat.Presets[c.Model]
 	}
 	if priced {
-		name = pr.Name
+		s.Name = pr.Name
 	}
 	switch {
-	case slices.Contains(plans, cat.Providers[prov].Shape):
-		return name, "subscription", 0
+	case cat.Providers[prov].Plan:
+		s.Billing, s.Plan, s.List = "subscription", pr.PlanCost.Of(i.Usage, i.Long), pr.ListCost.Of(i.Usage, i.Long)
 	case priced && pr.Cost.Rates != catalog.Rates{}:
-		return name, "tokens", pr.Cost.Of(i.Usage, i.Long)
+		s.Billing, s.Cost = "tokens", pr.Cost.Of(i.Usage, i.Long)
 	}
-	return name, "none", 0
+	return s
 }
 
 func (a *App) models(w http.ResponseWriter, r *http.Request) {
@@ -1018,7 +1035,7 @@ func (a *App) offers(w http.ResponseWriter, r *http.Request) error {
 		for _, k := range cat.Keyed(o.ID) {
 			keyed[k] = cat.Providers[k]
 		}
-		out = append(out, Offer{o.ID, p.Name, o.Section, slices.Contains(plans, p.Shape), keyed})
+		out = append(out, Offer{o.ID, p.Name, o.Section, provider.Logins[p.Shape] != nil, keyed})
 	}
 	return reply(w, out)
 }

@@ -32,12 +32,14 @@ import (
 )
 
 // The claude-code shape runs the user's Claude subscription through the
-// unmodified claude binary, the one way Anthropic allows: one claude -p per
-// step, which makes one request with its own login. The harness keeps the
-// loop. The context goes in as stream-json frames, the tools as an MCP server
-// that runs nothing, and a PreToolUse hook stops claude at the first tool
-// call, so the call comes back to the harness unrun. The harness never sees
-// the login: claude keeps it in the provider's dir, its CLAUDE_CONFIG_DIR.
+// unmodified claude binary, with the user's own login (docs/providers.md,
+// Claude subscription): one claude -p per step, which makes one request with
+// its own login. The harness keeps the loop. The context goes in as
+// stream-json frames, the tools as an MCP server that runs nothing, and a
+// PreToolUse hook stops claude at the first tool call, so the call comes back
+// to the harness unrun. The harness never uses the login: claude keeps it in
+// the provider's dir, its CLAUDE_CONFIG_DIR, and claudeEnds reads there only
+// when it ends, and Email whose it is.
 //
 // The request hash covers what the harness hands claude (model, effort,
 // system prompt, tools, frames), not the wire bytes: claude adds its own
@@ -94,6 +96,8 @@ const (
 var claudeEnv = []string{
 	"DISABLE_AUTOUPDATER=1",
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+	"DISABLE_TELEMETRY=1",
+	"DO_NOT_TRACK=1",
 	"CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
 	"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 	"DISABLE_AUTO_COMPACT=1",
@@ -119,11 +123,22 @@ const noTurn = "No message found with message.uuid of: "
 // after a piece of it went to Request.Delta: the caller would get text twice.
 var errAgain = errors.New("claude-code: the reply broke off after some of its text was out, and Claude Code started it over")
 
-func ClaudeCode(dir string) Provider {
+func ClaudeCode(dir, programs string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
+		Ends:     func() time.Time { return claudeEnds(dir) },
+		Email: func() string {
+			var c struct {
+				Account struct {
+					Email string `json:"emailAddress"`
+				} `json:"oauthAccount"`
+			}
+			b, _ := os.ReadFile(filepath.Join(dir, ".claude.json")) // none before the sign-in
+			_ = json.Unmarshal(b, &c)
+			return c.Account.Email
+		},
 		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
-			return runClaude(ctx, dir, body, cache, emit, live)
+			return runClaude(ctx, dir, programs, body, cache, emit, live)
 		},
 	}
 }
@@ -341,12 +356,12 @@ func dropTranscript(dir string, turn ccTurn) error {
 
 // runClaude is one step: claude installed, the inert MCP server and the hook
 // on a loopback port, the frames replayed, the stream read to its result.
-func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (_ statefile.Header, err error) {
+func runClaude(ctx context.Context, dir, programs string, body []byte, cache *Cache, emit func(statefile.Record), live Live) (_ statefile.Header, err error) {
 	var req ccReq
 	if err := json.Unmarshal(body, &req); err != nil {
 		return statefile.Header{}, err
 	}
-	bin, err := installClaude(ctx, dir)
+	bin, err := installClaude(ctx, dir, programs)
 	if err != nil {
 		return statefile.Header{}, err
 	}
@@ -426,7 +441,7 @@ func runClaude(ctx context.Context, dir string, body []byte, cache *Cache, emit 
 		if err := dropTranscript(dir, resumed); err != nil {
 			return statefile.Header{}, err
 		}
-		return runClaude(ctx, dir, body, cache, emit, live)
+		return runClaude(ctx, dir, programs, body, cache, emit, live)
 	}
 	var exit *exec.ExitError
 	if err == nil && werr != nil && (!end.exit1 || !errors.As(werr, &exit) || exit.ExitCode() != 1) {
@@ -755,9 +770,10 @@ const visit = "If the browser didn't open, visit: "
 
 var installMu sync.Mutex
 
-// installClaude puts the pinned claude in dir the first time a step needs
-// it, from npm, checked against its integrity, and returns its path.
-func installClaude(ctx context.Context, dir string) (string, error) {
+// installClaude puts the pinned claude in programs the first time a step
+// needs it, from npm, checked against its integrity, and returns its path. A
+// harness up to v0.6.16 had it in dir: that one is moved.
+func installClaude(ctx context.Context, dir, programs string) (string, error) {
 	npm := func(s string) string { return cmp.Or(map[string]string{"windows": "win32", "amd64": "x64"}[s], s) }
 	platform := npm(runtime.GOOS) + "-" + npm(runtime.GOARCH)
 	want, ok := claudeIntegrity[platform]
@@ -768,10 +784,17 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	bin := filepath.Join(dir, "claude-"+claudeVersion, exe)
+	bin := filepath.Join(programs, "claude-"+claudeVersion, exe)
 	installMu.Lock()
 	defer installMu.Unlock()
 	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
+	}
+	_ = os.RemoveAll(programs) // it holds only claude, and this harness runs only this version
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.Rename(filepath.Join(dir, "claude-"+claudeVersion, exe), bin); err == nil {
 		return bin, nil
 	}
 	url := fmt.Sprintf("https://registry.npmjs.org/@anthropic-ai/claude-code-%s/-/claude-code-%s-%s.tgz", platform, platform, claudeVersion)
@@ -787,7 +810,7 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("claude-code: %s: %s", url, resp.Status)
 	}
-	tgz, err := os.CreateTemp(dir, "claude-*.tgz")
+	tgz, err := os.CreateTemp(programs, "claude-*.tgz")
 	if err != nil {
 		return "", err
 	}
@@ -819,9 +842,6 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 			break
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
-		return "", err
-	}
 	part := bin + ".part"
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o700)
 	if err != nil {
@@ -846,8 +866,8 @@ func installClaude(ctx context.Context, dir string) (string, error) {
 // localhost address, of the first URL, is handed to claude's callback.
 // claude keeps the login in dir; the harness sees only the code, which
 // works once.
-func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-chan string) error {
-	bin, err := installClaude(ctx, dir)
+func claudeLogin(ctx context.Context, dir, programs string, show func(Prompt), paste <-chan string) error {
+	bin, err := installClaude(ctx, dir, programs)
 	if err != nil {
 		return err
 	}
@@ -894,7 +914,6 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 	for {
 		select {
 		case text := <-paste:
-			text = strings.TrimSpace(text)
 			if !strings.HasPrefix(text, "http") {
 				if _, err := io.WriteString(stdin, text+"\n"); err != nil {
 					return err
@@ -905,12 +924,48 @@ func claudeLogin(ctx context.Context, dir string, show func(Prompt), paste <-cha
 				return err
 			}
 		case err := <-done:
-			if err != nil {
-				return fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
+			if err == nil {
+				return nil
 			}
-			return nil
+			err = fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
+			if strings.Contains(out.String(), "status code 400") { // a code that is wrong, used or too old
+				err = fmt.Errorf("%w %w", LoginError("Claude did not accept that code. Sign in again and paste the new code."), err)
+			}
+			return err
 		}
 	}
+}
+
+// claudeEnds is when the login in dir ends, by the file claude keeps it in:
+// the date the sign-in gave, about four weeks on, which no use and no renewal
+// moves. When Anthropic refuses the login before that, claude empties its
+// tokens in the file and keeps the date, so the login ended when the file was
+// written. No error text tells this: claude has the same 401 for an expired
+// access token when only its renewal failed, which the next step mends. It is
+// zero with no such file: a harness run by hand in a Mac's desktop session has
+// claude keep the login in the Keychain. An installed one, a daemon, has the file.
+func claudeEnds(dir string) time.Time {
+	path := filepath.Join(dir, ".credentials.json")
+	var file struct {
+		Login *struct {
+			Access  string `json:"accessToken"`
+			Refresh string `json:"refreshToken"`
+			Ends    int64  `json:"refreshTokenExpiresAt"` // Unix milliseconds
+		} `json:"claudeAiOauth"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &file) != nil || file.Login == nil {
+		return time.Time{}
+	}
+	if file.Login.Access == "" && file.Login.Refresh == "" {
+		if st, err := os.Stat(path); err == nil {
+			return st.ModTime().UTC()
+		}
+	}
+	if file.Login.Ends == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(file.Login.Ends).UTC()
 }
 
 // claudeCallback hands claude's callback the address the browser landed on,

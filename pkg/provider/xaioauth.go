@@ -64,7 +64,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 		err = json.Unmarshal(b, &c)
 	}
 	if errors.Is(err, fs.ErrNotExist) || err == nil && c.RefreshToken == "" {
-		return "", configError{fmt.Errorf("xai-oauth: not signed in: mainplane signin %s", filepath.Base(dir))}
+		return "", configError{fmt.Errorf("xai-oauth: not signed in: mainplane signin %s", filepath.Base(filepath.Dir(dir)))}
 	}
 	if err != nil {
 		return "", configError{err}
@@ -75,7 +75,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 	var t tokenResponse
 	err = xaiPost(ctx, "/oauth2/token", neturl.Values{"grant_type": {"refresh_token"}, "client_id": {xaiClient}, "refresh_token": {c.RefreshToken}}, &t)
 	if errors.As(err, new(*httpError)) && !transient(err) {
-		return "", configError{fmt.Errorf("%w\nThe xAI sign-in is no longer valid. Sign in again: mainplane signin %s, or /providers in the TUI", err, filepath.Base(dir))}
+		return "", configError{fmt.Errorf("%w\nThe xAI sign-in is no longer valid. Sign in again: mainplane signin %s, or /providers in the TUI", err, filepath.Base(filepath.Dir(dir)))}
 	}
 	if err != nil {
 		return "", err
@@ -85,7 +85,7 @@ func xaiToken(ctx context.Context, dir, stale string) (string, error) {
 
 // xaiLogin is the device flow (RFC 8628): the user opens the link, confirms
 // the code, and the login polls until xAI answers.
-func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan string) error {
+func xaiLogin(ctx context.Context, dir, _ string, show func(Prompt), _ <-chan string) error {
 	var d struct {
 		DeviceCode string `json:"device_code"`
 		UserCode   string `json:"user_code"`
@@ -110,7 +110,7 @@ func xaiLogin(ctx context.Context, dir string, show func(Prompt), _ <-chan strin
 		err := xaiPost(ctx, "/oauth2/token", neturl.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "client_id": {xaiClient}, "device_code": {d.DeviceCode}}, &t)
 		switch code := oauthCode(err); {
 		case err == nil && !slices.Contains(strings.Fields(t.Scope), "api:access"):
-			return fmt.Errorf("xai-oauth: signed in, but xAI did not grant api:access (scope %q): this plan may not include API use", t.Scope)
+			return fmt.Errorf("%w No api:access in scope %q", LoginError("X did not give access to your plan. Sign in with the X or Grok account that has the plan."), t.Scope)
 		case err == nil:
 			refreshMu.Lock() // a step may be refreshing the old sign-in
 			defer refreshMu.Unlock()

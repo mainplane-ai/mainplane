@@ -620,15 +620,6 @@ func (h *Harness) status(id string, chain []statefile.Record) statefile.Status {
 	return statefile.Derive(chain)
 }
 
-// handing is whether a run of the session is handing its task to the
-// agent's next session.
-func (h *Harness) handing(id string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s, ok := h.s[id]
-	return ok && s.handoff
-}
-
 // Changed is a channel closed at the session's next append, or when its
 // runner ends.
 func (h *Harness) Changed(id string) <-chan struct{} {

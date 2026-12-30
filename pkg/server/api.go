@@ -56,9 +56,8 @@ const (
 //	                          name, online or not, refuses the join, and the token is spent
 //	DELETE /workers/tokens/{name} -> 204: the unspent token of that name joins no machine
 //	GET    /drives         -> the drives as the config has them, by name
-//	PUT    /drives/{name}  {"server","workers"} -> {"linked"}: saved in the config and applied,
-//	                          with the links it needs between its server and each worker,
-//	                          which linked lists; refused when its server cannot serve it now
+//	PUT    /drives/{name}  {"server","workers"} -> {}: saved in the config and applied;
+//	                          refused when its server cannot serve it now
 //	DELETE /drives/{name}  -> 204
 //	GET    /settings       -> {"version":{"current","latest"},"data_sharing"}
 //	POST   /settings       {"data_sharing":{"share","via","text"}} -> 204: saved in the config
@@ -290,17 +289,14 @@ func (a *machine) setDrive(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	var linked [][2]string
 	if err := a.edit(func(c *Config) error {
 		c.Drives[name] = d
-		linked = append([][2]string{}, coordinator.Unlinked(c.Links, c.Drives)...)
-		c.Links = append(c.Links, linked...)
 		return nil
 	}); err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, map[string][][2]string{"linked": linked})
+	reply(w, struct{}{}) // a body, for a client that reads one
 }
 
 func (a *machine) deleteDrive(w http.ResponseWriter, r *http.Request) {
@@ -336,8 +332,8 @@ func (a *machine) serves(name string, d coordinator.Drive) error {
 	return nil
 }
 
-// edit changes the config's drives and links with fn, saves the config and
-// applies them. keyMu holds the read and write against any other config write.
+// edit changes the config's drives with fn, saves the config and applies
+// them. keyMu holds the read and write against any other config write.
 func (a *machine) edit(fn func(*Config) error) error {
 	keyMu.Lock()
 	defer keyMu.Unlock()
@@ -352,7 +348,6 @@ func (a *machine) edit(fn func(*Config) error) error {
 	if err := saveConfig(a.path, c); err != nil {
 		return err
 	}
-	a.coord.Link(c.Links)
 	setDrives(a.coord, a.pool, c.Drives)
 	return nil
 }

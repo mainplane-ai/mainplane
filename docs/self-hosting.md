@@ -27,7 +27,8 @@ model and sends commands to the workers.
 ## FAQ
 
 - **Does connector traffic go through Cloudflare?** Yes, by default. The quick
-  tunnel ends TLS at Cloudflare. See [Tunnel](#tunnel).
+  tunnel ends TLS at Cloudflare. Traffic between the server and the workers is
+  end-to-end encrypted, and Cloudflare cannot read it. See [Tunnel](#tunnel).
 - **What does the login link grant?** Full control of Mainplane. It holds an
   API key. See [API key](#api-key).
 - **Does the install need sudo or root?** It asks for sudo once. The worker
@@ -93,6 +94,12 @@ and the settings. Sessions are in `sessions/` in the same directory.
   apply at restart.
 - An install again keeps the config.
 - `mainplane-server install <config.json>` replaces it.
+
+The first start of v0.7 rewrites a config from v0.6: each provider's key moves
+into `accounts`. The old one stays beside it as `config.json.v0`, with its keys;
+delete it when you are sure to stay. To go back to v0.6, put `config.json.v0`
+back as `config.json`, then run `mainplane-server update v0.6.16`. Keys work
+then, sign-ins must be done again, and accounts added since are lost.
 
 Code: the `Config` type in `pkg/server/server.go`.
 
@@ -238,12 +245,14 @@ Code: `pkg/mesh/mesh.go`, `pkg/mesh/hosts.go`.
 ### Links
 
 Every worker reaches the server. Two workers reach each other only when a
-link in the config names both. This isolates each worker from your other
-machines until you opt in:
+link in the config names both, or for [file drives](#file-drives). This
+isolates each worker from your other machines until you opt in:
 
 ```
 "links": [["laptop", "linuxbox"]]
 ```
+
+A link opens every port, both ways.
 
 Code: `pkg/coordinator/coordinator.go`.
 
@@ -270,6 +279,7 @@ Cloudflare can read connector traffic. It cannot read the mesh.
 
 - The quick tunnel is free and needs no account or domain.
 - Its URL can change after an outage.
+- Cloudflare can take minutes to publish a new URL. The server waits for it.
 - It carries about 95 workers at most.
 
 **The pointer.** `pointer.mainplane.ai` maps the network name to the server's
@@ -340,8 +350,7 @@ server. A drive is set in the config:
 
 1. Pick a Linux worker with apt (Debian or Ubuntu) as the drive server. It can
    be any worker. It does not need to be the Mainplane server.
-2. Add the drive to the config, or call `PUT /drives/<name>`. The server adds
-   the links the drive needs.
+2. Add the drive to the config, or call `PUT /drives/<name>`.
 3. The first drive installs `nfs-kernel-server` and `samba` on the drive
    server.
 
@@ -361,6 +370,11 @@ The read-only `sessions` drive holds the server's session files. Only a Linux
 ### Behavior
 
 - Drives are reachable on the mesh only.
+- A drive opens only file sharing, from its workers to its server: NFS (TCP
+  2049) for Linux and macOS, SMB (TCP 445) for Windows. For anything else
+  between them, add a [link](#links).
+- Before v0.7.0 a drive added links to the config. They stay, with every port
+  open, until you remove them.
 - While the drive server is away, file operations wait.
 - Use fcntl locks (`fcntl.lockf`), not `flock`.
 - On Windows, each small read or write is a round trip. Work in a local

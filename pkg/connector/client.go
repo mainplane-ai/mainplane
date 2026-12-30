@@ -497,13 +497,18 @@ func (c *Client) SignIn(ctx context.Context, name, shape, u string) (provider.Lo
 	return st, err
 }
 
-// SignInPaste hands the login what its prompt asked the user to paste.
+// SignInPaste hands the login what its prompt asked the user to paste. A paste
+// it refuses is an error in the harness's words alone.
 func (c *Client) SignInPaste(ctx context.Context, name, text string) error {
 	b, err := json.Marshal(map[string]string{"code": text})
 	if err != nil {
 		return err
 	}
-	return c.Call(ctx, "POST", api.Path(api.ProviderLoginCodePath, name), "application/json", bytes.NewReader(b), nil)
+	err = c.Call(ctx, "POST", api.Path(api.ProviderLoginCodePath, name), "application/json", bytes.NewReader(b), nil)
+	if se := (*StatusError)(nil); errors.As(err, &se) {
+		return errors.New(se.Text)
+	}
+	return err
 }
 
 // SignInWait waits for the login to end, and is an error unless it signed in.
@@ -585,13 +590,11 @@ func (c *Client) RevokeJoinToken(ctx context.Context, name string) error {
 }
 
 // SetDrive makes or changes the drive name, served by server to workers, "*"
-// for all, and returns the links the harness added for it.
-func (c *Client) SetDrive(ctx context.Context, name, server string, workers []string) ([][2]string, error) {
+// for all.
+func (c *Client) SetDrive(ctx context.Context, name, server string, workers []string) error {
 	b, err := json.Marshal(map[string]any{"server": server, "workers": workers})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out struct{ Linked [][2]string }
-	err = c.Call(ctx, "PUT", api.Path(api.DrivePath, name), "application/json", bytes.NewReader(b), &out)
-	return out.Linked, err
+	return c.Call(ctx, "PUT", api.Path(api.DrivePath, name), "application/json", bytes.NewReader(b), nil)
 }

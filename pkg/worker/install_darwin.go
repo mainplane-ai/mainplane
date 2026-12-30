@@ -23,6 +23,7 @@ const (
 	label     = "ai.mainplane.mainplaned"
 	plistPath = "/Library/LaunchDaemons/" + label + ".plist"
 	logPath   = "/var/log/mainplaned.log"
+	maxLog    = 10 << 20
 	// App is the bundle the service runs from, Bin a link to its binary, so
 	// macOS privacy settings show the worker as Mainplane with its icon, and
 	// keep a grant by its bundle id and Developer ID across releases.
@@ -62,6 +63,24 @@ func Install(token string) error {
 	}
 	done()
 	return nil
+}
+
+// capLog keeps the service's log short, which launchd lets grow: from
+// maxLog on it moves to .1, over the one before.
+func capLog() {
+	for ; ; time.Sleep(time.Minute) {
+		mine, err := os.Stderr.Stat()
+		is, lerr := os.Stat(logPath)
+		if err != nil || lerr != nil || !os.SameFile(mine, is) || is.Size() < maxLog {
+			continue
+		}
+		if err = run("cp", logPath, logPath+".1"); err == nil {
+			err = os.Stderr.Truncate(0) // launchd opened it to append
+		}
+		if err != nil {
+			log.Printf("the log stays over %d bytes: %v", maxLog, err)
+		}
+	}
 }
 
 // unregister stops the worker and removes its plist; none installed is fine.

@@ -869,6 +869,7 @@ func (s *session) signin(a *App, id string, p catalog.Provider) {
 		words.View = sized{sb, b, a}
 	}
 	show(signinStarting)
+	prompt := ""
 	field := &Node{View: in, Hidden: true}
 	l := a.Dialog("Sign in to "+p.Name, Box(&Node{Dir: Col}, words, &Node{Fixed: 1}, field))
 	closed := false // with Esc: the login ends with no word
@@ -877,7 +878,7 @@ func (s *session) signin(a *App, id string, p catalog.Provider) {
 		in.Clear()
 		a.Go(func() {
 			if err := s.c.SignInPaste(ctx, id, strings.TrimSpace(text)); err != nil {
-				a.Post(func() { a.SayError(err) })
+				a.Post(func() { show(prompt + "\n\n**" + err.Error() + "**") })
 			}
 		})
 	}
@@ -888,11 +889,11 @@ func (s *session) signin(a *App, id string, p catalog.Provider) {
 			go catch(ctx, st.URL, func(text string) error { return s.c.SignInPaste(ctx, id, text) })
 			openBrowser(st.URL)
 			a.Post(func() {
-				md := st.Text + "\n\n```\n" + st.URL + "\n```"
+				prompt = st.Text + "\n\n```\n" + st.URL + "\n```"
 				if st.Code != "" {
-					md += "\n\nCode: `" + st.Code + "`"
+					prompt += "\n\nCode: `" + st.Code + "`"
 				}
-				show(md)
+				show(prompt)
 				field.Hidden, in.Placeholder = !st.Paste, landing(st.URL)
 			})
 			err = s.c.SignInWait(ctx, id)
@@ -1092,7 +1093,7 @@ type fullConf struct {
 
 // configJSON edits the next session's config as JSON.
 func (s *session) configJSON(a *App, cat *catalog.Catalog, cf statefile.Conf) {
-	p := price(cat, cf)
+	p := priced(cat, cf).Cost
 	if s.price != nil {
 		p = *s.price
 	}
@@ -1270,9 +1271,7 @@ func (s *session) infoItems(a *App, harnessV string, listed []api.Listed) *Menu 
 		add("Session", "Status", string(in.Status))
 		add("Session", "Model", in.Config.Model)
 		add("Session", "Context", fmt.Sprintf("%s of %s", tokens(in.ContextUsed), tokens(in.Config.ContextLimit)))
-		if c, ok := s.cost(); ok {
-			add("Session", "Cost", fmt.Sprintf("$%.2f", c))
-		}
+		add("Session", "Cost", s.cost())
 		add("Session", "Records", fmt.Sprint(in.N))
 		add("Session", "Created", in.Created.Local().Format(time.DateTime))
 		add("Session", "Updated", in.Updated.Local().Format(time.DateTime))
