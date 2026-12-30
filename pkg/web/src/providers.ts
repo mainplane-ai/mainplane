@@ -253,7 +253,7 @@ export function providersPanel(host: Host, signal?: AbortSignal): HTMLElement {
         const had = cs.find(c => c.offer === o)
         if (had) return [entry(o.name, () => (host.done ? host.done() : (adding = false, find = keying = "", opened.add(o.name), draw(`[data-id="${o.name}"]`))), "Connected")]
         return [entry(o.name, () => (o.sign_in ? signin(o) : key(keying === o.name ? "" : o.name))), ...(keying === o.name ? keyRows(o) : [])]
-      }))), ...("custom local server ollama lm studio vllm llm gateway proxy litellm".includes(s) ? group("Custom", [entry("Custom server", localPage)]) : []))
+      }))), ...("custom server local server ollama lm studio vllm llm gateway proxy litellm".includes(s) ? group("Custom", [entry("Custom server", localPage)]) : []))
       if (!sections.firstChild) sections.append(h("p", { className: "note" }, "No provider with this name"))
     }
     q.oninput = () => { find = q.value; keying = ""; fill() }
