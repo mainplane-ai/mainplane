@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/mainplane-ai/mainplane/pkg/release"
 	"github.com/mainplane-ai/mainplane/pkg/version"
 	"github.com/mainplane-ai/mainplane/pkg/worker"
@@ -94,6 +96,7 @@ func latest() (l, n string) {
 	lc, nc := make(chan string, 1), make(chan string, 1)
 	go func() {
 		l, _ := release.Latest()
+		l = offer(l, version.V)
 		lc <- l
 		if l == "" || l == version.V {
 			return
@@ -115,6 +118,19 @@ func latest() (l, n string) {
 		}
 	}
 	return l, n
+}
+
+// offer is release l when it is newer than cur, else cur: a candidate can be
+// ahead of the latest release, and a local build is never behind. A failed
+// check gives none.
+func offer(l, cur string) string {
+	if !semver.IsValid(l) {
+		return ""
+	}
+	if !semver.IsValid(cur) || semver.Compare(l, cur) <= 0 {
+		return cur
+	}
+	return l
 }
 
 func (a *machine) setSettings(w http.ResponseWriter, r *http.Request) {
