@@ -279,6 +279,7 @@ Cloudflare can read connector traffic. It cannot read the mesh.
 
 - The quick tunnel is free and needs no account or domain.
 - Its URL can change after an outage.
+- Cloudflare can take minutes to publish a new URL. The server waits for it.
 - It carries about 95 workers at most.
 
 **The pointer.** `pointer.mainplane.ai` maps the network name to the server's
