@@ -12,6 +12,8 @@ export type AgentCreate = { name?: string; config?: AgentConfig; apps?: string[]
 export type Create = { from?: string; n?: number; model?: string; account?: string; context_limit?: number; workers?: Worker[]; tools?: string; input?: string[]; params?: Record<string, unknown>; preset?: string; name?: string }
 export type AccountInfo = { id: string; name?: string; label?: string; sign_in_ends?: string }
 export type ProviderInfo = { name: string; shape: string; url: string; context_limit?: number; accounts: AccountInfo[] | null }
+export type UsageWindow = { name: string; percent?: number; resets?: string }
+export type PlanUsage = { plan?: string; at?: string; windows: UsageWindow[] | null }
 
 // The paths of the HTTP API; fill one with path.
 export const paths = {
@@ -47,6 +49,7 @@ export const paths = {
   Provider: "/providers/{name}",
   ProviderOrder: "/providers/{name}/order",
   ProviderModels: "/providers/{name}/models",
+  ProviderUsage: "/providers/{name}/usage",
   ProviderLogin: "/providers/{name}/login",
   ProviderLoginCode: "/providers/{name}/login/code",
   Skills: "/skills",

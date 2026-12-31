@@ -126,6 +126,24 @@ type AccountInfo struct {
 	SignInEnds time.Time `json:"sign_in_ends,omitzero"`
 }
 
+// PlanUsage is what an account has used of its plan, as GET
+// /providers/{name}/usage shows it: each window the vendor gave, as of At.
+// Plan and At are empty where not known.
+type PlanUsage struct {
+	Plan    string        `json:"plan,omitempty"`
+	At      time.Time     `json:"at,omitzero"`
+	Windows []UsageWindow `json:"windows"`
+}
+
+// UsageWindow is one limit of a plan: 5h, week, fable_week or month. Percent
+// is rounded down, so 100 is a limit reached, and nil where not known, which
+// is not 0. Resets is empty where not known.
+type UsageWindow struct {
+	Name    string    `json:"name"`
+	Percent *int      `json:"percent,omitempty"`
+	Resets  time.Time `json:"resets,omitzero"`
+}
+
 // Listed is a worker as GET /workers shows it: its hello, and why its last
 // connection was refused, when it was.
 type Listed struct {
