@@ -43,7 +43,7 @@ main > .tabs { margin: 0 16px }
 .settings .leaf > div { box-sizing: border-box; max-width: 620px; margin: 0 auto; padding: 12px 20px 32px }
 .settings .over { box-shadow: 0 0 40px rgb(16 26 29 / .16) }
 .settings :is(.arrows > button, a.form-row, button.form-row):focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px }
-.settings .form-row:is(:focus-visible, :has(> .input:focus)) { border-radius: var(--radius); corner-shape: inherit }
+.settings .form-row:where(:focus-visible, :has(> .input:focus)) { border-radius: var(--radius); corner-shape: inherit }
 /* its card, groups and rows */
 .settings :is(.card, .form) { background: var(--cell); border-radius: var(--radius); corner-shape: squircle; margin: 0 0 var(--gap) }
 .settings .form { overflow: hidden }
