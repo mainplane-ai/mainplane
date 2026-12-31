@@ -208,7 +208,7 @@ const ownServer = (done: Done): Page => ({ title: "Model Server", kept: true, bo
   if (server.providers!.some(p => p.name === f.name) || server.offers!.some(o => f.name in o.keyed)) throw new Error(`The name "${f.name}" is taken.`)
   await api(path(paths.Provider, f.name), { method: "PUT", json: { shape: "openai-chat", url: f.url, key: f.key, context_limit: Number(f.limit) || 0 } })
   await done()
-}, ...section("", field("Name", { name: "name", placeholder: "ollama", required: true, pattern: "[a-z0-9][a-z0-9_.-]*", autofocus: true }), field("Address", { name: "url", type: "url", placeholder: "http://gpu-box:11434/v1", required: true }),
+}, ...section("", field("Name", { name: "name", placeholder: "ollama", required: true, pattern: "[a-z0-9][a-z0-9_.\\-]*", autofocus: true }), field("Address", { name: "url", type: "url", placeholder: "http://gpu-box:11434/v1", required: true }),
   field("API Key", { name: "key", type: "password", placeholder: "Optional", autocomplete: "new-password" }), field("Context Limit", { name: "limit", type: "number", placeholder: "30000", min: "1000" })),
 note("A server that speaks the OpenAI chat API, at an address the Mainplane server can reach. Its models show under Custom."))] })
 
@@ -227,7 +227,7 @@ function signin(o: Offer, done: Done, a?: AccountInfo): Page {
     let st: Login = await (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url, account: a?.id ?? (more ? "new" : undefined) } })).json(), shown: string | undefined
     while (st.state === "pending") {
       if (!box.isConnected) return
-      if (st.url !== shown) st.url ? box.replaceChildren(...steps(st, why)) : say("Downloading the sign-in program…", h("div", { className: "progress", role: "progressbar", ariaLabel: "Download" }, h("i")))
+      if (st.url !== shown) st.url ? box.replaceChildren(...steps(st, why)) : say("Downloading…", h("div", { className: "progress", role: "progressbar", ariaLabel: "Download" }, h("i")))
       shown = st.url
       await new Promise(t => setTimeout(t, 1500))
       st = await get<Login>(path(paths.ProviderLogin, id)).catch(() => st)

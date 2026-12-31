@@ -187,6 +187,7 @@ main > .tabs { margin: 0 16px }
 .onboard { min-height: 100%; box-sizing: border-box; width: 100%; max-width: 496px; margin: 0 auto; padding: 16px 24px calc(32px + env(safe-area-inset-bottom)); display: flex; flex-direction: column }
 .onboard > .ob-step { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 0 }
 .onboard > .ob-step > :is(h1, p) { text-align: center }
+.onboard .settings { --cell: light-dark(#FFFFFF, #171E20); padding-top: 12px } /* the pages it shares with Settings, on its own ground */
 .onboard .ob-step > h1 { margin: 0 0 8px; font: var(--text-title-1); letter-spacing: var(--tracking-title-1) }
 .onboard .ob-step > p { margin: 0 0 24px; font: var(--text-body-large); color: var(--color-text-2) }
 .onboard > .welcome > .mark { display: flex; justify-content: center; height: 56px; color: var(--color-text) }
