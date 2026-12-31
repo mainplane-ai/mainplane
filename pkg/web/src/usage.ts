@@ -7,9 +7,9 @@ import { changed } from "./server"
 
 // vendors are the offers that are a plan, with the page where its vendor shows the usage.
 const vendors: Record<string, string> = {
-  claude: "https://claude.ai/settings/usage",
+  "claude-code": "https://claude.ai/settings/usage",
   chatgpt: "https://chatgpt.com/settings/usage",
-  grok: "https://grok.com/dashboard/usage",
+  "xai-oauth": "https://grok.com/dashboard/usage",
   "opencode-go": "https://opencode.ai/console",
 }
 const names: Record<string, [string, string]> = { "5h": ["5hr", "5 Hours"], week: ["Week", "Week"], fable_week: ["Fable", "Fable Week"], month: ["Month", "Month"] }
