@@ -64,6 +64,10 @@ func cli(verb string, args []string) {
 	if !ok || len(args) < a[0] || a[1] >= 0 && len(args) > a[1] {
 		usage()
 	}
+	// --help is no id or name; other text with a leading dash can name a session or agent
+	if len(args) > 0 && help(args[0]) || (verb == "name" || verb == "agent name") && len(args) == 2 && help(args[1]) {
+		usage()
+	}
 	c, err := login()
 	if errors.Is(err, fs.ErrNotExist) {
 		die(fmt.Errorf("not logged in: mainplane login <api key>"))
@@ -153,6 +157,8 @@ func cli(verb string, args []string) {
 		c.agent(verb, args)
 	}
 }
+
+func help(arg string) bool { return arg == "--help" || arg == "-h" }
 
 // agent is the verbs on agents, apps and secrets. Each route is the
 // connector's to name; a body from stdin is read here, so one that is not

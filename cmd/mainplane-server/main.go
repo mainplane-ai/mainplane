@@ -51,9 +51,12 @@ func main() {
 		verb = args[0]
 	}
 	switch {
+	// a flag, such as --help, is no version and no name
+	case len(args) > 1 && strings.HasPrefix(args[len(args)-1], "-") && (verb == "update" || verb == "rename" || verb == auth.Key && args[1] == "new"):
+		usage()
 	case verb == "version" && len(args) == 1:
 		fmt.Println(version.V)
-	case verb == "update" && (len(args) == 1 || len(args) == 2 && !strings.HasPrefix(args[1], "-")):
+	case verb == "update" && len(args) <= 2:
 		elevate.Root(args...)
 		fatal(server.Update(strings.Join(args[1:], "")))
 	case verb == "uninstall" && len(args) == 1:
