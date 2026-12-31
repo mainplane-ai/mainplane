@@ -39,8 +39,7 @@ export function expires(ends: string) {
   const end = new Date(ends), days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)
   return { text: +end <= Date.now() ? "Expired" : days < 1 ? "Expires today" : days === 1 ? "Expires in 1 day" : `Expires in ${days} days`, soon: days <= 3 }
 }
-const soon = (a: AccountInfo) => !!a.sign_in_ends && expires(a.sign_in_ends).soon
-export const ending = (ps: ProviderInfo[]) => ps.some(p => p.accounts!.some(soon))
+export const soon = (a: AccountInfo) => !!a.sign_in_ends && expires(a.sign_in_ends).soon
 export const called = (a: AccountInfo) => a.name || a.label || "Account"
 export const dot = () => h("span", { className: "badge dot danger" })
 
