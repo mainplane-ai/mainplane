@@ -18,6 +18,8 @@ const lines = (args: string): [string, string, string][] => [
 // screenshot does not give it away. A click that ends a text selection leaves it as it is. ready is first.
 function veil<T extends HTMLElement>(el: T, ready?: () => Promise<unknown>): T {
   el.classList.add("veil", "veiled")
+  el.tabIndex = 0
+  el.onkeydown = e => { if (e.key === "Enter" && e.target === el) el.click() }
   el.onclick = attempt(async () => {
     if (!getSelection()?.isCollapsed) return
     await ready?.()
@@ -78,7 +80,7 @@ export function loginLink() {
   const make = () => (made ??= deviceKey().then(k => { void read("keys"); return draw(k) }).catch(e => { made = null; throw e }))
   void draw("0".repeat(26))
   return {
-    qr: veil(h("div", { className: "qr" }, code, h("button", { className: "veil-label", type: "button" }, "Show QR Code")), make),
+    qr: veil(h("div", { className: "qr" }, code, h("span", { className: "veil-label" }, "Show QR Code")), make),
     text: veil(h("pre", null, h("code", null, at, secret)), make),
     copy: copier("Copy Link", make),
   }
@@ -98,7 +100,7 @@ export function worker(name: string): Page | null {
   if (!w) return null
   const agents = server.agents?.filter(a => a.config.workers?.some(x => x.name === name)).length
   const drives = server.drives?.filter(d => d.server === name).map(d => d.name)
-  const fixed = w.drive_server || name === "admin" // the server refuses another name for these
+  const fixed = !drives || drives.length > 0 || name === "admin" // the server refuses another name for these
   const field = h("input", { className: "input", defaultValue: name, autocomplete: "off", spellcheck: false, ariaLabel: "Name" })
   field.onkeydown = e => {
     if (e.key === "Escape") field.value = name

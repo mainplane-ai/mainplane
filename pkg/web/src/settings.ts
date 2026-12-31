@@ -39,7 +39,7 @@ async function follow(win: HTMLElement) {
   void read("settings", "agents", "drives").catch(() => {})
   do {
     await new Promise(t => setTimeout(t, 2000))
-    if (document.visibilityState === "visible") await read("root", "workers", "keys", ...(server.join ? [] : ["join" as const]), ...(updating() || !server.settings ? ["settings" as const] : [])).catch(() => {})
+    if (document.visibilityState === "visible") await read("root", "workers", "keys", ...(server.join?.join ? [] : ["join" as const]), ...(updating() || !server.settings ? ["settings" as const] : [])).catch(() => {})
   } while (win.isConnected)
   following = false
 }

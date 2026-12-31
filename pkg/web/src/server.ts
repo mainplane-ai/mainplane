@@ -24,12 +24,15 @@ const changed = () => dispatchEvent(new Event("server"))
 // read asks for parts of it, and tells the page of each as it comes (the event "server"). Only the answer to the last ask of a
 // part counts: one from before a change may come after it. lost is a server that has not answered for 3 seconds: it restarts.
 const asked: Partial<Record<keyof Server, number>> = {}
+let late = 0 // the timer of that
 export async function read(...parts: (keyof Server)[]) {
-  const late = setTimeout(() => { server.lost = true; changed() }, 3000)
+  late ||= window.setTimeout(() => { server.lost = true; changed() }, 3000)
   await Promise.all(parts.map(async p => {
     const n = asked[p] = (asked[p] ?? 0) + 1
     try {
       const answer = await get(at[p])
+      clearTimeout(late)
+      late = 0
       server.lost = false
       if (n < asked[p]) return
       Object.assign(server, { [p]: answer })
@@ -37,7 +40,7 @@ export async function read(...parts: (keyof Server)[]) {
     } catch (e) {
       server.wrong[p] = (e as Error).message
       throw e
-    } finally { clearTimeout(late); changed() }
+    } finally { changed() }
   }))
 }
 addEventListener("providers", e => { server.providers = (e as CustomEvent<Read>).detail.infos; changed() })

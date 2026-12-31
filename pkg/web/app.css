@@ -28,14 +28,14 @@ main > .tabs { margin: 0 16px }
 @keyframes mp-window { from { opacity: calc(1 - var(--motion)); scale: calc(1 - .03 * var(--motion)) } }
 .settings .nav { grid-row: 1 / 3; padding: 10px; background: var(--shade); border-right: 1px solid var(--hair); overflow: auto }
 .settings .window > .bar { grid-area: 1 / 2; position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 8px }
-.settings .window > .bar::after { content: ""; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--page), transparent); opacity: 0; transition: opacity .15s; pointer-events: none }
+.settings .window > .bar::after { content: ""; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--page), transparent); opacity: 0; transition: opacity calc(.15s * var(--motion)); pointer-events: none }
 .settings .window > .bar.scrolled::after { opacity: 1 }
 .settings .arrows { position: relative; display: flex; height: 36px; border-radius: 18px; corner-shape: round; background: light-dark(#F5F6F4, #252E31); box-shadow: inset 0 0 0 .5px var(--hair) }
 .settings .arrows::after { content: ""; position: absolute; left: 50%; top: 10px; bottom: 10px; width: 1px; background: var(--hair) }
 .settings .arrows > button { all: unset; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 18px; corner-shape: round; --icon-size: 19px }
 .settings .arrows > button:disabled { color: var(--color-text-3); opacity: .55 }
 .settings .titles { position: relative; flex: 1; height: 100%; min-width: 0 }
-.settings .titles > h2 { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; font: 600 15px/20px var(--font-text); white-space: nowrap; transition: opacity .18s }
+.settings .titles > h2 { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; font: 600 15px/20px var(--font-text); white-space: nowrap; transition: opacity calc(.18s * var(--motion)) }
 .settings .titles > .shy { opacity: 0 }
 .settings .close { --h: 30px; border-radius: 50%; corner-shape: round }
 .settings .layers { grid-area: 2 / 2; position: relative; overflow: hidden }
@@ -90,7 +90,7 @@ main > .tabs { margin: 0 16px }
 .settings .release > .btn { --h: 28px }
 .settings .release.failed small { color: var(--color-danger-ink) }
 .settings .progress { margin: 8px 0 4px }
-.settings .progress > i { width: 40%; animation: mp-progress 1.4s ease-in-out infinite }
+.settings .progress > i { width: 40%; animation: mp-progress calc(3s - 1.6s * var(--motion)) ease-in-out infinite }
 @keyframes mp-progress { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
 .settings .notes > .rt { min-width: 0; padding: 6px 0; font: 400 var(--fs)/19px var(--font-text) }
 /* a worker's install line, a device's code */
@@ -248,7 +248,7 @@ main > .tabs { margin: 0 16px }
 .veil.veiled svg { filter: blur(14px); opacity: .5 }
 .veil.veiled .secret { filter: blur(5px) }
 .veil > .veil-label { all: unset; position: absolute; inset: 0; display: grid; place-items: center; font: 600 15px/20px var(--font-text); color: #000 }
-.veil > .veil-label:focus-visible { outline: 3px solid var(--color-focus); border-radius: inherit }
+.veil:focus-visible { outline: 3px solid var(--color-focus) }
 .veil:not(.veiled) > .veil-label { display: none }
 .install { display: grid; gap: 8px }
 .install > pre { margin: 0; padding: 12px 14px; border-radius: var(--radius-6); background: var(--color-fill); font: var(--text-mono); white-space: pre-wrap; word-break: break-all }
