@@ -91,6 +91,8 @@ const claudeCreds = ".credentials.json"
 // request; the harness owns the context limit), no token budget reminder, no
 // other model and no retry after a refusal (the harness owns what follows
 // one). A description past claude's default cut would change our tools.
+// --strict-mcp-config keeps the account's claude.ai connectors out, but claude
+// still asks for their list unless they are off here too.
 //
 // Without compaction claude refuses, with no request, a prompt within 23k
 // tokens of the window it believes the model has, and for a model newer than
@@ -103,6 +105,7 @@ var claudeEnv = []string{
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	"DISABLE_TELEMETRY=1",
 	"DO_NOT_TRACK=1",
+	"ENABLE_CLAUDEAI_MCP_SERVERS=false",
 	"CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
 	"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 	"DISABLE_AUTO_COMPACT=1",
