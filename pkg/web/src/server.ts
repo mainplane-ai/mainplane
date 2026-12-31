@@ -21,8 +21,8 @@ const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths
 export const server: Partial<Server> & { providers: ProviderInfo[]; lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { providers: [], lost: false, wrong: {} }
 const changed = () => dispatchEvent(new Event("server"))
 
-// read asks for parts of it, and tells the page of each as it comes (the event "server"). Only the answer to the last ask of a
-// part counts: one from before a change may come after it. lost is a server that has not answered for 3 seconds: it restarts.
+// read asks for parts of it, and tells the page of each as it comes (the event "server"). Once a part is known, only the
+// answer to its last ask counts: one from before a change may come after it. lost is a server that has not answered for 3 seconds: it restarts.
 const asked: Partial<Record<keyof Server, number>> = {}
 let late = 0 // the timer of that
 export async function read(...parts: (keyof Server)[]) {
@@ -34,7 +34,7 @@ export async function read(...parts: (keyof Server)[]) {
       clearTimeout(late)
       late = 0
       server.lost = false
-      if (n < asked[p]) return
+      if (n < asked[p]! && server[p]) return
       Object.assign(server, { [p]: answer })
       delete server.wrong[p]
     } catch (e) {
