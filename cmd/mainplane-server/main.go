@@ -53,7 +53,7 @@ func main() {
 	switch {
 	case verb == "version" && len(args) == 1:
 		fmt.Println(version.V)
-	case verb == "update" && len(args) <= 2:
+	case verb == "update" && (len(args) == 1 || len(args) == 2 && !strings.HasPrefix(args[1], "-")):
 		elevate.Root(args...)
 		fatal(server.Update(strings.Join(args[1:], "")))
 	case verb == "uninstall" && len(args) == 1:
