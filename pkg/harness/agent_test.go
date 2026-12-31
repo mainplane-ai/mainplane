@@ -1599,3 +1599,27 @@ func TestAccount(t *testing.T) {
 		t.Fatalf("ran %s", ran)
 	}
 }
+
+// TestUsage asks for the account named, for the first with none, and for one
+// whose vendor gives no usage.
+func TestUsage(t *testing.T) {
+	account := func(id string) Account {
+		return Account{ID: id, Provider: provider.Provider{Usage: func(context.Context) (api.PlanUsage, error) {
+			return api.PlanUsage{Plan: id, Windows: []api.UsageWindow{{Name: "week"}}}, nil
+		}}}
+	}
+	h := &Harness{Providers: map[string][]Account{"p": {account("00000001"), account("00000002")}, "key": {{ID: "00000003"}}}}
+	for path, want := range map[string]string{
+		"p/usage?account=00000002": `{"plan":"00000002","windows":[{"name":"week"}]}`,
+		"p/usage":                  `{"plan":"00000001","windows":[{"name":"week"}]}`,
+		"key/usage":                `{"windows":[]}`,
+		"p/usage?account=00000009": "the account 00000009",
+		"none/usage":               `unknown provider "none"`,
+	} {
+		w := httptest.NewRecorder()
+		Handler(t.Context(), h).ServeHTTP(w, httptest.NewRequest("GET", "/providers/"+path, nil))
+		if got := w.Body.String(); !strings.HasPrefix(got, want) || (w.Code == 200) != strings.HasPrefix(want, "{") {
+			t.Errorf("%s: %d %s", path, w.Code, got)
+		}
+	}
+}

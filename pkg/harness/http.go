@@ -88,6 +88,9 @@ const MaxPost = 8 << 20
 //	                                  sessions keep naming the old one
 //	GET  /providers                   -> [{"name","shape","url"}]: what this harness
 //	                                     serves as name/model; no secrets
+//	GET  /providers/{name}/usage      ?account=<id>, the first without. what the
+//	                                     account has used of its plan; no windows
+//	                                     where the vendor gives none
 //
 // ctx outlives every request: it is what steps run under.
 func Handler(ctx context.Context, h *Harness) http.Handler {
@@ -130,6 +133,7 @@ func Handler(ctx context.Context, h *Harness) http.Handler {
 		}
 		reply(w, ids)
 	})
+	mux.HandleFunc("GET "+api.ProviderUsagePath, h.serveUsage)
 	mux.HandleFunc("GET "+api.SessionsPath, func(w http.ResponseWriter, r *http.Request) {
 		infos, err := h.List()
 		if err != nil {
@@ -428,6 +432,20 @@ func (h *Harness) Models(ctx context.Context, name string) ([]string, error) {
 		ids = append(ids, m.ID)
 	}
 	return ids, nil
+}
+
+// serveUsage replies with what an account has used of its plan.
+func (h *Harness) serveUsage(w http.ResponseWriter, r *http.Request) {
+	p, _, err := h.provider(statefile.Conf{Model: r.PathValue("name") + "/usage", Account: r.URL.Query().Get("account")})
+	u := api.PlanUsage{Windows: []api.UsageWindow{}}
+	if err == nil && p.Usage != nil {
+		u, err = p.Usage(r.Context())
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, u)
 }
 
 func reply(w http.ResponseWriter, v any) {

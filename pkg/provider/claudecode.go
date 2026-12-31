@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	neturl "net/url"
@@ -28,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mainplane-ai/mainplane/pkg/api"
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 )
 
@@ -38,8 +40,8 @@ import (
 // stream-json frames, the tools as an MCP server that runs nothing, and a
 // PreToolUse hook stops claude at the first tool call, so the call comes back
 // to the harness unrun. The harness never uses the login: claude keeps it in
-// the provider's dir, its CLAUDE_CONFIG_DIR, and claudeEnds reads there only
-// when it ends, and Email whose it is.
+// the provider's dir, its CLAUDE_CONFIG_DIR, and the harness reads there only
+// when it ends (claudeEnds), whose it is and its plan (claudeAccount).
 //
 // The request hash covers what the harness hands claude (model, effort,
 // system prompt, tools, frames), not the wire bytes: claude adds its own
@@ -80,6 +82,9 @@ const (
 	claudeServer = "mainplane__"
 	claudePrefix = claudeMCP + claudeServer
 )
+
+// claudeCreds is the file claude keeps the login in.
+const claudeCreds = ".credentials.json"
 
 // claudeEnv keeps the step to one request with nothing of the machine's in
 // it: no update, telemetry or memory, no CLAUDE.md, no compaction (an extra
@@ -127,20 +132,45 @@ func ClaudeCode(dir, programs string) Provider {
 	return Provider{
 		Envelope: claudeCode{},
 		Ends:     func() time.Time { return claudeEnds(dir) },
-		Email: func() string {
-			var c struct {
-				Account struct {
-					Email string `json:"emailAddress"`
-				} `json:"oauthAccount"`
-			}
-			b, _ := os.ReadFile(filepath.Join(dir, ".claude.json")) // none before the sign-in
-			_ = json.Unmarshal(b, &c)
-			return c.Account.Email
-		},
+		Email:    func() string { email, _ := claudeAccount(dir); return email },
+		Usage:    func(context.Context) (api.PlanUsage, error) { return claudeUsage(dir) },
 		Run: func(ctx context.Context, body []byte, cache *Cache, emit func(statefile.Record), live Live) (statefile.Header, error) {
+			sent := time.Now().UTC()
+			live.Limits = func(info json.RawMessage) {
+				if err := keepLimits(dir, sent, info); err != nil {
+					log.Printf("claude-code: usage: %v", err) // the step is good without it
+				}
+			}
 			return runClaude(ctx, dir, programs, body, cache, emit, live)
 		},
 	}
+}
+
+// claudeAccount is the email and the plan of the login in dir, as claude
+// itself names the plan, each empty for not known.
+func claudeAccount(dir string) (email, plan string) {
+	var c struct {
+		Account struct {
+			Email string `json:"emailAddress"`
+			Plan  string `json:"planDisplayName"`
+		} `json:"oauthAccount"`
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, ".claude.json")) // none before the sign-in
+	_ = json.Unmarshal(b, &c)
+	if c.Account.Plan != "" {
+		return c.Account.Email, c.Account.Plan
+	}
+	var l struct {
+		Login struct {
+			Plan string `json:"subscriptionType"` // max, pro, team or enterprise
+		} `json:"claudeAiOauth"`
+	}
+	b, _ = os.ReadFile(filepath.Join(dir, claudeCreds))
+	_ = json.Unmarshal(b, &l)
+	if p := l.Login.Plan; p != "" {
+		plan = strings.ToUpper(p[:1]) + p[1:]
+	}
+	return c.Account.Email, plan
 }
 
 type claudeCode struct{}
@@ -517,6 +547,7 @@ type ccEvent struct {
 	Usage   json.RawMessage `json:"usage"`
 	Message json.RawMessage `json:"message"`
 	Event   anthEvent       `json:"event"`
+	Limits  json.RawMessage `json:"rate_limit_info"`
 }
 
 // Stream reads claude's stream-json: an assistant event per finished block,
@@ -590,6 +621,10 @@ func claudeStream(resp io.Reader, cache *Cache, emit func(statefile.Record), liv
 		case "stream_event":
 			if err := reply.event(e.Event, live); err != nil {
 				return statefile.Header{}, ccTurn{}, err
+			}
+		case "rate_limit_event": // before the result, also of a step that a limit fails
+			if live.Limits != nil {
+				live.Limits(e.Limits)
 			}
 		case "assistant":
 			if err := reply.assistant(e, &end, cache, emit); err != nil {
@@ -925,7 +960,7 @@ func claudeLogin(ctx context.Context, dir, programs string, show func(Prompt), p
 			}
 		case err := <-done:
 			if err == nil {
-				return nil
+				return dropLimits(dir) // of the account that was signed in before
 			}
 			err = fmt.Errorf("claude auth login: %w: %s", err, out.b.Bytes())
 			if strings.Contains(out.String(), "status code 400") { // a code that is wrong, used or too old
@@ -945,7 +980,7 @@ func claudeLogin(ctx context.Context, dir, programs string, show func(Prompt), p
 // zero with no such file: a harness run by hand in a Mac's desktop session has
 // claude keep the login in the Keychain. An installed one, a daemon, has the file.
 func claudeEnds(dir string) time.Time {
-	path := filepath.Join(dir, ".credentials.json")
+	path := filepath.Join(dir, claudeCreds)
 	var file struct {
 		Login *struct {
 			Access  string `json:"accessToken"`

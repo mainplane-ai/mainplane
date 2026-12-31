@@ -46,6 +46,7 @@ const (
 	ProviderPath          = "/providers/{name}"
 	ProviderOrderPath     = "/providers/{name}/order"
 	ProviderModelsPath    = "/providers/{name}/models"
+	ProviderUsagePath     = "/providers/{name}/usage"
 	ProviderLoginPath     = "/providers/{name}/login"
 	ProviderLoginCodePath = "/providers/{name}/login/code"
 

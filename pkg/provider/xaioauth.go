@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mainplane-ai/mainplane/pkg/api"
 )
 
 // X Subscription (Grok) usage through xAI's device sign-in with the Grok
@@ -50,6 +52,7 @@ func XAIOAuth(url, dir string) Provider {
 		Envelope: respCache[xaiURL],
 		Headers:  bearer,
 		Token:    func(ctx context.Context, stale string) (string, error) { return xaiToken(ctx, dir, stale) },
+		Usage:    fetched(func(ctx context.Context) ([]api.UsageWindow, error) { return grokUsage(ctx, dir) }),
 	}
 }
 

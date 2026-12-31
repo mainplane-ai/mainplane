@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainplane-ai/mainplane/pkg/api"
 	"github.com/mainplane-ai/mainplane/pkg/statefile"
 	"github.com/mainplane-ai/mainplane/pkg/version"
 )
@@ -30,9 +31,9 @@ import (
 // from the provider's config. The url is the base url the vendor's official
 // SDK takes; the shape appends the API path. An empty url is the vendor's own.
 var Shapes = map[string]func(c Config) Provider{
-	"anthropic":   func(c Config) Provider { return Anthropic(c.URL, c.Key) },
-	"openai":      func(c Config) Provider { return OpenAI(c.URL, c.Key) },
-	"openai-chat": func(c Config) Provider { return OpenAIChat(c.URL, c.Key) },
+	"anthropic":   func(c Config) Provider { return goPlan(c, Anthropic(c.URL, c.Key)) },
+	"openai":      func(c Config) Provider { return goPlan(c, OpenAI(c.URL, c.Key)) },
+	"openai-chat": func(c Config) Provider { return goPlan(c, OpenAIChat(c.URL, c.Key)) },
 	"google":      func(c Config) Provider { return Gemini(c.URL, c.Key) },
 	"bedrock":     func(c Config) Provider { return Bedrock(c.URL, c.Region, c.Key) },
 	"chatgpt":     func(c Config) Provider { return ChatGPT(c.URL, c.Dir) },
@@ -189,10 +190,11 @@ type Envelope interface {
 }
 
 // Live is what a stream parser calls as the reply streams, each nil for none:
-// see Request.Delta and Request.Created.
+// see Request.Delta and Request.Created. Limits gets claude's rate_limit_info.
 type Live struct {
 	Delta   func(text string)
 	Created func()
+	Limits  func(info json.RawMessage)
 }
 
 // images are the types every envelope takes as an image block.
@@ -219,6 +221,8 @@ type Provider struct {
 	Ends func() time.Time
 	// Email, if set, is the login's, empty for not known.
 	Email func() string
+	// Usage, if set, is what the account has used of its plan.
+	Usage func(ctx context.Context) (api.PlanUsage, error)
 	// ContextLimit is a session's on a model the catalog does not have; 0 is
 	// unset.
 	ContextLimit int
@@ -329,7 +333,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 	}
 	if p.Run != nil {
 		sent := time.Now().UTC().Truncate(time.Millisecond)
-		h, err := p.Run(ctx, body, &cache, emit, Live{req.Delta, req.Created})
+		h, err := p.Run(ctx, body, &cache, emit, Live{Delta: req.Delta, Created: req.Created})
 		if err != nil {
 			return statefile.Header{}, err
 		}
@@ -354,7 +358,7 @@ func (p Provider) Step(ctx context.Context, conn *Conn, req Request, emit func(s
 			key, err = p.Token(ctx, stale)
 		}
 		if err == nil {
-			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit, Live{req.Delta, req.Created})
+			h, emitted, err = p.once(ctx, conn, url, req.Key, key, body, &c, emit, Live{Delta: req.Delta, Created: req.Created})
 		}
 		if err == nil {
 			return p.done(h, req.Model, body, c, sent)
