@@ -87,7 +87,7 @@ main > .tabs { margin: 0 16px }
 /* the update */
 .settings .release { min-height: 60px }
 .settings .release > .lead, .settings .release .tile { width: 36px; height: 36px }
-.settings .release > .btn { --h: 28px }
+.settings :is(.release, .notice) > .btn { --h: 28px }
 .settings .release.failed small { color: var(--color-danger-ink) }
 .settings .progress { margin: 8px 0 4px }
 .settings .progress > i { width: 40%; animation: mp-progress calc(3s - 1.6s * var(--motion)) ease-in-out infinite }
@@ -97,6 +97,28 @@ main > .tabs { margin: 0 16px }
 .settings .segmented { width: 100%; margin-bottom: 12px }
 .settings .form-row > pre { flex: 1; margin: 6px 0; font: var(--text-mono); white-space: pre-wrap; word-break: break-all }
 .settings .form-row > .qr { box-sizing: border-box; margin: 14px auto }
+/* the providers: the catalog's search, a sign-in, the order of accounts */
+.settings .search { --h: 34px; gap: 8px; padding: 0 12px; margin-bottom: var(--gap) }
+.settings .search > input { font: inherit }
+.settings .form-row.link { color: var(--color-accent-ink) }
+.settings .form-row.link > mp-icon { --icon-size: 14px; color: var(--color-text-3) }
+.settings .form-row > .input:only-child { text-align: left }
+.settings [type=number] { appearance: textfield; -moz-appearance: textfield }
+.settings [type=number]::-webkit-inner-spin-button { -webkit-appearance: none }
+.settings .form-row > .progress { width: 96px }
+.settings .note.wrong { color: var(--color-danger-ink) }
+.settings .motion { flex: 1 }
+.settings .motion svg { display: block; width: 100%; height: auto; max-height: 220px }
+.settings .steps { display: grid; gap: 8px; margin: 0 var(--pad) var(--gap); padding-left: 20px }
+.settings .steps b { font-weight: 600 }
+.settings .steps + .actions > .btn { margin-inline: auto }
+.settings .sort { overflow: visible }
+.settings .sort > .form-row { background: var(--cell); border-radius: var(--radius); corner-shape: inherit }
+.settings .sort:has(.moving) > :not(.moving), .settings .sort > .settle { transition: translate calc(.22s * var(--motion)) cubic-bezier(.3, 1, .4, 1) }
+.settings .sort > .moving { z-index: 2; box-shadow: var(--shadow-3) }
+.settings .sort > .moving::before { opacity: 0 }
+.settings .grip { all: unset; width: 28px; height: 32px; margin-right: -4px; touch-action: none; -webkit-touch-callout: none; background: repeating-linear-gradient(var(--color-text-3) 0 1.5px, transparent 1.5px 4px) 50% 50% / 16px 9.5px no-repeat }
+.settings .grip:focus-visible { outline: 3px solid var(--color-focus); border-radius: 8px }
 /* the sections beside the page */
 @media (min-width: 701px) {
   .settings .nav > .large, .settings .nav .chev { display: none }
@@ -137,12 +159,15 @@ main > .tabs { margin: 0 16px }
   .settings .section-l { margin-top: 0; margin-bottom: 6px; color: var(--color-text-2) }
   .settings .note { margin-top: calc(8px - var(--gap)); font-size: 13px }
   .settings .actions { margin-top: 0 }
+  .settings .search { --h: 44px }
+  .settings .steps { font-size: 16px }
+  .settings .grip { width: 44px; height: 44px; margin-right: -12px }
   .settings .actions > .btn { flex: 1; justify-content: center; --h: 50px; --fs: 17px }
   .settings .actions > .btn.plain { flex: none }
   .settings .release { min-height: 76px; padding-block: 14px }
   .settings .release:has(> .lead) { padding-left: var(--pad) }
   .settings .release > .lead, .settings .release .tile { width: 44px; height: 44px }
-  .settings .release > .btn { --h: 36px; --fs: 15px }
+  .settings :is(.release, .notice) > .btn { --h: 36px; --fs: 15px }
   .settings .notes > .rt { font-size: 15px; line-height: 21px }
   .settings .switch { --sw-w: 64px; --sw-h: 28px; --sw-kw: 38px }
 }
@@ -151,77 +176,13 @@ main > .tabs { margin: 0 16px }
   .settings :is(.notice, .release) { flex-wrap: wrap; padding-block: 14px }
   .settings :is(.notice, .release) > .btn { flex-basis: 100% }
 }
-/* Settings > Providers: a provider opens to its accounts; each is one line in a row of one height. The gutter has the plus, or a red dot, so all names start at one edge. */
-.accounts .form { position: relative }
-.accounts .form.add { margin-top: 10px }
-.accounts .form-row { box-sizing: border-box; min-height: 0; height: 40px; padding: 0 10px 0 14px; gap: 8px; white-space: nowrap }
-.accounts .form .form-row::before { left: 14px }
-.accounts .form .form-row.in::before { left: 42px }
-.accounts .form-row > b { font-weight: 500 }
-.accounts .prov > .value { flex: 1; text-align: right; font: var(--text-subheadline) }
-.accounts .prov > .chev { transition: rotate var(--duration-fast) var(--ease-standard) }
-.accounts .prov[aria-expanded=true] > .chev { rotate: 90deg }
-.accounts .badge.dot { width: 7px; height: 7px }
-.accounts .prov > .badge.dot { position: absolute; left: 3.5px; top: calc(50% - 3.5px); margin: 0 }
-.accounts .gut { flex: none; width: 20px; display: grid; place-items: center; color: var(--color-text-3); --icon-size: 15px }
-.accounts .gut > .badge.dot { justify-self: end; margin-right: -2px }
-/* An account's email or key end shows whole or not at all: with no room it wraps out of the line. */
-.accounts .who { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; height: 24px; overflow: hidden; font: 400 13px/24px var(--font-text) }
-.accounts .who > small { margin-left: 8px; line-height: inherit; color: var(--color-text-2) }
-.accounts .name { all: unset; max-width: 100%; overflow: hidden; text-overflow: ellipsis; border-radius: 6px }
-@media (hover: hover) { .accounts .name:enabled:hover { background: var(--color-fill); box-shadow: -5px 0 var(--color-fill), 5px 0 var(--color-fill) } }
-.accounts :is(.name, .grip):focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px }
-.accounts .form .form-row > .input { width: 0; height: 32px; text-align: left; font-size: 13px }
-.accounts [type=search]::-webkit-search-cancel-button { display: none }
-.accounts .end { flex: none; font: var(--text-subheadline); color: var(--color-text-2) }
-.accounts .end.soon { color: var(--color-danger-ink) }
-.accounts .btn { flex: none; --min: 0px; --px: 10px }
-.accounts .btn[hidden] { display: none }
-.accounts .btn.quiet { --fg: var(--color-text-2) }
-.accounts .btn.out { --px: 0px; --fg: var(--color-danger); --bg-h: var(--color-danger-soft); margin-right: -4px }
-/* The grip and the lifted row (iOS); the faint row and the line where it lands (macOS) */
-.accounts .grip { all: unset; flex: none; padding: 16px 14px 16px 8px; margin-right: -10px; touch-action: none; -webkit-touch-callout: none; color: var(--color-text-3) }
-.accounts .grip::before { content: ""; display: block; width: 21.5px; height: 11px; background: repeating-linear-gradient(currentColor 0 1.33px, transparent 1.33px 4.83px) }
-.accounts .moving { z-index: 2; background: var(--color-floating); box-shadow: var(--shadow-3) }
-.accounts .form-row.in:has(~ .moving), .accounts .moving ~ .in, .accounts .settle { transition: translate .22s cubic-bezier(.3, 1, .4, 1) }
-.accounts .from { background: var(--color-fill-pressed) }
-.accounts .drop { position: absolute; z-index: 2; left: 38px; right: 8px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--color-accent); pointer-events: none }
-.accounts .drop::before { content: ""; position: absolute; left: -6px; top: -2px; width: 3px; height: 3px; border: 1.5px solid var(--color-accent); border-radius: 50% }
-@media (max-width: 700px) {
-  .accounts .form-row { height: 48px; padding-left: 14px }
-  .accounts .who { font-size: 15px }
-  .accounts .form .form-row > .input { font-size: 16px }
-  .accounts .form-row .btn { --h: 32px; --fs: 14px }
-  .accounts .form-row .btn.out { width: 36px; --h: 44px; margin: 0 -8px 0 -6px }
-}
-/* A sign-in or a local server takes the whole of Settings. */
-.focus { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: inherit }
-.focus > header { display: flex; align-items: center; gap: 4px; padding: 16px 16px 8px 10px }
-.focus h2 { margin: 0; font: var(--text-title-3) }
-.focus .back { display: inline-flex }
-.focus > .body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 24px }
-.alert > .form { display: grid; gap: 10px; margin-bottom: 14px; text-align: left }
-@media (max-width: 700px) {
-  .focus > .body { padding: 76px 16px 24px }
-  .alert .input { font-size: 16px }
-}
 .alert > p[hidden] { display: none }
-.providers .actions { margin-top: 16px }
-.providers input[type=number] { appearance: textfield; -moz-appearance: textfield }
-.providers input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none }
-.providers .note { overflow-wrap: anywhere }
-.providers .note.wrong { color: var(--color-danger-ink) }
-.providers .motion { margin: 0 0 16px }
-.providers .motion svg { display: block; width: 100%; height: auto; max-height: 240px }
+/* a sign-in, drawn (signin-*.svg) */
 .motion { color: var(--color-text) }
 .motion .m-line { stroke: var(--color-text-3) }
 .motion .m-fill { fill: var(--color-surface-2) }
 .motion .m-accent { fill: var(--color-accent) }
 .motion .m-accent-line { stroke: var(--color-accent) }
-.providers .steps { display: grid; gap: 12px; margin: 0 0 16px; padding-left: 22px; font: var(--text-body) }
-.providers .open { display: flex; justify-content: center; margin-bottom: 16px }
-.providers .open + form .actions { margin-top: 12px }
-.providers .form-row > .input:first-child { text-align: left } /* the paste field is the whole row */
 /* Onboarding (Apple's Setup Assistant): Back at the top, one step in the middle (art, title, words), its buttons at the foot. */
 .onboard { min-height: 100%; box-sizing: border-box; width: 100%; max-width: 496px; margin: 0 auto; padding: 16px 24px calc(32px + env(safe-area-inset-bottom)); display: flex; flex-direction: column }
 .onboard > .ob-step { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 0 }

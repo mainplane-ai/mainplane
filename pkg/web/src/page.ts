@@ -15,7 +15,7 @@ export function row(name: string, end: Element | string = "", o: Row = {}): HTML
     ...(o.icon ? [h("span", { className: "lead" }, o.icon)] : []),
     h("span", { className: "row-main" }, h("b", null, name), ...(o.sub ? [h("small", null, o.sub)] : [])),
     ...(end instanceof Element ? [end] : end ? [h("span", { className: "value" }, end)] : []))
-  if (o.to) el.href = o.to
+  if (o.to) Object.assign(el, { href: o.to }, !o.to.startsWith("/") && { target: "_blank", rel: "noopener" })
   if (o.act) el.onclick = o.act
   return el
 }
@@ -35,7 +35,28 @@ export function link(name: string, route: string, end = "", o: Row = {}): HTMLEl
 export const section = (label: string, ...rows: HTMLElement[]) => [...(label ? [h("p", { className: "section-l", hidden: !rows.length }, label)] : []), h("div", { className: "form", hidden: !rows.length }, ...rows)]
 export const note = (text: string) => h("p", { className: "note" }, text)
 export const card = (tile: Element, title: string, words: string) => h("div", { className: "card" }, tile, h("h1", null, title), h("p", null, words))
+export const input = (props: Partial<HTMLInputElement>) => h("input", { className: "input", autocomplete: "off", spellcheck: false, ...props })
+// field is a row to fill in. With save it is saved when it is left, and Escape or a refusal brings the old text back; only one
+// with a placeholder may be empty.
+export function field(label: string, props: Partial<HTMLInputElement>, save?: (text: string) => Promise<unknown>): HTMLElement {
+  const el = input({ ariaLabel: label, ...props }), undo = () => { el.value = el.defaultValue }
+  if (save) {
+    el.onkeydown = e => {
+      if (e.key === "Escape") undo()
+      if (e.key === "Enter") el.blur()
+    }
+    el.onchange = attempt(async () => {
+      const to = el.value.trim()
+      if (to === el.defaultValue || !(to || el.placeholder)) return undo()
+      await save(to).catch(e => { undo(); throw e })
+    })
+  }
+  return row(label, el)
+}
 export const actions = (...buttons: HTMLElement[]) => h("div", { className: "actions" }, ...buttons)
+
+// adder is the button at the end of a list to the page that adds one.
+export const adder = (text: string, route: string) => actions(h("a", { className: "btn lg", href: "/settings/" + route }, text))
 
 // notice is what is wrong with the page's thing, over its rows.
 export const notice = (text: string, ...act: HTMLElement[]) => section("", h("div", { className: "form-row notice" }, h("span", { className: "badge danger" }, "!"), h("span", { className: "row-main" }, h("b", null, text)), ...act))

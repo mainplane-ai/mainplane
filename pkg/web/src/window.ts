@@ -14,7 +14,7 @@ let table: Table
 const base = "/settings"
 const path = (route: string) => base + (route && "/" + route)
 const phone = () => matchMedia("(max-width: 700px)").matches
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 const trail = (): string[] => history.state?.trail ?? [] // the paths of Settings before this one in the history (main.ts)
 
 const above = (route: string) => route.slice(0, Math.max(0, route.lastIndexOf("/")))
@@ -24,8 +24,12 @@ function find(route: string): [string, Page] {
     if (phone()) return ["", { title: "Settings", body: [] }]
     route = table.groups[0][0][0]
   }
-  const page = (table.pages[route] ?? table.pages[route.replace(/[^/]+$/, "*")])?.(decodeURIComponent(route.split("/").pop()!))
-  return page ? [route, page] : find(above(route))
+  const parts = route.split("/")
+  for (const i of [-1, parts.length - 1, 1]) { // with no name, or one at its end or in the middle
+    const key = parts.map((part, n) => (n === i ? "*" : part)).join("/"), page = Object.hasOwn(table.pages, key) && table.pages[key](decodeURIComponent(parts[i] ?? ""))
+    if (page) return [route, page]
+  }
+  return find(above(route))
 }
 
 const nav = h("nav", { className: "nav", ariaLabel: "Settings" })
@@ -104,7 +108,9 @@ function redraw(next: View) {
 let keyed = false
 function arrive(was: View | null) {
   nav.inert = phone() && !!now!.route
-  if (keyed && was && !nav.contains(document.activeElement)) (now!.el.querySelector<HTMLElement>(`a[href="${path(was.route)}"]`) ?? now!.el).focus({ preventScroll: true })
+  const first = phone() ? null : now!.el.querySelector<HTMLElement>("[autofocus]")
+  if (first) first.focus({ preventScroll: true })
+  else if (keyed && was && !nav.contains(document.activeElement)) (now!.el.querySelector<HTMLElement>(`a[href="${path(was.route)}"]`) ?? now!.el).focus({ preventScroll: true })
 }
 
 // poses are the styles of two layers and their titles with the top one x of its width to the right.
@@ -137,7 +143,7 @@ function slide(top: View, below: View, from: number, to: number) {
 
 // A finger that goes right on a phone's page takes it off the one above it (iOS 26). From the edge of the screen it is the browser's.
 layers.addEventListener("pointerdown", e => {
-  if (!phone() || !now?.route || e.pointerType === "mouse" || e.clientX < 24 || (e.target as Element).closest("input, textarea, pre, .focus, .grip")) return
+  if (!phone() || !now?.route || e.pointerType === "mouse" || e.clientX < 24 || (e.target as Element).closest("input, textarea, pre")) return
   const top = now, stop = new AbortController(), o = { signal: stop.signal }
   let below: View | null = null, x = 0, speed = 0, last = e.timeStamp
   const move = (m: PointerEvent) => {
@@ -175,6 +181,17 @@ export function up(route = above(now!.route)) {
   if (i >= 0) return history.go(i - trail().length)
   history.replaceState(history.state, "", path(route))
   show()
+}
+// leave ends a page whose work is done, at the page to: back to where that was, or as the page next to the one above it, so the
+// pages that led here are no more in the history.
+export function leave(to: string) {
+  const steps = (route: string) => (trail().includes(path(route)) ? trail().lastIndexOf(path(route)) - trail().length : 0)
+  if (steps(to) || !steps(above(to))) return up(to)
+  addEventListener("popstate", e => {
+    e.stopImmediatePropagation()
+    dispatchEvent(new CustomEvent("go", { detail: path(to) }))
+  }, { once: true, capture: true })
+  history.go(steps(above(to)))
 }
 // renamed gives the page in view another path: its thing has a new name.
 export function renamed(route: string) {
@@ -218,8 +235,7 @@ addEventListener("keydown", e => {
   if (!opened || document.querySelector(".alert")) return
   const on = document.activeElement as HTMLElement, typing = on.matches("input:not([type=checkbox]), textarea")
   if (e.key === "Escape") {
-    const cover = win.querySelector<HTMLElement>(".focus .back")
-    return cover ? cover.click() : typing ? on.blur() : now!.route.includes("/") || (phone() && now!.route) ? up() : close()
+    return typing ? on.blur() : now!.route.includes("/") || (phone() && now!.route) ? up() : close()
   }
   if (typing || e.altKey || e.metaKey || e.ctrlKey) return
   const step = { ArrowUp: -1, ArrowDown: 1 }[e.key], inNav = nav.contains(on)

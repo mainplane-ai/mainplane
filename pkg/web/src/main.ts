@@ -41,7 +41,7 @@ addEventListener("server", () => {
   gear.classList.toggle("update", why.size > 0)
   gear.ariaLabel = ["Settings", ...why].join(", ")
 })
-const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: { at: Date.now(), infos: await get<ProviderInfo[]>(paths.Providers) } })) }
+const logins = async () => { if (key()) await read("providers") }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {

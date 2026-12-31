@@ -2,23 +2,25 @@
 
 import { type Key, get } from "./api"
 import { type AgentInfo, type ProviderInfo, paths } from "./api.gen"
-import { type Read, soon } from "./providers"
+import { type Offer, soon } from "./providers"
 
 export type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
 export type Worker = { name: string; refused?: string; drive_server?: boolean }
 export type Server = {
   settings: Settings // a read of it asks the release server too
   root: { name: string; network: string }
+  providers: ProviderInfo[]
+  offers: Offer[] // the catalog of them
   workers: Worker[]
   keys: Key[]
   join: { join: string }
   agents: AgentInfo[]
   drives: { name: string; server: string }[]
 }
-const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths.Root, workers: paths.Workers, keys: paths.Keys, join: paths.Join, agents: paths.Agents, drives: paths.Drives }
+const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths.Root, providers: paths.Providers, offers: "/catalog/providers", workers: paths.Workers, keys: paths.Keys, join: paths.Join, agents: paths.Agents, drives: paths.Drives }
 
 // server is what came of it. wrong is why a part did not.
-export const server: Partial<Server> & { providers: ProviderInfo[]; lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { providers: [], lost: false, wrong: {} }
+export const server: Partial<Server> & { lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { lost: false, wrong: {} }
 const changed = () => dispatchEvent(new Event("server"))
 
 // read asks for parts of it, and tells the page of each as it comes (the event "server"). Only the answer to the last ask of a
@@ -43,8 +45,6 @@ export async function read(...parts: (keyof Server)[]) {
     } finally { changed() }
   }))
 }
-addEventListener("providers", e => { server.providers = (e as CustomEvent<Read>).detail.infos; changed() })
-
 export const updating = () => !!server.settings?.version.update && !server.settings.version.update.error
 
 // needs is each thing in Settings the user must act on: the route of its page, and why. The gear's dot and every
@@ -53,7 +53,7 @@ export function needs(): [string, string][] {
   const v = server.settings?.version
   return [
     ...(v?.latest && v.latest !== v.current && !updating() ? [["general/update", "update available"] as [string, string]] : []),
-    ...[...new Set(server.providers.flatMap(p => p.accounts!.filter(soon).map(a => a.id)))].map(id => ["providers/" + id, "sign in again"] as [string, string]),
+    ...[...new Set((server.providers ?? []).flatMap(p => p.accounts!.filter(soon).map(a => a.id)))].map(id => ["providers/" + id, "sign in again"] as [string, string]),
     ...(server.workers ?? []).filter(w => w.refused).map(w => ["workers/" + encodeURIComponent(w.name), "refused"] as [string, string]),
   ]
 }

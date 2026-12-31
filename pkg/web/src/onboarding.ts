@@ -4,10 +4,10 @@
 
 import { api, get, h, icon, key } from "./api"
 import { install, loginLink, workerRows } from "./machines"
-import { actions } from "./page"
-import { type Worker } from "./server"
+import { type Page, actions, of } from "./page"
+import { type Worker, read, server } from "./server"
 import { path, paths } from "./api.gen"
-import { providersPanel } from "./providers"
+import { add, connect } from "./providers"
 import lockup from "./lockup.svg"
 
 const ran = "mainplane-onboarded"
@@ -53,6 +53,17 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
     h("button", { className: "btn lg " + (filled ? "filled" : "plain"), type: "button", onclick }, label)
   const fail = (e: unknown) => alert(e instanceof Error ? e.message : e)
 
+  const adding = of(add, "offers", "providers"), framed = (p: Page) => h("div", { className: "settings" }, ...p.body)
+  root.addEventListener("click", e => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('a[href^="/settings/providers/add/"]')
+    const p = a && connect(a.pathname.split("/").pop()!, async () => { await read("providers"); move(1) })
+    if (!p) return
+    e.preventDefault()
+    e.stopPropagation()
+    page(p.title, "", [framed(p)], null, undefined, draw)
+    root.closest("main")?.scrollTo(0, 0)
+  })
+
   let live: (() => void) | null = null // redraws the live part of the step in view after a poll
   const draw = () => {
     live = null
@@ -68,19 +79,12 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
         root.replaceChildren(top(), form, foot(button("Log In", () => (form as HTMLFormElement).requestSubmit())))
         return
       }
-      // provider is Add Provider alone: a pick opens its key or sign-in, whose Connect connects it and goes on.
+      // provider is Add Account of Settings: a pick opens its page here, which connects it and goes on.
       // More can be connected in Settings.
       case "provider": {
-        providersPanel({
-          show: (title, back, nodes, go) => {
-            if (step !== "provider") return // gone on before the catalog came
-            if (go) go.className = "btn lg filled"
-            if (back) page(title, "", [h("div", { className: "providers" }, ...nodes)], go, undefined, back)
-            else page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", nodes, null)
-            root.closest("main")?.scrollTo(0, 0)
-          },
-          done: () => move(1),
-        })
+        const list = () => step === "provider" && page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", [framed(adding("")!)], server.providers?.length ? button("Continue", () => move(1)) : null)
+        list()
+        if (!server.offers) void read("offers", "providers").catch(() => {}).then(list)
         break
       }
       case "sharing": {

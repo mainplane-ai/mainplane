@@ -3,7 +3,7 @@
 
 import { api, ask, h, icon, key } from "./api"
 import { path, paths } from "./api.gen"
-import { type Page, actions, attempt, card, link, note, notice, row, section } from "./page"
+import { type Page, actions, adder, attempt, card, field, link, note, notice, row, section } from "./page"
 import { tile } from "./icons"
 import { type Worker, read, server } from "./server"
 import { renamed, up } from "./window"
@@ -86,13 +86,11 @@ export function loginLink() {
   }
 }
 
-const go = (text: string, to: string) => actions(h("a", { className: "btn lg", href: "/settings/" + to }, text))
-
 export const workers = (): Page => {
   const ws = server.workers!.filter(w => w.name)
   return { title: "Workers", card: true, body: [card(tile("workers"), "Workers", "The machines your agents use."),
     ...section("", ...(ws.length ? ws.map(w => link(w.name, "workers/" + encodeURIComponent(w.name), "", { icon: icon("computer") })) : [row("No workers connected", "", { cls: "quiet" })])),
-    go("Connect a Worker", "workers/add")] }
+    adder("Connect a Worker", "workers/add")] }
 }
 
 export function worker(name: string): Page | null {
@@ -101,19 +99,12 @@ export function worker(name: string): Page | null {
   const agents = server.agents?.filter(a => a.config.workers?.some(x => x.name === name)).length
   const drives = server.drives?.filter(d => d.server === name).map(d => d.name)
   const fixed = !drives || drives.length > 0 || name === "admin" // the server refuses another name for these
-  const field = h("input", { className: "input", defaultValue: name, autocomplete: "off", spellcheck: false, ariaLabel: "Name" })
-  field.onkeydown = e => {
-    if (e.key === "Escape") field.value = name
-    if (e.key === "Enter") field.blur()
-  }
-  field.onchange = attempt(async () => {
-    const to = field.value.trim()
-    if (!to || to === name) return void (field.value = name)
-    try { await api(path(paths.WorkerName, name), { method: "PUT", text: to }) } catch (e) { field.value = name; throw e }
+  const rename = async (to: string) => {
+    await api(path(paths.WorkerName, name), { method: "PUT", text: to })
     server.workers!.find(w => w.name === name)!.name = to // until the list is read, or the page is of none
     renamed("workers/" + encodeURIComponent(to))
     await read("workers", "agents")
-  })
+  }
   const remove = async () => {
     if (!await ask(`Remove ${name}?`, "It leaves the network. To connect it again, run the install line on it.", "Remove")) return
     await api(path(paths.Worker, name), { method: "DELETE" })
@@ -121,7 +112,7 @@ export function worker(name: string): Page | null {
     await read("workers")
   }
   return { title: "Worker", body: [...(w.refused ? notice("Refused: " + w.refused) : []),
-    ...section("", row("Name", fixed ? name : field), row("Status", w.refused ? "Refused" : "Connected"), row("Agents", agents === undefined ? "" : String(agents)), ...(drives?.length ? [row(drives.length > 1 ? "Hosts Drives" : "Hosts Drive", drives.join(", "))] : [])),
+    ...section("", fixed ? row("Name", name) : field("Name", { defaultValue: name }, rename), row("Status", w.refused ? "Refused" : "Connected"), row("Agents", agents === undefined ? "" : String(agents)), ...(drives?.length ? [row(drives.length > 1 ? "Hosts Drives" : "Hosts Drive", drives.join(", "))] : [])),
     ...(fixed ? [] : section("", row("Remove Worker", "", { act: attempt(remove), cls: "danger" })))] }
 }
 
@@ -140,7 +131,7 @@ const day = (at?: string) => (!at ? "" : new Date(at).toDateString() === new Dat
 
 export const devices = (): Page => ({ title: "Devices", card: true, body: [card(tile("devices"), "Devices", "The phones, computers and browsers logged in to this server."),
   ...section("", ...server.keys!.map(k => link(k.name, "devices/" + encodeURIComponent(k.name), k.self ? "This device" : "", { icon: icon(k.harness ? "terminal" : symbol[kind(k.name)]) }))),
-  go("Log In Another Device", "devices/add")] })
+  adder("Log In Another Device", "devices/add")] })
 
 export function device(name: string): Page | null {
   const k = server.keys!.find(k => k.name === name)

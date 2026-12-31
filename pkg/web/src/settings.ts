@@ -1,20 +1,22 @@
 // Settings: what is about the server, not one project. The table of its pages, and those with no file of their own.
 
-import { api, ask, h, icon, logout } from "./api"
+import { api, ask, h, logout } from "./api"
 import { paths } from "./api.gen"
 import { type Page, actions, attempt, card, link, note, of, row, section } from "./page"
 import { tile } from "./icons"
-import { type Host, providersPanel } from "./providers"
+import { account, add, connecting, order, providers, replaceKey, signInAgain } from "./providers"
 import { read, server, updating } from "./server"
 import { addDevice, addWorker, device, devices, worker, workers } from "./machines"
 import { type Table, open } from "./window"
 import { rich } from "./rich"
 
+const known = ["providers", "offers"] as const // what each page of the providers needs
 const table: Table = {
   groups: [[["general", "General"]], [["providers", "Providers"], ["workers", "Workers"], ["devices", "Devices"]], [["instructions", "Instructions"], ["privacy", "Privacy"]]],
   pages: {
     general, "general/update": of(update, "settings"),
-    providers,
+    providers: of(providers, ...known), "providers/add": of(add, ...known), "providers/add/*": of(connecting, ...known),
+    "providers/*": of(account, ...known), "providers/*/key": of(replaceKey, ...known), "providers/*/order": of(order, ...known), "providers/*/signin": of(signInAgain, ...known),
     workers: of(workers, "workers"), "workers/add": of(addWorker, "root", "join"), "workers/*": of(worker, "workers"),
     devices: of(devices, "keys"), "devices/add": addDevice, "devices/*": of(device, "keys"),
     instructions: of(instructions, "settings"),
@@ -25,7 +27,7 @@ const table: Table = {
 // settings is the window at the address. What the page knew of the server is shown at once; the first time, what came in a
 // moment, and the rest as it comes.
 export async function settings(moved: boolean): Promise<HTMLElement> {
-  if (!server.join) await Promise.race([read("settings", "root", "workers", "keys", "join").catch(() => {}), new Promise(t => setTimeout(t, 700))])
+  if (!server.join || !server.offers) await Promise.race([read("settings", "root", "workers", "keys", "join", "offers").catch(() => {}), new Promise(t => setTimeout(t, 700))])
   const win = open(table, moved)
   void follow(win)
   return win
@@ -39,7 +41,7 @@ async function follow(win: HTMLElement) {
   void read("settings", "agents", "drives").catch(() => {})
   do {
     await new Promise(t => setTimeout(t, 2000))
-    if (document.visibilityState === "visible") await read("root", "workers", "keys", ...(server.join?.join ? [] : ["join" as const]), ...(updating() || !server.settings ? ["settings" as const] : [])).catch(() => {})
+    if (document.visibilityState === "visible") await read("root", "workers", "keys", ...(server.join?.join ? [] : ["join" as const]), ...(server.offers ? [] : ["offers" as const]), ...(updating() || !server.settings ? ["settings" as const] : [])).catch(() => {})
   } while (win.isConnected)
   following = false
 }
@@ -121,18 +123,4 @@ function privacy(): Page {
   return { title: "Privacy", card: true, body: [card(tile("privacy"), "Privacy", "What you share with Mainplane."),
     ...section("", row("Help Improve Mainplane", sw), ...(blocked ? [row("Turned Off By", "DO_NOT_TRACK")] : [])),
     note("Allow the use of your sessions to improve Mainplane and train AI models."), ...(on && u.at ? [note("On since " + new Date(u.at).toLocaleDateString() + ".")] : [])] }
-}
-
-// providers has the list of providers in it, whose sign-in covers the window.
-function providers(): Page {
-  let over: HTMLElement | null = null
-  const show: Host["show"] = (title, back, nodes, go) => {
-    over?.remove()
-    over = back && h("div", { className: "focus" }, h("header", null, h("button", { className: "btn icon ghost back", type: "button", ariaLabel: "Back to Providers", onclick: back }, icon("chevron-left")), h("h2", null, title)),
-      h("div", { className: "body" }, h("div", { className: "providers" }, ...nodes, ...(go ? [actions(go)] : []))))
-    if (over) panel.closest(".window")!.append(over)
-  }
-  const end = new AbortController(), panel = providersPanel({ show }, end.signal)
-  addEventListener("view", () => { if (!panel.isConnected) { end.abort(); over?.remove() } }, { signal: end.signal })
-  return { title: "Providers", card: true, kept: true, body: [card(tile("providers"), "Providers", "The subscriptions, API keys and model servers your agents run on."), panel] }
 }
