@@ -65,7 +65,7 @@ main > .tabs { margin: 0 16px }
 .settings .row-main > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .settings .lead { flex: none; width: var(--lead); display: grid; place-items: center }
 .settings .lead > mp-icon { --icon-size: calc(var(--lead) * .8); color: var(--color-text-2) }
-.settings .form-row > .chev { flex: none; --icon-size: 12px; color: var(--color-text-3); margin: 0 -2px }
+.settings .form-row > .chev { flex: none; --icon-size: 14px; color: var(--color-text-3); margin: 0 -2px }
 .settings :is(a, button).form-row:active { background: var(--cell-h) }
 @media (hover: hover) { .settings :is(a, button).form-row:hover { background: var(--cell-h) } .settings .arrows > button:enabled:hover { background: var(--color-fill) } }
 .settings .form-row.danger { color: var(--color-danger-ink) }
@@ -150,7 +150,6 @@ main > .tabs { margin: 0 16px }
   .settings .card > p { margin-top: 4px; font-size: 17px; line-height: 22px }
   .settings .form-row:has(> .lead) { padding-left: 18px }
   .settings .form-row:has(> .lead) + .form-row:has(> .lead)::before { left: calc(18px + var(--lead) + var(--lead-gap)) }
-  .settings .form-row > .chev { --icon-size: 14px }
   .settings .form-row > .input { font-size: 17px }
   .settings .form > textarea { height: 340px; font-size: 16px; line-height: 23px }
   .settings .badge.danger:not(.dot) { min-width: 24px; height: 24px; border-radius: 12px; font-size: 15px; padding: 0 7px }
@@ -187,7 +186,10 @@ main > .tabs { margin: 0 16px }
 .onboard { min-height: 100%; box-sizing: border-box; width: 100%; max-width: 496px; margin: 0 auto; padding: 16px 24px calc(32px + env(safe-area-inset-bottom)); display: flex; flex-direction: column }
 .onboard > .ob-step { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 0 }
 .onboard > .ob-step > :is(h1, p) { text-align: center }
-.onboard .settings { --cell: light-dark(#FFFFFF, #171E20); padding-top: 12px } /* the pages it shares with Settings, on its own ground */
+.onboard > .ob-step:has(.search) { justify-content: flex-start } /* the list gets shorter while one types */
+.onboard, .onboard .settings { --cell: light-dark(#FFFFFF, #171E20) } /* the groups are on its own ground */
+.onboard .form { background: var(--cell) }
+.onboard .settings { padding-top: 12px }
 .onboard .ob-step > h1 { margin: 0 0 8px; font: var(--text-title-1); letter-spacing: var(--tracking-title-1) }
 .onboard .ob-step > p { margin: 0 0 24px; font: var(--text-body-large); color: var(--color-text-2) }
 .onboard > .welcome > .mark { display: flex; justify-content: center; height: 56px; color: var(--color-text) }
@@ -436,6 +438,7 @@ main:has(> .composer:not([hidden])) .thread { padding-bottom: calc(var(--compose
   :is(.sheet, .onboard) .form-row { min-height: 48px; padding-inline: 16px }
   :is(.sheet, .onboard) .form-row + .form-row::before { left: 16px; right: 0 }
   :is(.sheet, .onboard) .form-row b, :is(.sheet, .onboard) .form-row > :is(input.input, textarea.input) { font-size: 17px; line-height: 22px }
+  .onboard .form-row > .value { font-size: 17px; line-height: 22px }
   :is(.sheet, .onboard) .form { border-radius: 24px; corner-shape: round }
   :is(.sheet, .onboard) .section-l { margin-inline: 16px; font-size: 13px }
   .sheet > footer { padding-bottom: max(var(--pad), env(safe-area-inset-bottom)) }

@@ -141,13 +141,15 @@ export const order = of((g, a) => {
   return { title: "Order", kept: true, body: [list, note("A new project uses the first.")] }
 })
 
-// add is the catalog: what can be connected, by section, then the user's own server.
-export function add(): Page {
-  const list = h("div"), find = input({ type: "search", placeholder: "Search", ariaLabel: "Search providers" })
+// add is the catalog: what can be connected, by section, then the user's own server. mark is the word beside what has an
+// account, if any.
+export function add(mark: string): Page {
+  const gs = groups(), marked = (o?: Offer) => (gs.some(g => g.offer === o) ? mark : "")
+  const list = h("div"), find = input({ className: "", type: "search", placeholder: "Search", ariaLabel: "Search providers" })
   const fill = () => {
     const s = find.value.trim().toLowerCase(), found = server.offers!.filter(o => o.name.toLowerCase().includes(s)), own = "model server custom local ollama lm studio vllm llm gateway proxy litellm".includes(s)
-    list.replaceChildren(...[...new Set(found.map(o => o.section))].flatMap(n => section(n, ...found.filter(o => o.section === n).map(o => link(o.name, "providers/add/" + o.id)))),
-      ...section("Your Own", ...(own ? [link("Model Server", "providers/add/server")] : [])), ...(found.length || own ? [] : [note("No provider with this name")]))
+    list.replaceChildren(...[...new Set(found.map(o => o.section))].flatMap(n => section(n, ...found.filter(o => o.section === n).map(o => link(o.name, "providers/add/" + o.id, marked(o))))),
+      ...section("Your Own", ...(own ? [link("Model Server", "providers/add/server", marked())] : [])), ...(found.length || own ? [] : [note("No provider with this name")]))
   }
   find.oninput = fill
   fill()

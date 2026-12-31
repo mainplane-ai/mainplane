@@ -82,7 +82,7 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
       // provider is Add Account of Settings: a pick opens its page here, which connects it and goes on.
       // More can be connected in Settings.
       case "provider": {
-        const list = () => step === "provider" && page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", [framed(adding("")!)], server.providers?.length ? button("Continue", () => move(1)) : null)
+        const list = () => step === "provider" && page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", [framed(adding("Connected")!)], server.providers?.length ? button("Continue", () => move(1)) : null)
         list()
         if (!server.offers || !server.providers) void read("offers", "providers").catch(() => {}).then(list)
         break
