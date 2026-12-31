@@ -506,7 +506,8 @@ func run(v, prev, port string, targets []string) {
 	}
 	// Each run's mesh starts empty, so workers keep their hostnames and each
 	// hosts block holds this run's nodes only.
-	if err := errors.Join(os.RemoveAll(filepath.Join(dir(), "nodes.json")), os.RemoveAll(filepath.Join(dir(), "mesh"))); err != nil {
+	saved := filepath.Join(dir(), "tunnel.json")
+	if err := errors.Join(dropOld(saved), os.RemoveAll(filepath.Join(dir(), "nodes.json")), os.RemoveAll(filepath.Join(dir(), "mesh"))); err != nil {
 		log.Fatal(err)
 	}
 	// the tunnel outlives every phase, so the URL on the pointer holds; its
@@ -524,6 +525,7 @@ func run(v, prev, port string, targets []string) {
 	stop := func() {
 		cancel()
 		<-done
+		_ = os.Chtimes(saved, time.Time{}, time.Now())
 	}
 	defer stop()
 	var url string
@@ -837,6 +839,16 @@ func dir() string {
 		log.Fatal(err)
 	}
 	return filepath.Join(cache, "mainplane-e2e")
+}
+
+// dropOld removes the quick tunnel saved in file by a run that ended over 5
+// minutes ago, which is the file's time. Cloudflare drops one after about 10
+// minutes without a connection, and a run keeps the first URL it gets.
+func dropOld(file string) error {
+	if s, err := os.Stat(file); err == nil && time.Since(s.ModTime()) > 5*time.Minute {
+		return os.Remove(file)
+	}
+	return nil
 }
 
 // key is the run's harness key, the same in every phase.

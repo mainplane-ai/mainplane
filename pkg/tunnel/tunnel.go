@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,9 +40,20 @@ const (
 	// that asks too often (429), and a name may not resolve for a while.
 	maxWait = 10 * time.Minute
 	// cloudflared does not exit when Cloudflare drops a quick tunnel, as it
-	// does after about 10 minutes without a connection: it retries "Tunnel
-	// not found" forever. Its name, gone then too, is checked this often.
+	// does after about 10 minutes without a connection: it retries forever.
+	// Its log and the tunnel's name, which can outlive the tunnel by 20
+	// minutes, are checked this often.
 	nameCheck = time.Minute
+	// notFound is what this version of cloudflared logs for a dropped tunnel,
+	// and not for a network that is down. Check it at a bump.
+	notFound = "Tunnel not found"
+	// A tunnel is dropped when it is not found for dropTime, in answers at
+	// most dropGap apart: cloudflared's retries were up to 86s apart.
+	dropTime = time.Minute
+	dropGap  = 2 * time.Minute
+	// Cloudflare does not drop a tunnel this new, so it is kept whatever the
+	// log says: a new one every few minutes would meet the 429 limit.
+	minAge = 10 * time.Minute
 	// NameWait is how long a new quick tunnel is kept while its name does not
 	// resolve. Cloudflare mostly publishes the name in seconds, but at times
 	// takes 2 to 13 minutes. A new tunnel would start that wait again, and
@@ -107,8 +119,9 @@ func Quick(ctx context.Context, dir, origin string, up func(url string), failed 
 			} else {
 				log.Printf("tunnel: Cloudflare has not published %s yet; waiting", c.Hostname)
 			}
-			err = watched(ctx, c, file, ok, resolves, func(ctx context.Context) error {
-				return run(ctx, bin, conf, origin, nil, "--credentials-file", file, c.TunnelID)
+			var d drops
+			err = watched(ctx, c, file, ok, resolves, &d, func(ctx context.Context) error {
+				return run(ctx, bin, conf, origin, &d, nil, "--credentials-file", file, c.TunnelID)
 			})
 		case !c.Pending.IsZero():
 			err = errors.Join(fmt.Errorf("no DNS name for %s after %s: Cloudflare did not publish it", c.Hostname, NameWait), os.Remove(file))
@@ -136,7 +149,7 @@ func Own(ctx context.Context, dir, url, token, origin string, up func(url string
 	for {
 		up(url)
 		// in the environment, since any local user can read a command line
-		if err := pause(ctx, run(ctx, bin, conf, origin, []string{"TUNNEL_TOKEN=" + token}), restartWait); err != nil {
+		if err := pause(ctx, run(ctx, bin, conf, origin, os.Stderr, []string{"TUNNEL_TOKEN=" + token}), restartWait); err != nil {
 			return err
 		}
 	}
@@ -154,12 +167,12 @@ func prepare(ctx context.Context, dir string) (bin, conf string, err error) {
 }
 
 // run is cloudflared at bin carrying a tunnel to origin until it exits or
-// ctx ends, with env added and args after run. It returns once cloudflared
-// has exited.
-func run(ctx context.Context, bin, conf, origin string, env []string, args ...string) error {
+// ctx ends, with its log to stderr, env added and args after run. It returns
+// once cloudflared has exited.
+func run(ctx context.Context, bin, conf, origin string, stderr io.Writer, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, append([]string{"tunnel", "--config", conf, "--loglevel", "warn", "--url", origin, "run"}, args...)...)
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = os.Stderr, stderr
 	// On Linux the kernel kills cloudflared when the thread that started it
 	// ends, so that thread stays this goroutine's until cloudflared exits.
 	runtime.LockOSThread()
@@ -174,12 +187,42 @@ func run(ctx context.Context, bin, conf, origin string, env []string, args ...st
 	return errors.New("cloudflared exited")
 }
 
+// drops passes cloudflared's log to stderr, and notes since when it says
+// notFound.
+type drops struct {
+	mu          sync.Mutex
+	first, last time.Time
+}
+
+func (d *drops) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(notFound)) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if time.Since(d.last) > dropGap {
+			d.first = time.Now()
+		}
+		d.last = time.Now()
+	}
+	return os.Stderr.Write(p)
+}
+
+// sure is whether the log says so for long enough, and still does.
+func (d *drops) sure() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.last.Sub(d.first) >= dropTime && time.Since(d.last) <= dropGap
+}
+
 // watched is run of the quick tunnel c, saved in file, whose name resolves if
 // ok. It calls resolves when the name of a new one does, and stops run when
-// that takes longer than NameWait or the name stops resolving, so the loop
-// around it gets a new tunnel. A failed lookup, as while the network is down,
-// stops nothing.
-func watched(ctx context.Context, c credentials, file string, ok bool, resolves func(), run func(context.Context) error) error {
+// that takes longer than NameWait, the name stops resolving, or d is sure that
+// Cloudflare dropped the tunnel, so the loop around it gets a new one. A failed
+// lookup, as while the network is down, stops nothing.
+func watched(ctx context.Context, c credentials, file string, ok bool, resolves func(), d *drops, run func(context.Context) error) error {
+	saved, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	exited := make(chan error, 1)
@@ -193,6 +236,11 @@ func watched(ctx context.Context, c credentials, file string, ok bool, resolves 
 		case err := <-exited:
 			return err
 		case <-time.After(wait):
+		}
+		if d.sure() && time.Since(saved.ModTime()) > minAge {
+			cancel()
+			<-exited
+			return errors.Join(fmt.Errorf("%s is gone: Cloudflare dropped the tunnel", c.Hostname), os.Remove(file))
 		}
 		switch found, err := named(ctx, c.Hostname); {
 		case err != nil:
