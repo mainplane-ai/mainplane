@@ -61,11 +61,7 @@ func workerVerb(args []string) (string, []string) {
 // 1. The command line is checked whole before the harness is asked anything.
 func cli(verb string, args []string) {
 	a, ok := arity[verb]
-	if !ok || len(args) < a[0] || a[1] >= 0 && len(args) > a[1] {
-		usage()
-	}
-	// --help is no id or name; other text with a leading dash can name a session or agent
-	if len(args) > 0 && help(args[0]) || (verb == "name" || verb == "agent name") && len(args) == 2 && help(args[1]) {
+	if helped(verb, args) || !ok || len(args) < a[0] || a[1] >= 0 && len(args) > a[1] {
 		usage()
 	}
 	c, err := login()
@@ -158,7 +154,12 @@ func cli(verb string, args []string) {
 	}
 }
 
-func help(arg string) bool { return arg == "--help" || arg == "-h" }
+// helped says whether args ask for help: --help or -h where a verb takes an id
+// or a name, or as the whole name of a session or agent.
+func helped(verb string, args []string) bool {
+	help := func(i int) bool { return len(args) > i && (args[i] == "--help" || args[i] == "-h") }
+	return help(0) || (verb == "name" || verb == "agent name") && len(args) == 2 && help(1)
+}
 
 // agent is the verbs on agents, apps and secrets. Each route is the
 // connector's to name; a body from stdin is read here, so one that is not
@@ -290,7 +291,7 @@ func secretValue(args []string) string {
 // In an agent's session on a worker the environment is the login: the
 // session's key, which reaches the agent's skills and apps and no more.
 func skill(verb string, args []string) {
-	if a := arity[verb]; len(args) < a[0] || len(args) > a[1] {
+	if a := arity[verb]; helped(verb, args) || len(args) < a[0] || len(args) > a[1] {
 		usage()
 	}
 	// The method is checked before the harness is asked or even found:

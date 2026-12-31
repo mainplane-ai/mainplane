@@ -51,8 +51,7 @@ func main() {
 		verb = args[0]
 	}
 	switch {
-	// a flag, such as --help, is no version and no name
-	case len(args) > 1 && strings.HasPrefix(args[len(args)-1], "-") && (verb == "update" || verb == "rename" || verb == auth.Key && args[1] == "new"):
+	case flagged(args):
 		usage()
 	case verb == "version" && len(args) == 1:
 		fmt.Println(version.V)
@@ -116,6 +115,13 @@ func main() {
 	default:
 		usage()
 	}
+}
+
+// flagged says whether args give a flag, such as --help, where a verb takes a
+// version or a new name. key revoke still takes one: an old key may have it.
+func flagged(args []string) bool {
+	return len(args) > 1 && strings.HasPrefix(args[len(args)-1], "-") &&
+		(args[0] == "update" || args[0] == "rename" || args[0] == auth.Key && args[1] == "new")
 }
 
 // handover is a config and, from an install that made the config itself, the
