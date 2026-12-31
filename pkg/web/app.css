@@ -106,6 +106,7 @@ main > .tabs { margin: 0 16px }
 .settings [type=number] { appearance: textfield; -moz-appearance: textfield }
 .settings [type=number]::-webkit-inner-spin-button { -webkit-appearance: none }
 .settings .form-row > .progress { width: 96px }
+.settings .note:empty { display: none }
 .settings .note.wrong { color: var(--color-danger-ink); overflow-wrap: anywhere }
 .settings .motion { flex: 1 }
 .settings .motion svg { display: block; width: 100%; height: auto; max-height: 220px }

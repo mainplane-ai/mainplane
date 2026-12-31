@@ -220,16 +220,17 @@ export const signInAgain = of((g, a) => (g.offer?.sign_in ? signin(g.offer, asyn
 // ends on. With no paste (a device sign-in) it shows its code to confirm there.
 function signin(o: Offer, done: Done, a?: AccountInfo): Page {
   const [id, p] = Object.entries(o.keyed)[0], more = groups().some(g => g.offer === o)
-  const box = h("div")
+  const box = h("div"), wrong = h("p", { className: "note wrong" }) // why a paste was refused
   const say = (name: string, end: HTMLElement | string = "") => box.replaceChildren(...section("", row(name, end)))
   let sent = false
   // The server may end it with no paste (a browser on its own machine), show its link late (after a download) or have a new
   // one (from a second page): it is watched the whole time. After a refused paste a new one starts on this page, with why.
   const run = async (why = ""): Promise<unknown> => {
+    wrong.textContent = why
     let st: Login = await (await api(path(paths.ProviderLogin, id), { json: { shape: p.shape, url: p.url, account: a?.id ?? (more ? "new" : undefined) } })).json(), shown: string | undefined
     while (st.state === "pending") {
       if (!box.isConnected) return
-      if (st.url !== shown) st.url ? box.replaceChildren(...steps(st, why)) : say("Downloading…", h("div", { className: "progress", role: "progressbar", ariaLabel: "Download" }, h("i")))
+      if (st.url !== shown) st.url ? box.replaceChildren(...steps(st)) : say("Downloading…", h("div", { className: "progress", role: "progressbar", ariaLabel: "Download" }, h("i")))
       shown = st.url
       await new Promise(t => setTimeout(t, 1500))
       st = await get<Login>(path(paths.ProviderLogin, id)).catch(() => st)
@@ -242,11 +243,11 @@ function signin(o: Offer, done: Done, a?: AccountInfo): Page {
   }
   const paste = async (f: Record<string, string>) => {
     sent = true
-    await api(path(paths.ProviderLoginCode, id), { json: f }).catch(e => { sent = false; throw e })
+    try { await api(path(paths.ProviderLoginCode, id), { json: f }) } catch (e) { sent = false; wrong.textContent = (e as Error).message; return }
     await new Promise(() => {}) // the button stays off: the page goes on, or starts again
   }
   // The steps come first, so they are read before the person leaves for the vendor's site.
-  const steps = (st: Login, why: string) => {
+  const steps = (st: Login) => {
     const vendor = short(o), loopback = !!new URL(st.url).searchParams.get("redirect_uri")?.startsWith("http://"), li = (...x: (Node | string)[]) => h("li", null, ...x)
     const [drawing, end] = !st.paste ? [deviceMotion, 8.5] : loopback ? [addressMotion, 12] : [codeMotion, 11] // SMIL and classes only: the CSP takes no inline style
     const motion = Object.assign(h("div", { className: "motion", ariaHidden: "true" }), { innerHTML: drawing }), svg = motion.querySelector("svg")!
@@ -257,8 +258,7 @@ function signin(o: Offer, done: Done, a?: AccountInfo): Page {
           : loopback ? [li("You end on a page that does not load. That is expected: its address is the sign-in."), li("Copy that address, come back, and paste it here.")]
           : [li(vendor + " shows a code. Copy it, come back, and paste it here.")])),
       actions(h("a", { className: "btn lg filled", href: st.url, target: "_blank", rel: "noopener" }, "Open " + vendor)),
-      ...(st.paste ? [form(button(a ? "Sign In" : "Connect", ""), paste, ...section("", h("label", { className: "form-row" }, input({ name: "code", required: true, ariaLabel: "Pasted text", placeholder: loopback ? "http://127.0.0.1:1455/auth/callback?code=…" : "Code" }))),
-        ...(why ? [Object.assign(note(why), { className: "note wrong" })] : []))] : [])]
+      ...(st.paste ? [form(button(a ? "Sign In" : "Connect", ""), paste, ...section("", h("label", { className: "form-row" }, input({ name: "code", required: true, ariaLabel: "Pasted text", placeholder: loopback ? "http://127.0.0.1:1455/auth/callback?code=…" : "Code" }))), wrong)] : [])]
   }
   const start = () => {
     say("Starting the sign-in…")
