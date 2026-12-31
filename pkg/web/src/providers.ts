@@ -6,6 +6,7 @@ import { type AccountInfo, type ProviderInfo, path, paths } from "./api.gen"
 import { type Page, actions, adder, attempt, card, field, input, link, note, notice, row, section } from "./page"
 import { tile } from "./icons"
 import { read, server } from "./server"
+import { meters, usage, used } from "./usage"
 import { leave, still, up } from "./window"
 import codeMotion from "./signin-claude.svg"
 import addressMotion from "./signin-chatgpt.svg"
@@ -42,7 +43,8 @@ const nameOf = (g: Group, a: AccountInfo) => (g.offer ? called(a) : g.infos[0].n
 // left is the days to the end of a sign-in, by the calendar.
 const left = (ends: string) => Math.round((new Date(ends).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)
 export const soon = (a: AccountInfo) => !!a.sign_in_ends && left(a.sign_in_ends) <= 3
-const ending = (ends: string) => (+new Date(ends) <= Date.now() ? "Signed out" : left(ends) < 1 ? "Sign-in ends today" : `Sign-in ends in ${left(ends)} day${left(ends) > 1 ? "s" : ""}`)
+const over = (ends: string) => +new Date(ends) <= Date.now()
+const ending = (ends: string) => (over(ends) ? "Signed out" : left(ends) < 1 ? "Sign-in ends today" : `Sign-in ends in ${left(ends)} day${left(ends) > 1 ? "s" : ""}`)
 
 function groups(): Group[] {
   const all = server.providers!, offers = server.offers!
@@ -50,8 +52,14 @@ function groups(): Group[] {
   return [...offers.map(o => group(all.filter(p => p.name in o.keyed), o)), ...all.filter(p => !offers.some(o => p.name in o.keyed)).map(p => group([p]))].filter(g => g.accounts.length)
 }
 
+// plan is an account's plan and what is used of it, which nobody knows once it is signed out.
+const plan = (o: Offer, g: Group, a: AccountInfo) => {
+  const { plan, windows } = used(o.id, g.infos[0].name, a)
+  return { plan, windows: a.sign_in_ends && over(a.sign_in_ends) ? [] : windows! }
+}
+
 export function providers(): Page {
-  const gs = groups(), rows = (g: Group) => g.accounts.map(a => link(nameOf(g, a), "providers/" + a.id))
+  const gs = groups(), rows = (g: Group) => g.accounts.map(a => link(nameOf(g, a), "providers/" + a.id, g.offer && meters(plan(g.offer, g, a).windows), { cls: "account" }))
   return { title: "Providers", card: true, body: [card(tile("providers"), "Providers", "The subscriptions, API keys and model servers your agents run on."),
     ...gs.filter(g => g.offer).flatMap(g => section(short(g.offer!), ...rows(g))), ...section("Local", ...gs.filter(g => !g.offer).flatMap(rows)),
     adder("Add Account", "providers/add")] }
@@ -68,6 +76,7 @@ const change = (g: Group, a: AccountInfo, query: string, o: { method: string; js
 
 export const account = of((g, a) => {
   const o = g.offer, at = "providers/" + a.id, server_ = g.infos[0], n = g.accounts.length
+  const { plan: tier, windows } = o ? plan(o, g, a) : { windows: [] }
   const rename = async (name: string) => { await change(g, a, "", { method: "PUT", json: { account: a.id, name } }); await read("providers") }
   const kind = !o ? "Server" : o.sign_in ? "Account" : "Key"
   const remove = async () => {
@@ -82,8 +91,10 @@ export const account = of((g, a) => {
     ...(soon(a) ? notice(ending(a.sign_in_ends!), h("a", { className: "btn filled", href: `/settings/${at}/signin` }, "Sign In Again")) : []),
     ...(o ? section("", row("Provider", short(o)), ...(!o.sign_in ? [link("Key", at + "/key", tail(a))] : a.label ? [row("Email", a.label)] : []),
       field("Name", { defaultValue: a.name ?? "", placeholder: "Optional" }, rename),
+      ...(tier ? [row("Plan", tier)] : []),
       ...(a.sign_in_ends && !soon(a) ? [row("Signed In Until", new Date(a.sign_in_ends).toLocaleDateString(undefined, { month: "short", day: "numeric" }))] : []))
       : section("", row("Name", server_.name), row("Address", server_.url), ...(server_.context_limit ? [row("Context Limit", server_.context_limit.toLocaleString())] : []))),
+    ...(o ? usage(o.id, windows) : []),
     ...section("", ...(o && n > 1 ? [link("Order", at + "/order", `${g.accounts.indexOf(a) + 1} of ${n}`)] : [])),
     ...section("", row("Remove " + kind, "", { act: attempt(remove), cls: "danger" }))] }
 })

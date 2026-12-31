@@ -58,7 +58,7 @@ main > .tabs { margin: 0 16px }
 .settings .note + .note { margin-top: calc(3px - var(--gap)) }
 .settings .form-row { box-sizing: border-box; position: relative; display: flex; align-items: center; gap: var(--lead-gap); width: 100%; min-height: var(--row); margin: 0; padding: 6px var(--pad); border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: default }
 .settings .form-row:has(> .lead) { min-height: var(--lead-row) }
-.settings .form-row + .form-row::before { content: ""; position: absolute; top: 0; left: var(--pad); right: var(--pad); height: 1px; background: var(--hair) }
+.settings .form > * + .form-row::before { content: ""; position: absolute; top: 0; left: var(--pad); right: var(--pad); height: 1px; background: var(--hair) }
 .settings .form-row b { font: inherit }
 .settings .form-row small { font-size: 12px; color: var(--color-text-2) }
 .settings .row-main { flex: 1; min-width: 0; display: grid }
@@ -107,6 +107,22 @@ main > .tabs { margin: 0 16px }
 .settings [type=number]::-webkit-inner-spin-button { -webkit-appearance: none }
 .settings .form-row > .progress { width: 96px }
 .settings .note.wrong { color: var(--color-danger-ink); overflow-wrap: anywhere }
+.settings .account { min-height: 49px }
+.settings .arc > svg { display: block; width: var(--d); height: var(--d); fill: none; stroke: var(--color-fill-pressed); stroke-width: var(--sw); stroke-linecap: round }
+.settings .arc path:only-child { stroke: var(--color-fill) }
+.settings .arc path + path { stroke: var(--color-accent) }
+.settings .full path + path { stroke: var(--color-text-2) }
+.settings .meters { flex: none; display: flex; margin: -2px 0 }
+.settings .meters > span { width: 40px; display: grid; justify-items: center; --d: 26px; --sw: 3.2 }
+.settings .meters small { margin-top: -4px; font: 500 9px/10px var(--font-text); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap }
+.settings .usage { display: grid; grid: auto / auto-flow 1fr; max-width: 460px; margin: auto; padding: 20px 12px 16px; font-variant-numeric: tabular-nums }
+.settings .usage > div { display: grid; align-content: start; justify-items: center; text-align: center; --d: 104px; --sw: 2.1 }
+.settings .dial { position: relative }
+.settings .dial > b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 28px/1 var(--font-text); letter-spacing: -.03em }
+.settings .dial i { font: 500 15px/1 var(--font-text); margin: 0 0 -7px 1px; color: var(--color-text-2) }
+.settings .usage > div > b { margin-top: -8px; font: 600 var(--fs)/var(--lh) var(--font-text) }
+.settings .usage small { font: 400 12px/16px var(--font-text); color: var(--color-text-2) }
+.settings .usage > .full small { color: var(--color-text); font-weight: 500 }
 .settings .motion { flex: 1 }
 .settings .motion svg { display: block; width: 100%; height: auto; max-height: 220px }
 .settings .steps { display: grid; gap: 8px; margin: 0 var(--pad) var(--gap); padding-left: 20px }
@@ -158,6 +174,15 @@ main > .tabs { margin: 0 16px }
   .settings .notice > .badge.danger { width: 26px; height: 26px; font-size: 17px; font-weight: 700 }
   .settings .section-l { margin-top: 0; margin-bottom: 6px; color: var(--color-text-2) }
   .settings .note { margin-top: calc(8px - var(--gap)); font-size: 13px }
+  .settings .account { min-height: 60px }
+  .settings .meters > span { width: 42px; --d: 30px }
+  .settings .meters small { font-size: 10px; line-height: 11px }
+  .settings .usage > div { --d: 112px }
+  .settings .dial > b { font-size: 30px }
+  .settings .usage:has(> :nth-child(3)) > div { --d: min(96px, 25vw) }
+  .settings .usage:has(> :nth-child(3)) .dial > b { font-size: 24px }
+  .settings .usage > div > b { font-size: 15px }
+  .settings .usage small { font-size: 13px; line-height: 17px }
   .settings .actions { margin-top: 0 }
   .settings .search { --h: 44px }
   .settings .steps { font-size: 16px }
@@ -173,6 +198,9 @@ main > .tabs { margin: 0 16px }
 }
 @media (max-width: 350px) {
   .settings { --pad: 16px }
+  .settings .account { gap: 8px }
+  .settings .meters > span { width: 38px }
+  .settings .usage > div { --d: 96px }
   .settings :is(.notice, .release) { flex-wrap: wrap; padding-block: 14px }
   .settings :is(.notice, .release) > .btn { flex-basis: 100% }
 }

@@ -21,7 +21,7 @@ const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths
 
 // server is what came of it. wrong is why a part did not.
 export const server: Partial<Server> & { lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { lost: false, wrong: {} }
-const changed = () => dispatchEvent(new Event("server"))
+export const changed = () => dispatchEvent(new Event("server"))
 
 // read asks for parts of it, and tells the page of each as it comes (the event "server"). Once a part is known, only the
 // answer to its last ask counts: one from before a change may come after it. lost is a server that has not answered for 3 seconds: it restarts.

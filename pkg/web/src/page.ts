@@ -21,13 +21,10 @@ export function row(name: string, end: Element | string = "", o: Row = {}): HTML
 }
 
 // link is the row of a page of Settings, with the badge of what waits there.
-export function link(name: string, route: string, end = "", o: Row = {}): HTMLElement {
+export function link(name: string, route: string, end: Element | string = "", o: Row = {}): HTMLElement {
   const el = row(name, end, { ...o, to: "/settings/" + route })
   const why = needs().filter(([r]) => r === route || r.startsWith(route + "/")).map(([, words]) => words)
-  if (why.length) {
-    el.append(h("span", { className: "badge danger" }, String(why.length)))
-    el.ariaLabel = [name, ...new Set(why)].join(", ")
-  }
+  if (why.length) el.querySelector(".row-main")!.after(h("span", { className: "badge danger", role: "img", ariaLabel: [...new Set(why)].join(", ") }, String(why.length)))
   el.append(Object.assign(icon("chevron-right"), { className: "chev" }))
   return el
 }
