@@ -43,6 +43,7 @@ main > .tabs { margin: 0 16px }
 .settings .leaf > div { box-sizing: border-box; max-width: 620px; margin: 0 auto; padding: 12px 20px 32px }
 .settings .over { box-shadow: 0 0 40px rgb(16 26 29 / .16) }
 .settings :is(.arrows > button, a.form-row, button.form-row):focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px }
+.settings .form-row:is(:focus-visible, :has(> .input:focus)) { border-radius: var(--radius); corner-shape: inherit }
 /* its card, groups and rows */
 .settings :is(.card, .form) { background: var(--cell); border-radius: var(--radius); corner-shape: squircle; margin: 0 0 var(--gap) }
 .settings .form { overflow: hidden }
@@ -71,11 +72,11 @@ main > .tabs { margin: 0 16px }
 .settings .form-row.quiet { color: var(--color-text-2) }
 .settings .form-row > .input { flex: 1; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font: inherit; text-align: right }
 .settings .form-row:has(> .input) > .row-main { flex: none }
-.settings label.form-row:has(> .input:focus) { box-shadow: inset 0 0 0 2px var(--color-focus); border-radius: var(--radius) }
+.settings label.form-row:has(> .input:focus) { box-shadow: inset 0 0 0 2px var(--color-focus) }
 .settings .form > textarea { display: block; box-sizing: border-box; width: 100%; height: 260px; padding: 12px var(--pad); border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; resize: none; font: 400 var(--fs)/20px var(--font-text) }
 .settings .badge.danger:not(.dot) { flex: none; box-sizing: border-box; background: var(--color-danger-fill) }
 .settings .notice { min-height: 52px }
-.settings .notice > .badge { width: 22px; height: 22px; font-size: 14px }
+.settings .notice > .badge.danger { width: 22px; height: 22px; font-size: 14px }
 .settings .notice b { text-wrap: balance }
 .settings :is(.notice b, .release small, .form-row:has(> .switch) b) { white-space: normal }
 .settings .actions { margin: 16px 0 var(--gap) }
@@ -95,7 +96,7 @@ main > .tabs { margin: 0 16px }
 /* a worker's install line, a device's code */
 .settings .segmented { width: 100%; margin-bottom: 12px }
 .settings .form-row > pre { flex: 1; margin: 6px 0; font: var(--text-mono); white-space: pre-wrap; word-break: break-all }
-.settings .form-row > .qr { margin: 14px auto }
+.settings .form-row > .qr { box-sizing: border-box; margin: 14px auto }
 /* the sections beside the page */
 @media (min-width: 701px) {
   .settings .nav > .large, .settings .nav .chev { display: none }
@@ -107,7 +108,7 @@ main > .tabs { margin: 0 16px }
   .settings .nav [aria-current] .tile { filter: brightness(1.08) drop-shadow(0 .5px 1.5px rgb(0 25 35 / .45)) }
 }
 @media (max-width: 700px) {
-  .settings { --row: 53px; --lead-row: 52px; --pad: 20px; --radius: 26px; --gap: 35px; --lead: 28px; --lead-gap: 14px; --fs: 17px; --lh: 22px; --bar: 60px; --big: 60px; --page: light-dark(#F1F3F1, #040607); --cell: light-dark(#FFFFFF, #171E20); --cell-h: light-dark(#F1F4F3, #20292C); place-items: stretch; background: none }
+  .settings { --row: 53px; --lead-row: 52px; --pad: 20px; --radius: 26px; --gap: 35px; --lead: 28px; --lead-gap: 14px; --fs: 17px; --lh: 22px; --bar: 60px; --big: 60px; --page: light-dark(#F1F3F1, #040607); --cell: light-dark(#FFFFFF, #171E20); --cell-h: light-dark(#F1F4F3, #20292C); place-items: stretch; background: none; animation: none }
   .settings > .window { width: 100%; height: 100%; display: block; border-radius: 0; box-shadow: none; animation: none }
   .settings .nav { position: absolute; inset: 0; padding: 66px 16px calc(40px + env(safe-area-inset-bottom)); background: var(--page); border: 0; touch-action: pan-y }
   .settings .nav > .large { margin: 0 0 8px; font: 700 34px/41px var(--font-text); letter-spacing: -.02em }
@@ -132,7 +133,7 @@ main > .tabs { margin: 0 16px }
   .settings .form > textarea { height: 340px; font-size: 16px; line-height: 23px }
   .settings .badge.danger:not(.dot) { min-width: 24px; height: 24px; border-radius: 12px; font-size: 15px; padding: 0 7px }
   .settings .notice { min-height: 60px }
-  .settings .notice > .badge { width: 26px; height: 26px; font-size: 17px }
+  .settings .notice > .badge.danger { width: 26px; height: 26px; font-size: 17px; font-weight: 700 }
   .settings .section-l { margin-top: 0; margin-bottom: 6px; color: var(--color-text-2) }
   .settings .note { margin-top: calc(8px - var(--gap)); font-size: 13px }
   .settings .actions { margin-top: 0 }

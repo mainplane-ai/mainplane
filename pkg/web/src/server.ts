@@ -21,18 +21,18 @@ const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths
 export const server: Partial<Server> & { providers: ProviderInfo[]; lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { providers: [], lost: false, wrong: {} }
 const changed = () => dispatchEvent(new Event("server"))
 
-// read asks for parts of it, and tells the page of each as it comes (the event "server"). An answer older than one that came
-// is left. lost is a server that has not answered for 3 seconds: it restarts.
-let asked = 0
-const got: Partial<Record<keyof Server, number>> = {}
+// read asks for parts of it, and tells the page of each as it comes (the event "server"). Only the answer to the last ask of a
+// part counts: one from before a change may come after it. lost is a server that has not answered for 3 seconds: it restarts.
+const asked: Partial<Record<keyof Server, number>> = {}
 export async function read(...parts: (keyof Server)[]) {
-  const n = ++asked, late = setTimeout(() => { server.lost = true; changed() }, 3000)
+  const late = setTimeout(() => { server.lost = true; changed() }, 3000)
   await Promise.all(parts.map(async p => {
+    const n = asked[p] = (asked[p] ?? 0) + 1
     try {
       const answer = await get(at[p])
-      if (n < (got[p] ?? 0)) return
-      got[p] = n
-      Object.assign(server, { [p]: answer, lost: false })
+      server.lost = false
+      if (n < asked[p]) return
+      Object.assign(server, { [p]: answer })
       delete server.wrong[p]
     } catch (e) {
       server.wrong[p] = (e as Error).message

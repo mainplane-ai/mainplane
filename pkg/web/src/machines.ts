@@ -108,6 +108,7 @@ export function worker(name: string): Page | null {
     const to = field.value.trim()
     if (!to || to === name) return void (field.value = name)
     try { await api(path(paths.WorkerName, name), { method: "PUT", text: to }) } catch (e) { field.value = name; throw e }
+    server.workers!.find(w => w.name === name)!.name = to // until the list is read, or the page is of none
     renamed("workers/" + encodeURIComponent(to))
     await read("workers", "agents")
   })
@@ -149,7 +150,7 @@ export function device(name: string): Page | null {
     await read("keys")
   }
   return { title: "Device", body: [
-    ...section("", row("Name", name), row("Type", k.harness ? "The server machine" : kind(name)), ...(k.created ? [row("Added", day(k.created))] : []), ...(k.used ? [row("Used", day(k.used))] : [])),
+    ...section("", row("Name", name), row("Type", k.harness ? "The server machine" : kind(name)), ...(k.created ? [row("Added", day(k.created))] : []), ...(k.used ? [row("Used", k.self ? "Now" : day(k.used))] : [])),
     ...(k.self || k.harness ? [] : section("", row("Log Out Device", "", { act: attempt(out), cls: "danger" })))] }
 }
 
