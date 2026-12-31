@@ -6,7 +6,7 @@ import { type Read, soon } from "./providers"
 
 export type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
 export type Worker = { name: string; refused?: string; drive_server?: boolean }
-type Server = {
+export type Server = {
   settings: Settings // a read of it asks the release server too
   root: { name: string; network: string }
   workers: Worker[]
@@ -17,22 +17,28 @@ type Server = {
 }
 const at: Record<keyof Server, string> = { settings: paths.Settings, root: paths.Root, workers: paths.Workers, keys: paths.Keys, join: paths.Join, agents: paths.Agents, drives: paths.Drives }
 
-export const server = { providers: [] as ProviderInfo[], lost: false } as Partial<Server> & { providers: ProviderInfo[]; lost: boolean }
+// server is what came of it. wrong is why a part did not.
+export const server: Partial<Server> & { providers: ProviderInfo[]; lost: boolean; wrong: Partial<Record<keyof Server, string>> } = { providers: [], lost: false, wrong: {} }
 const changed = () => dispatchEvent(new Event("server"))
 
-// read asks for parts of it and tells the page (the event "server"). An answer older than one that came is left.
-// lost is a server that has not answered for 3 seconds: it restarts.
+// read asks for parts of it, and tells the page of each as it comes (the event "server"). An answer older than one that came
+// is left. lost is a server that has not answered for 3 seconds: it restarts.
 let asked = 0
-const got: Record<string, number> = {}
+const got: Partial<Record<keyof Server, number>> = {}
 export async function read(...parts: (keyof Server)[]) {
-  const n = ++asked
-  const late = setTimeout(() => { server.lost = true; changed() }, 3000)
-  try {
-    const answers = await Promise.all(parts.map(p => get(at[p])))
-    parts.forEach((p, i) => { if (n > (got[p] ?? 0)) { got[p] = n; Object.assign(server, { [p]: answers[i] }) } })
-    server.lost = false
-  } finally { clearTimeout(late) }
-  changed()
+  const n = ++asked, late = setTimeout(() => { server.lost = true; changed() }, 3000)
+  await Promise.all(parts.map(async p => {
+    try {
+      const answer = await get(at[p])
+      if (n < (got[p] ?? 0)) return
+      got[p] = n
+      Object.assign(server, { [p]: answer, lost: false })
+      delete server.wrong[p]
+    } catch (e) {
+      server.wrong[p] = (e as Error).message
+      throw e
+    } finally { clearTimeout(late); changed() }
+  }))
 }
 addEventListener("providers", e => { server.providers = (e as CustomEvent<Read>).detail.infos; changed() })
 

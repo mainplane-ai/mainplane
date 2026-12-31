@@ -6,7 +6,7 @@ import { path, paths } from "./api.gen"
 import { type Page, actions, attempt, card, link, note, notice, row, section } from "./page"
 import { tile } from "./icons"
 import { type Worker, read, server } from "./server"
-import { renamed, up } from "./settings"
+import { renamed, up } from "./window"
 
 const script = "https://mainplane.ai/install"
 const lines = (args: string): [string, string, string][] => [
@@ -15,20 +15,26 @@ const lines = (args: string): [string, string, string][] => [
 ]
 
 // veil blurs the key in it until it is clicked, and again on the next click, so a shared screen or a
-// screenshot does not give it away. A click that ends a text selection leaves it as it is.
-function veil<T extends HTMLElement>(el: T): T {
+// screenshot does not give it away. A click that ends a text selection leaves it as it is. ready is first.
+function veil<T extends HTMLElement>(el: T, ready?: () => Promise<unknown>): T {
   el.classList.add("veil", "veiled")
-  el.onclick = () => { if (!getSelection()?.isCollapsed) return; el.classList.toggle("veiled") }
+  el.onclick = attempt(async () => {
+    if (!getSelection()?.isCollapsed) return
+    await ready?.()
+    el.classList.toggle("veiled")
+  })
   return el
 }
 
-const copier = (label: string, text: () => string) => {
-  const b = h("button", { className: "btn plain sm", type: "button" }, icon("copy"), h("span", null, label))
-  b.onclick = () => navigator.clipboard.writeText(text()).then(() => {
-    b.lastElementChild!.textContent = "Copied"
-    setTimeout(() => (b.lastElementChild!.textContent = label), 1500)
-  })
-  return b
+// copier copies a text, which may still be on its way: Safari takes one only in the click itself, as a promise.
+const copier = (label: string, text: () => string | Promise<string>) => {
+  const said = h("span", null, label)
+  return h("button", { className: "btn plain sm", type: "button", onclick: attempt(async () => {
+    const t = Promise.resolve(text())
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": t.then(s => new Blob([s], { type: "text/plain" })) })]).catch(async e => { await t; throw e })
+    said.textContent = "Copied"
+    setTimeout(() => (said.textContent = label), 1500)
+  }) }, icon("copy"), said)
 }
 
 // install is the one-line install: its OS to pick, the line with the secret veiled, and Copy.
@@ -49,7 +55,7 @@ export function install(args: string) {
 export const workerRows = (ws: Worker[]) => section("", ...ws.map(w => row(w.name, "", { icon: icon("computer"), sub: w.refused && "Refused: " + w.refused })))
 
 // deviceKey makes the API key for another device: the first web-N free, as the terminal app makes tui-N.
-export async function deviceKey(): Promise<string> {
+async function deviceKey(): Promise<string> {
   for (let i = 1; ; i++) {
     const r = await fetch("/keys", { method: "POST", headers: { Authorization: "Bearer " + key() }, body: JSON.stringify({ name: "web-" + i }) })
     if (r.status === 409) continue
@@ -58,14 +64,23 @@ export async function deviceKey(): Promise<string> {
   }
 }
 
-// loginLink is the login link of a key: as a QR code for a phone's camera, as text, and Copy.
-export async function loginLink(k: string) {
-  const at = location.origin + "/#k=", url = at + encodeURIComponent(k)
-  const { renderSVG } = await import(new URL("qrcode.js", import.meta.url).href) as { renderSVG: (s: string, o?: { pixelSize?: number }) => string }
+// loginLink is the login link of another device: a QR code for a phone's camera, the link as text, and Copy. The first
+// click on one of them makes its key: until then the blurred ones hold none.
+export function loginLink() {
+  const at = location.origin + "/#k=", code = h("span"), secret = h("span", { className: "secret" })
+  const draw = async (k: string) => {
+    const { renderSVG } = await import(new URL("qrcode.js", import.meta.url).href) as { renderSVG: (s: string, o?: { pixelSize?: number }) => string }
+    code.innerHTML = renderSVG(at + encodeURIComponent(k), { pixelSize: 4 })
+    secret.textContent = encodeURIComponent(k)
+    return at + encodeURIComponent(k)
+  }
+  let made: Promise<string> | null = null
+  const make = () => (made ??= deviceKey().then(k => { void read("keys"); return draw(k) }).catch(e => { made = null; throw e }))
+  void draw("0".repeat(26))
   return {
-    qr: veil(h("div", { className: "qr", innerHTML: renderSVG(url, { pixelSize: 4 }) }, h("span", { className: "veil-label" }, "Show QR Code"))),
-    text: veil(h("pre", null, h("code", null, at, h("span", { className: "secret" }, encodeURIComponent(k))))),
-    copy: copier("Copy Link", () => url),
+    qr: veil(h("div", { className: "qr" }, code, h("button", { className: "veil-label", type: "button" }, "Show QR Code")), make),
+    text: veil(h("pre", null, h("code", null, at, secret)), make),
+    copy: copier("Copy Link", make),
   }
 }
 
@@ -138,14 +153,9 @@ export function device(name: string): Page | null {
     ...(k.self || k.harness ? [] : section("", row("Log Out Device", "", { act: attempt(out), cls: "danger" })))] }
 }
 
-// addDevice makes the key of the device when it is opened, so it is kept: one more visit makes one more.
+// addDevice is kept: its code is of one key while the page is there.
 export function addDevice(): Page {
-  const code = h("div", { className: "form-row" }, h("span", { className: "row-main none" }, h("b", null, "Making the login link…"))), foot = actions()
-  deviceKey().then(loginLink).then(({ qr, copy }) => {
-    copy.className = "btn lg"
-    code.replaceChildren(qr)
-    foot.append(copy)
-    return read("keys")
-  }).catch(e => code.replaceChildren(h("span", { className: "row-main" }, h("b", null, String(e?.message ?? e)))))
-  return { title: "Log In a Device", kept: true, body: [...section("", code), note("Scan it with a phone's camera, or open the link in another browser."), foot] }
+  const { qr, copy } = loginLink()
+  copy.className = "btn lg"
+  return { title: "Log In a Device", kept: true, body: [...section("", h("div", { className: "form-row" }, qr)), note("Scan it with a phone's camera, or open the link in another browser."), actions(copy)] }
 }

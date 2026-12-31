@@ -1,7 +1,7 @@
 // The parts of a settings page, each made here only: a page is a title, then groups of rows.
 
 import { h, icon } from "./api"
-import { needs } from "./server"
+import { type Server, needs, server } from "./server"
 
 // Page is one page of Settings. A page with a card has its title there, and in the bar once the card is scrolled away.
 // One that is kept is not drawn again when the server says something new: it holds what the user does in it.
@@ -39,6 +39,12 @@ export const actions = (...buttons: HTMLElement[]) => h("div", { className: "act
 
 // notice is what is wrong with the page's thing, over its rows.
 export const notice = (text: string, ...act: HTMLElement[]) => section("", h("div", { className: "form-row notice" }, h("span", { className: "badge danger" }, "!"), h("span", { className: "row-main" }, h("b", null, text)), ...act))
+
+// of is a page made of parts of the server. Until they came it says so, or why one did not.
+export const of = (page: (name: string) => Page | null, ...parts: (keyof Server)[]) => (name: string): Page | null => {
+  const missing = parts.filter(p => !server[p]), why = missing.map(p => server.wrong[p]).find(Boolean)
+  return !missing.length ? page(name) : why ? { title: "", body: notice(why) } : { title: "Loading…", body: [] }
+}
 
 // attempt runs what a form or a button does, and shows what went wrong.
 export const attempt = (fn: () => Promise<unknown>) => (e: Event) => {

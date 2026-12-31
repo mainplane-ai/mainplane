@@ -240,13 +240,14 @@ main > .tabs { margin: 0 16px }
 .onboard .form-row > mp-icon { color: var(--color-text-2) }
 .onboard .section-l { margin-top: 20px }
 .qr { width: 200px; margin: 0 auto 20px; padding: 12px; border-radius: var(--radius-10); background: #fff } /* black on white in dark mode too: cameras read it best */
-.qr > svg { display: block; width: 100% }
+.qr svg { display: block; width: 100% }
 /* A veiled thing holds a key, blurred until a click: the whole QR code, under its Show label, and the secret of a link or an install line */
 .veil { position: relative; cursor: pointer }
 .veil :is(svg, .secret) { transition: filter .2s, opacity .2s }
-.veil.veiled > svg { filter: blur(14px); opacity: .5 }
+.veil.veiled svg { filter: blur(14px); opacity: .5 }
 .veil.veiled .secret { filter: blur(5px) }
-.veil > .veil-label { position: absolute; inset: 0; display: grid; place-items: center; font: 600 15px/20px var(--font-text); color: #000 }
+.veil > .veil-label { all: unset; position: absolute; inset: 0; display: grid; place-items: center; font: 600 15px/20px var(--font-text); color: #000 }
+.veil > .veil-label:focus-visible { outline: 3px solid var(--color-focus); border-radius: inherit }
 .veil:not(.veiled) > .veil-label { display: none }
 .install { display: grid; gap: 8px }
 .install > pre { margin: 0; padding: 12px 14px; border-radius: var(--radius-6); background: var(--color-fill); font: var(--text-mono); white-space: pre-wrap; word-break: break-all }

@@ -3,7 +3,7 @@
 // optional. It keeps only that it ran: the harness's state is the progress.
 
 import { api, get, h, icon, key } from "./api"
-import { deviceKey, install, loginLink, workerRows } from "./machines"
+import { install, loginLink, workerRows } from "./machines"
 import { actions } from "./page"
 import { type Worker } from "./server"
 import { path, paths } from "./api.gen"
@@ -26,7 +26,8 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
   const root = h("div", { className: "onboard" })
   let step: Step = again || !key() && !sessionStorage.getItem("refused") ? "welcome" : key() ? "provider" : "login"
   let workers: Worker[] = []
-  let network = "", join = "", minted = ""
+  let network = "", join = ""
+  let other: ReturnType<typeof loginLink> | null = null // the one login link of this onboarding
   let sharing = false // the harness has not been asked to share data yet
 
   const servers = () => workers.filter(w => !w.refused && w.drive_server).map(w => w.name)
@@ -108,13 +109,9 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
         break
       }
       case "device": {
-        const box = h("div", null, h("p", { className: "note" }, minted ? "" : "Making an API key..."))
-        // The login link as a QR code for a phone's camera, and as text to copy, its key blurred until pointed at.
-        const show = async () => { const { qr, text, copy } = await loginLink(minted); box.replaceChildren(qr, h("div", { className: "install" }, text, actions(copy))) }
+        const { qr, text, copy } = (other ??= loginLink())
         page("Use Mainplane on Another Device", "Your projects and chats are on every device logged in to this server. Show the code and scan it with a phone's camera, or open the link in another browser.",
-          [box], button("Continue", () => move(1)))
-        if (minted) void show()
-        else mint().then(show).catch(e => box.replaceChildren(h("p", { className: "note" }, "Could not make the login link: " + (e instanceof Error ? e.message : e))))
+          [qr, h("div", { className: "install" }, text, actions(copy))], button("Continue", () => move(1)))
         break
       }
       case "drive": {
@@ -129,10 +126,6 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
     }
     live?.()
   }
-
-  // mint makes the one key of this onboarding's other device.
-  let minting: Promise<void> | null = null
-  const mint = () => (minting ??= deviceKey().then(k => void (minted = k), e => { minting = null; throw e }))
 
   // poll reads what the steps show every second and a half while the onboarding is on screen.
   let polling = false

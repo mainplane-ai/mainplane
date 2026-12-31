@@ -47,7 +47,8 @@ let checked = false
 const check = () => {
   if (!key()) return
   void logins().catch(() => {})
-  read("settings", "root", "workers", "keys", "join").then(() => { checked = true }, () => {}) // one that failed is asked again at the next view
+  checked = true
+  read("settings", "root", "workers", "keys", "join").catch(() => (checked = false)) // asked again at the next view
 }
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
