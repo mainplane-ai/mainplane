@@ -84,7 +84,7 @@ export function onboarding(loginForm: (done: () => void) => HTMLElement, again: 
       case "provider": {
         const list = () => step === "provider" && page("Connect a Model Provider", "Your agents think with its models. Pick one to begin.", [framed(adding("")!)], server.providers?.length ? button("Continue", () => move(1)) : null)
         list()
-        if (!server.offers) void read("offers", "providers").catch(() => {}).then(list)
+        if (!server.offers || !server.providers) void read("offers", "providers").catch(() => {}).then(list)
         break
       }
       case "sharing": {
