@@ -55,9 +55,9 @@ function see(v: View) {
 }
 function place(v: View, under = false) {
   if (v.el !== nav) under ? layers.prepend(v.el) : layers.append(v.el)
-  titles.append(v.title)
   v.el.scrollTop = scrolled.get(v.route) ?? 0
   see(v)
+  titles.append(v.title) // after see, or a title not to be seen would fade out first
 }
 const drop = (v: View) => { v.title.remove(); if (v.el !== nav) v.el.remove() }
 
