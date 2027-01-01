@@ -106,10 +106,10 @@ One key serves all OpenCode Go models.
 
 ## More than one account
 
-In the web UI, open a provider under Settings > Providers and choose Add
-account or Add key. Click an account's name to rename it or to replace its key.
-Drag the accounts to order them: a new project gets the first. To use another
-one, pick it under Account in the project's model menu.
+In the web UI, choose Add Account under Settings > Providers. Click an
+account's name to rename it or to replace its key. Drag the accounts under
+Order: a new project gets the first. To use another one, pick it under Account
+in the project's model menu.
 
 ## Your own model server
 
