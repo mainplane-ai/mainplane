@@ -32,7 +32,7 @@ export function link(name: string, route: string, end: Element | string = "", o:
 export const section = (label: string, ...rows: HTMLElement[]) => [...(label ? [h("p", { className: "section-l", hidden: !rows.length }, label)] : []), h("div", { className: "form", hidden: !rows.length }, ...rows)]
 export const note = (text: string) => h("p", { className: "note" }, text)
 export const card = (tile: Element, title: string, words: string) => h("div", { className: "card" }, tile, h("h1", null, title), h("p", null, words))
-export const input = (props: Partial<HTMLInputElement>) => h("input", { className: "input", autocomplete: "off", spellcheck: false, ...props })
+export const input = (props: Partial<HTMLInputElement>) => h("input", { className: "input", autocomplete: "off", autocapitalize: "none", spellcheck: false, ...props })
 // field is a row to fill in. With save it is saved when it is left, and Escape or a refusal brings the old text back; only one
 // with a placeholder may be empty.
 export function field(label: string, props: Partial<HTMLInputElement>, save?: (text: string) => Promise<unknown>): HTMLElement {
