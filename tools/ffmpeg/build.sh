@@ -13,8 +13,8 @@ MESON=https://files.pythonhosted.org/packages/py3/m/meson/meson-1.12.1-py3-none-
 MESON_SHA=930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02
 FFMPEG=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 FFMPEG_SHA=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
-DAV1D=https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
-DAV1D_SHA=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+DAV1D=https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz
+DAV1D_SHA=bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7
 
 case $1 in
   linux-x64) zt=x86_64-linux-musl sys=linux cpu=x86_64 tos=linux ;;
