@@ -1,15 +1,16 @@
 // The page: a list of projects beside the one in view. A project is seen as
 // its dashboard, with the place to write to its orchestrator always there.
 
-import { type Key, type Member, type Model, type Project, acted, api, ask, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, logout, saveAvatar, text } from "./api"
+import { type Member, type Model, type Project, acted, api, ask, avatar, avatarColor, avatarColors, file, get, h, icon, initials, key, login, saveAvatar, text } from "./api"
 import { chat } from "./chat"
-import { rich } from "./rich"
 import { composer } from "./composer"
 import { dashboard, frameURL } from "./dashboard"
 import { picker } from "./picker"
 import { drawer } from "./drawer"
-import { type Read, type Host, dot, ending, providersPanel } from "./providers"
-import { type Worker, deviceKey, install, loginLink, onboarded, onboarding, setUp, workerRows } from "./onboarding"
+import { attempt, row, section } from "./page"
+import { needs, read } from "./server"
+import { settings } from "./settings"
+import { onboarded, onboarding, setUp } from "./onboarding"
 import lockup from "./lockup.svg"
 import { path, paths, type AgentInfo, type Conf, type ProviderInfo } from "./api.gen"
 declare const MPMenu: { open: (menu: HTMLElement, at: Element | { x: number; y: number }, target?: Element) => void }
@@ -29,28 +30,25 @@ const list = h("div", { className: "list side separated", role: "listbox", ariaL
 const pins = h("div", { className: "pins" })
 const pinned = () => JSON.parse(localStorage.getItem("pins") ?? "[]") as string[]
 const pin = (id: string) => localStorage.setItem("pins", JSON.stringify(pinned().includes(id) ? pinned().filter(x => x !== id) : [...pinned(), id]))
-// The list's bar (Messages): Settings, with a dot while an update waits (iOS) or a subscription's login is about to end; the filter shows one status.
+// The list's bar (Messages): Settings, with a dot while something in it needs the user (iOS); the filter shows one status.
 let only = ""
 // mark is the Mainplane icon and wordmark, its ink in the text color so it shows in dark too.
 const mark = () => Object.assign(h("span", { className: "mark" }), { innerHTML: lockup })
 const menuButton = (button: HTMLElement, menu: HTMLElement) => (button.onclick = () => MPMenu.open(menu, button), [button, menu])
 const gear = h("button", { className: "btn icon ghost gear", ariaLabel: "Settings", onclick: () => go("/settings") }, icon("settings"), h("span", { className: "badge dot danger corner" }))
-const waiting = (v: Settings["version"]) => !!v.latest && v.latest !== v.current
-let update = false, expiring = false
-const mind = () => {
-  gear.classList.toggle("update", update || expiring)
-  gear.ariaLabel = ["Settings", update && "update available", expiring && "sign in again"].filter(Boolean).join(", ")
-  document.querySelector("[role=tab][value=providers]")?.classList.toggle("ending", expiring)
-}
-const updated = (v: Settings["version"]) => { update = waiting(v); mind() }
-addEventListener("providers", e => { expiring = ending((e as CustomEvent<Read>).detail.infos); mind() })
-const logins = async () => { if (key()) dispatchEvent(new CustomEvent("providers", { detail: { at: Date.now(), infos: await get<ProviderInfo[]>(paths.Providers) } })) }
+addEventListener("server", () => {
+  const why = new Set(needs().map(([, words]) => words))
+  gear.classList.toggle("update", why.size > 0)
+  gear.ariaLabel = ["Settings", ...why].join(", ")
+})
+const logins = async () => { if (key()) await read("providers") }
 // The harness is asked at the first view with a key, then each hour: the dot comes with a release.
 let checked = false
 const check = () => {
   if (!key()) return
   void logins().catch(() => {})
-  get<Settings>(paths.Settings).then(s => { checked = true; updated(s.version) }, () => {}) // one that failed is asked again at the next view
+  checked = true
+  read("settings", "root", "workers", "keys", "join").catch(() => (checked = false)) // asked again at the next view
 }
 setInterval(check, 36e5)
 const filters = ["", ...statuses].map(s => h("button", { role: "menuitemradio", ariaChecked: String(!s), onclick: () => { only = s; filters.forEach((b, i) => (b.ariaChecked = String(["", ...statuses][i] === s))); filter.classList.toggle("on", !!s); drawList() } } as Partial<HTMLButtonElement>, h("span", null, s ? said[s] : "All projects")))
@@ -213,14 +211,17 @@ function swiped(dx: number, dy: number, ms: number) {
 // pushes the new view in from the side or pops the old one off it, as iOS does.
 function move(from: string, ui = false) {
   const d = depth(location.pathname) - depth(from)
-  if (!d || ui || !document.startViewTransition || !matchMedia("(max-width: 700px)").matches || matchMedia("(prefers-reduced-motion: reduce)").matches) return void render()
+  if (!d || ui || !document.startViewTransition || !matchMedia("(max-width: 700px)").matches || matchMedia("(prefers-reduced-motion: reduce)").matches) return void render(ui)
   document.documentElement.classList.toggle("pop", d < 0)
   document.documentElement.classList.toggle("tab", Math.abs(d) === 0.5) // between dashboard and chat the header stays
-  document.startViewTransition(render)
+  document.startViewTransition(() => render())
 }
+// A step of the history knows its place (at, from 1) and the paths of Settings before it (trail).
+if (!history.state) history.replaceState({ trail: [], at: history.length }, "")
 function go(path: string) {
-  const from = location.pathname
-  history.pushState(null, "", path)
+  const from = location.pathname, { trail = [], at = history.length } = history.state ?? {}
+  if (path === from) return void render()
+  history.pushState({ trail: from.startsWith("/settings") ? [...trail, from] : [], at: at + 1 }, "", path)
   move(from)
 }
 // A popstate's from is the path last rendered. An iOS swipe back has drawn its own slide (hasUAVisualTransition).
@@ -235,13 +236,8 @@ document.addEventListener("click", e => {
   go(a.pathname)
 })
 
-// attempt runs what a form or a button does, and shows what went wrong.
-const attempt = (fn: () => Promise<unknown>) => (e: Event) => {
-  e.preventDefault()
-  fn().catch(alert)
-}
-
-async function render() {
+// render draws the view at the path. moved: the browser has drawn the way there itself.
+async function render(moved = false) {
   view.abort()
   const signal = (view = new AbortController()).signal
   if (/^\/projects\/?$/.test(location.pathname)) history.replaceState(null, "", "/") // the list has no path of its own: /projects is home
@@ -254,7 +250,7 @@ async function render() {
   document.body.classList.toggle("home", /^\/(new(\/\w+)?)?$/.test(location.pathname)) // a phone shows the list under the new project sheet
   drawList()
   try {
-    const nodes = await content(kind, id, sub, signal, agent, more)
+    const nodes = await content(kind, id, sub, signal, agent, more, moved)
     if (!signal.aborted) draw(nodes, kind === "settings" ? localStorage.getItem(last) ?? "" : kind === "projects" && (!agent || sub === "settings") ? id : "", kind === "settings" ? "" : sub) // a slow one must not draw over the view that came after it
   } catch (err) {
     if (!signal.aborted) draw([toolbar("Mainplane", "", null), h("p", { className: "error-line" }, String(err))])
@@ -263,8 +259,9 @@ async function render() {
 
 // draw puts nodes in view beside the kept project at, if any, and hides the other kept ones.
 function draw(nodes: HTMLElement[], at = "", sub = "") {
-  rest.forEach(n => n.remove())
-  main.append(...(rest = nodes))
+  rest.forEach(n => nodes.includes(n) || n.remove())
+  main.append(...nodes.filter(n => !n.isConnected)) // Settings stays from page to page
+  rest = nodes
   for (const [id, k] of kept) k.show(id === at ? sub : null)
   dispatchEvent(new Event("view"))
 }
@@ -284,7 +281,7 @@ function toolbar(who: string | Pick<Project, "id" | "name" | "color" | "monogram
 }
 
 let ob: HTMLElement | null = null // the onboarding, kept while it runs: a render keeps its step
-async function content(kind: string, id: string, sub: string, signal: AbortSignal, agent = "", more = ""): Promise<HTMLElement[]> {
+async function content(kind: string, id: string, sub: string, signal: AbortSignal, agent = "", more = "", moved = false): Promise<HTMLElement[]> {
   if (!onboarded() || kind === "welcome") return [ob ??= onboarding(loginForm, kind === "welcome", () => { ob = null; void refresh().then(() => go(projects.length ? "/" : "/new")) })]
   if (!key()) return [loginForm()]
   if (!projects.length) await refresh()
@@ -293,7 +290,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kind === "settings") {
     const to = projects.find(p => p.id === localStorage.getItem(last))
     if (to && !kept.has(to.id)) keep(to)
-    return [...(to ? [] : [none]), await harnessSettings(id ?? "", signal)]
+    return [...(to ? [] : [none]), await settings(moved)]
   }
   if (kind === "agents" && id) return agentView(id, `/agents/${id}`, sub, signal)
   if (kind === "projects" && sub === "agents" && agent) return agentView(agent, `/projects/${id}/agents/${agent}`, more, signal, `/projects/${id}/agents`)
@@ -312,7 +309,7 @@ async function content(kind: string, id: string, sub: string, signal: AbortSigna
   if (kept.get(p.id)?.nodes.some(n => n.querySelector(".error-line, .thread > .error"))) drop(p.id)
   if (!kept.has(p.id)) keep(p)
   if (sub === "files") return [await stored(p, location.pathname.split("/").slice(4).join("/"), signal)]
-  return sub === "settings" ? [await settings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [sheet("Agents", `/projects/${p.id}`, [kept.get(p.id)!.agents], [])] : []
+  return sub === "settings" ? [await projectSettings(p, signal, location.pathname.split("/")[4])] : sub === "agents" ? [sheet("Agents", `/projects/${p.id}`, [kept.get(p.id)!.agents], [])] : []
 }
 
 // raster is a picture's type, so Open image in new tab shows it. Not SVG: opened in a tab
@@ -545,22 +542,17 @@ function loginForm(done: () => void = () => void render()): HTMLElement {
 // sheet is a dialog over the view, its buttons in its foot. Close goes back
 // to where it was opened. What floats over it (a picker) goes in the scrim.
 function sheet(title: string, close: string, body: Node[], foot: Node[], ...over: Node[]): HTMLElement {
-  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s && !s.querySelector(".focus")) dismiss() } },
+  const s = h("div", { className: "scrim", onclick: e => { if (e.target === s) dismiss() } },
     h("div", { className: "sheet", role: "dialog", ariaModal: "true", ariaLabel: title },
       h("header", null, h("hgroup", null, h("h2", null, title)), h("a", { href: close, className: "btn icon ghost", ariaLabel: "Close", onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); dismiss() } } as Partial<HTMLAnchorElement>, icon("close"))),
       h("div", { className: "body" }, ...body), ...(foot.length ? [h("footer", null, ...foot)] : [])), ...over)
   // The sheet goes down first, then its path: no view transition over it.
   const dismiss = drawer(s, () => { const from = location.pathname; history.pushState(null, "", close); move(from, true) })
-  addEventListener("keydown", e => { if (e.key !== "Escape" || !s.isConnected) return; const back = s.querySelector<HTMLElement>(".focus .back"); back ? back.click() : dismiss() })
+  addEventListener("keydown", e => { if (e.key === "Escape" && s.isConnected) dismiss() })
   // On a phone (iOS): close at the top left, what the foot does at the top right.
   if (matchMedia("(max-width: 700px)").matches) s.querySelector(".sheet > header")!.append(...foot)
   return s
 }
-
-// row is a form's row: its name and its control. No help text under the name: the name says enough.
-const row = (label: string, control: HTMLElement, tag: "label" | "div" = "label") =>
-  h(tag, { className: "form-row" }, h("span", { className: "row-main" }, h("b", null, label)), control)
-const section = (label: string, ...rows: HTMLElement[]) => [h("p", { className: "section-l", hidden: !rows.length }, label), h("div", { className: "form", hidden: !rows.length }, ...rows)]
 
 // options is the choice of an orchestrator's model, workers and apps: for a
 // new project everything connected, for one there is what its orchestrator has.
@@ -584,7 +576,7 @@ async function options(cur?: AgentInfo): Promise<{ el: HTMLElement[]; over: HTML
   const fixed = required.filter(r => (cur ? cur.apps ?? [] : apps.map(a => a.name)).includes(r))
   const as = section("Apps", ...apps.filter(a => !required.includes(a.name)).map(a => box(a.name, !cur || (cur.apps ?? []).includes(a.name))))
   return {
-    el: [h("div", { className: "form" }, row("Model", pk.trigger, "div")), ...ws, ...as],
+    el: [h("div", { className: "form" }, row("Model", pk.trigger)), ...ws, ...as],
     over: pk.pops,
     value: async () => {
       await listed
@@ -633,9 +625,9 @@ function instructions(a: AgentInfo): HTMLElement {
   return form
 }
 
-// settings is the project's status and its orchestrator's own config, apps
+// projectSettings is the project's status and its orchestrator's own config, apps
 // and instructions. Its agents keep theirs: the orchestrator changes them when asked.
-async function settings(p: Project, signal: AbortSignal, tab = ""): Promise<HTMLElement> {
+async function projectSettings(p: Project, signal: AbortSignal, tab = ""): Promise<HTMLElement> {
   const orchestrator = await get<AgentInfo>(path(paths.Agent, p.orchestrator), signal)
   const o = await options(orchestrator)
   const at = `/projects/${p.id}`
@@ -682,11 +674,11 @@ async function settings(p: Project, signal: AbortSignal, tab = ""): Promise<HTML
   get<Usage>(`/projects/${p.id}/usage`, signal).then(u => usage.replaceChildren(...usageView(u)), e => usage.replaceChildren(h("div", { className: "empty" }, h("p", null, String(e?.message ?? e)))))
   // Tabs as in Slack's channel details: one section in view, each in grouped cards. The tab is in the path, so a link can open one.
   const panels: Record<string, HTMLElement> = {
-    general: h("div", null, h("div", { className: "form" }, row("Name", named), row("Status", status, "div"), row("Line", text)), o.el[0], halt, remove),
+    general: h("div", null, h("div", { className: "form" }, row("Name", named), row("Status", status), row("Line", text)), o.el[0], halt, remove),
     workers: h("div", null, o.el[2]),
     ...(o.el[4].hidden ? {} : { apps: h("div", null, o.el[4]) }),
     instructions: h("div", null, h("div", { className: "form" }, h("div", { className: "form-row" }, told)), h("p", { className: "note" }, "Every session of the orchestrator starts with them.")),
-    appearance: h("div", null, h("div", { className: "big-avatar" }, big), h("div", { className: "form" }, row("Letters", mono), row("Color", h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Color" }, ...swatches), "div"))),
+    appearance: h("div", null, h("div", { className: "big-avatar" }, big), h("div", { className: "form" }, row("Letters", mono), row("Color", h("div", { className: "swatches", role: "radiogroup", ariaLabel: "Color" }, ...swatches)))),
     usage,
   }
   const names: Record<string, string> = { general: "General", workers: "Workers", apps: "Apps", instructions: "Instructions", appearance: "Appearance", usage: "Usage" }
@@ -730,159 +722,6 @@ function usageView(u: Usage): HTMLElement[] {
     ...section("Agents", ...u.agents.filter(a => all(a.tokens)).map(a => line(a, tokens(a.tokens)))),
     ...section("Models", ...u.models.filter(m => all(m.tokens)).map(m => line(m, [m.provider, tokens(m.tokens)].filter(Boolean).join(" · ")))),
   ]
-}
-
-// harnessSettings is what is about the harness, not one project: its network and the login, its version,
-// providers, the instructions every session gets, and data sharing. Each part saves on its own (iOS Settings).
-type Settings = { version: { current: string; latest?: string; notes?: string; update?: { version: string; error?: string } }; data_sharing?: { share: boolean; at?: string; via?: string }; prompt: { lines: string[]; default?: boolean } }
-async function harnessSettings(tab: string, signal: AbortSignal): Promise<HTMLElement> {
-  const [st, root] = await Promise.all([get<Settings>(paths.Settings), get<{ name: string; version: string }>(paths.Root)])
-  const post = (body: object) => api(paths.Settings, { method: "POST", json: body })
-  const value = (v: string) => h("span", { className: "value" }, v)
-  updated(st.version)
-  const version = waiting(st.version) ? h("a", { className: "value update", href: "/settings/update" }, `${st.version.current}, update to ${st.version.latest}`) : value(st.version.current)
-  const general = h("div", null, h("div", { className: "form" }, row("Network", value(root.name), "div"), row("Address", value(location.host), "div"), row("Version", version, "div")),
-    h("button", { className: "btn danger delete", onclick: () => logout() }, "Log Out"))
-
-  // Software Update (iOS): the release, its notes and Update Now, or that this one is the latest.
-  const { current, latest, notes } = st.version
-  const update = h("div", null)
-  if (!latest) update.append(h("div", { className: "empty" }, h("h3", null, "Mainplane " + current), h("p", null, "Could not check for an update.")))
-  else if (latest === current) update.append(h("div", { className: "empty" }, h("h3", null, "Mainplane " + current), h("p", null, "Mainplane is up to date.")))
-  else {
-    const now = h("button", { className: "btn filled" }, "Update Now")
-    const line = h("p", { className: "note" })
-    const body = h("div", { className: "rt release-notes" })
-    body.innerHTML = notes ? rich(notes).html : "" // markdown escapes any HTML in the text
-    // The update runs in the harness, which says how it goes until it restarts on latest, however slow the download.
-    const follow = async (start: boolean) => {
-      Object.assign(now, { disabled: true, textContent: "Updating..." })
-      line.textContent = "Mainplane downloads " + latest + " and restarts on it. This page reloads when it is back."
-      try {
-        if (start) await post({ version: latest })
-        for (;;) {
-          await new Promise(t => setTimeout(t, 2000))
-          const v = (await get<Settings>(paths.Settings)).version // waits out the restart
-          if (v.current === latest) return location.reload()
-          if (v.update?.error) throw new Error(v.update.error)
-          if (!v.update) throw new Error(`Mainplane restarted on ${v.current}, not ${latest}.`)
-        }
-      } catch (e) {
-        Object.assign(now, { disabled: false, textContent: "Update Now" })
-        line.textContent = ""
-        throw e
-      }
-    }
-    now.onclick = attempt(() => follow(true))
-    if (st.version.update?.error) line.textContent = "The last update failed: " + st.version.update.error
-    else if (st.version.update) follow(false).catch(alert)
-    // The notes show their start; Learn more shows them whole, in place.
-    const more = h("button", { className: "btn plain sm", onclick: () => { body.classList.add("open"); more.remove() } }, "Learn more...")
-    update.append(h("div", { className: "form release" },
-      h("div", { className: "form-row" }, h("img", { className: "app-icon", src: document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href, alt: "" }), h("span", { className: "row-main" }, h("b", null, "Mainplane " + latest), h("small", null, "Now on " + current))),
-      ...(notes ? [h("div", { className: "form-row notes" }, body)] : []),
-      h("div", { className: "form-row foot" }, ...(notes ? [more] : []), now)), line)
-  }
-
-  // A sign-in or a custom server takes the whole of Settings: a page pushed over the tabs, its back arrow the way out.
-  const show: Host["show"] = (title, back, nodes, go) => {
-    const sheet = s.querySelector<HTMLElement>(".sheet")!, old = sheet.querySelector<HTMLElement>(":scope > .focus")
-    const slide = (el: HTMLElement, out: boolean) => el.animate([{ transform: "translateX(100%)" }, { transform: "none" }], { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 350, easing: "cubic-bezier(.3,1,.4,1)", direction: out ? "reverse" : "normal" })
-    for (const el of sheet.children) (el as HTMLElement).inert = !!back
-    if (!back) { if (old) slide(old, true).onfinish = () => old.remove(); return }
-    const up = h("button", { className: "btn icon ghost back", type: "button", ariaLabel: "Back to Providers", onclick: back }, icon("chevron-left"))
-    const page = h("div", { className: "focus" }, matchMedia("(max-width: 700px)").matches ? h("div", { className: "toolbar" }, up, h("span", { className: "title" }, h("b", null, title))) : h("header", null, up, h("hgroup", null, h("h2", null, title))),
-      h("div", { className: "body" }, h("div", { className: "providers" }, ...nodes, ...(go ? [h("div", { className: "actions" }, go)] : []))))
-    if (old) old.replaceWith(page)
-    else { sheet.append(page); slide(page, false) }
-  }
-  const provs = providersPanel({ show }, signal)
-
-  // Instructions: the lines every new session gets after the system prompt.
-  const box = h("textarea", { className: "input textarea", rows: 16, value: st.prompt.lines.join("\n"), ariaLabel: "Instructions" })
-  const save = h("button", { className: "btn" }, "Save Instructions")
-  const reset = h("button", { className: "btn plain", hidden: !!st.prompt.default }, "Use the Default")
-  let saved = box.value // unchanged, the default is not saved as the user's own: a later release's default still comes
-  box.oninput = () => (save.textContent = "Save Instructions")
-  save.onclick = attempt(async () => {
-    const text = box.value // what is sent: an edit while it goes stays unsaved
-    if (text !== saved) { await post({ prompt: { lines: text ? text.split("\n") : [] } }); saved = text; reset.hidden = false }
-    if (box.value === text) save.textContent = "Saved"
-  })
-  reset.onclick = attempt(async () => { await post({ prompt: { default: true } }); saved = box.value = (await get<Settings>(paths.Settings)).prompt.lines.join("\n"); reset.hidden = true })
-  const told = h("div", null, h("div", { className: "form" }, h("div", { className: "form-row" }, box)),
-    h("p", { className: "note" }, "Every new session starts with them, after the system prompt."), h("div", { className: "actions" }, reset, save))
-
-  // Privacy: the words are the terminal app's (text b1), less where to change it.
-  const u = st.data_sharing
-  const blocked = u?.via === "DO_NOT_TRACK"
-  const sw = h("input", { type: "checkbox", className: "switch", role: "switch", checked: !!u?.share && !blocked, disabled: blocked, ariaLabel: "Help improve Mainplane" })
-  const since = h("p", { className: "note" })
-  const when = (at?: string) => (since.textContent = blocked ? "Off: DO_NOT_TRACK is set on the server." : sw.checked && at ? "On since " + new Date(at).toLocaleDateString() + "." : "")
-  when(u?.at)
-  sw.onchange = attempt(async () => {
-    try { await post({ data_sharing: { share: sw.checked, via: "web", text: "b1" } }) } catch (e) { sw.checked = !sw.checked; throw e }
-    when(new Date().toISOString())
-  })
-  const privacy = h("div", null, h("div", { className: "form" }, row("Help improve Mainplane", sw)),
-    h("p", { className: "note" }, "Allow the use of your sessions to improve Mainplane and train AI models."), since)
-
-  // Workers (as onboarding's Connect Workers): the connected ones, kept current while the tab is open, then the
-  // one-line install that connects another.
-  const connected = h("div"), lines = h("div"), state = h("div")
-  const workers = h("div", null, h("p", { className: "section-l" }, "Connected"), connected,
-    h("p", { className: "section-l" }, "Connect a Worker"), state, lines, h("p", { className: "note" }, "A worker is a machine your agents use. Run this one-line install on a machine to connect it."))
-  void (async () => {
-    do {
-      const [ws, top, j] = await Promise.all([get<Worker[]>(paths.Workers), get<{ network: string }>(paths.Root), get<{ join: string }>(paths.Join)]).catch(() => [null, null, null])
-      if (ws) {
-        const named = ws.filter(w => w.name)
-        connected.replaceChildren(named.length ? workerRows(named) : h("div", { className: "form" }, h("div", { className: "form-row" }, h("span", { className: "row-main" }, h("small", null, "No workers connected")))))
-        state.replaceChildren(...(top!.network !== "ready" ? [h("p", { className: "note" }, top!.network === "starting" ? "The network is starting. The line works once it is ready." : "The network failed: " + top!.network)] : []))
-        if (j!.join && !lines.firstChild) lines.append(install(j!.join)) // the line stays put while the workers above it change
-      }
-      await new Promise(t => setTimeout(t, 1500))
-    } while (workers.isConnected) // in the page by the first wait
-  })()
-
-  // Devices: the keys logged in, each to revoke but this device's and the harness machine's own, then (as onboarding's
-  // Another Device) a login link, a new key, so it is made only when asked for.
-  const keys = h("div")
-  const day = (at: string) => new Date(at).toDateString() === new Date().toDateString() ? "today" : new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })
-  let draws = 0 // only the last draw asked for draws: an older answer must not hide a key just made
-  const drawKeys = async () => {
-    const n = ++draws, ks = await get<Key[]>(paths.Keys)
-    if (n === draws) keys.replaceChildren(h("div", { className: "form" }, ...ks.map(k =>
-      h("div", { className: "form-row" }, icon(k.name.startsWith("web-") ? "globe" : k.name.startsWith("tui-") || k.harness ? "terminal" : "computer"),
-        h("span", { className: "row-main" }, h("b", null, k.name), h("small", null, [k.harness && "The server machine", k.created && "Added " + day(k.created), k.used && "Used " + day(k.used)].filter(Boolean).join(" \u00b7 "))),
-        k.self ? h("span", { className: "row-trail" }, "This device") : k.harness ? "" : h("button", { className: "btn plain sm danger", onclick: attempt(() => revoke(k.name)) }, "Revoke")))))
-  }
-  const revoke = async (name: string) => {
-    if (!await ask(`Revoke "${name}"?`, "That device is logged out. It needs a new login link to log in again.", "Revoke")) return
-    await api(path(paths.Key, name), { method: "DELETE" })
-    await drawKeys()
-  }
-  drawKeys().catch(alert)
-  const link = h("div")
-  const make = h("button", { className: "btn filled" }, "Show Login Link")
-  make.onclick = attempt(async () => {
-    make.disabled = true
-    try { link.replaceChildren(...await loginLink(await deviceKey())) } catch (e) { make.disabled = false; throw e }
-    make.remove()
-    await drawKeys()
-  })
-  const devices = h("div", null, h("p", { className: "section-l" }, "Logged In"), keys, h("p", { className: "section-l" }, "Log In Another Device"), link,
-    h("p", { className: "note" }, "Your projects and chats are on every device logged in to this server. Show the code and scan it with a phone's camera, or open the link in another browser."),
-    h("div", { className: "actions" }, make))
-
-  const head = toolbar("Settings", "", null)
-  head.querySelector(".avatar")!.remove()
-  const s = tabbed("Settings", "/settings", "/", [["general", "General", general], ["update", "Update", update], ["providers", "Providers", provs], ["workers", "Workers", workers], ["devices", "Devices", devices], ["instructions", "Instructions", told], ["privacy", "Privacy", privacy]], tab, [], [], [], head)
-  if (waiting(st.version)) s.querySelector("[role=tab][value=update]")!.append(dot())
-  const subs = s.querySelector("[role=tab][value=providers]")!
-  subs.append(dot())
-  subs.classList.toggle("ending", expiring)
-  return s
 }
 
 // tabbed is a large sheet with one section in view at a time, as in Slack's channel details. The tab is in the path
