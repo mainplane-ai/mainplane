@@ -20,6 +20,7 @@ func Events(r io.Reader, fn func(event, data string) error) error {
 	var data []string
 	flush := func() error {
 		if len(data) == 0 {
+			event = ""
 			return nil
 		}
 		err := fn(event, strings.Join(data, "\n"))
