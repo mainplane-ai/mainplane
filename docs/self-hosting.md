@@ -127,7 +127,8 @@ logs and make keys.
 
 ### Update
 
-- Update from Settings > Update in the web UI. The `admin` worker runs it.
+- Update from Settings > General > Update in the web UI. The `admin`
+  worker runs it.
 - Or run `mainplane-server update` on the server machine. It asks for sudo
   (Windows: the admin prompt) itself.
 - Workers then update themselves to the server's release.
