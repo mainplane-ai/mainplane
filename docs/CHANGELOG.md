@@ -2,6 +2,22 @@
 
 One section per release, newest first. An `-rc` tag ships the section of the release it is a candidate for.
 
+## v0.7.1
+
+Settings in the web UI is new: each part has its own page, and each account shows its plan and how much of it is used (Claude, OpenCode Go, Grok).
+
+- Settings: General, Providers, Workers, Devices, Instructions and Privacy are pages with their own path, so back, forward, reload and links work. Each account, worker and device has a page too. Update is under General
+- Settings: a dial shows each limit of a plan, such as 5 hours and the week, with its percent and when it resets. A Claude account has numbers after its first step. ChatGPT tells no usage to other programs, so its accounts only link to the vendor's page
+- Settings: an update, a sign-in that ends soon and a refused worker each put a red number on their section, and a dot on the gear
+- Settings: of an install line or a login link only the secret is blurred. The login key for another device is made when you first click its QR code, its link or Copy
+- Server: a quick tunnel that Cloudflare dropped, as after a network loss of more than 10 minutes, is replaced within a few minutes. Before, the server could stay unreachable for as long as the old name still resolved. The new URL can take some minutes more to work
+- Server: only a newer release is offered as the update
+- Providers: Claude and Gemini work behind a LiteLLM gateway with its default config, and GPT behind a gateway caches the system prompt. `docs/providers.md` has the commands. "Local server" in the list of providers to add is now "Model Server"
+- Providers: an `openai-chat` provider at a URL that is not in the catalog no longer gets `prompt_cache_key`, and an `openai` provider at such a URL gets the system prompt as a developer message
+- API: `GET /providers/{name}/usage?account=<id>` answers how much of its plan an account has used
+- CLI: `--help` is never taken as a version or a name. `mainplane-server update --help`, `mainplane-server key new --help` and `mainplane name <id> --help` print the usage
+- Claude subscription: Claude Code no longer asks for the account's claude.ai connectors at each step. They never worked in Mainplane
+
 ## v0.7.0
 
 Several accounts for each provider, and much faster drives on macOS. Update the server before the clients (the CLI and the TUI on other machines).
